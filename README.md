@@ -55,6 +55,17 @@ Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](d
 
 Alpha, available from source. The [macOS install guide](docs/install.md) covers setup, checks, and troubleshooting.
 
+### OpenClaw hint gate (interim reading, 6 Dec 2026)
+
+Live OpenClaw turns a person started, from one install, over the 3 days from about 3 Dec 2026 10:00 UTC to 6 Dec 2026 10:00 UTC (959 decisions; scheduled turns and skipped rows excluded). The gate is dated 15 Dec 2026; this is a reading on the way, not the final result.
+
+| Measure | Numerator / denominator | Result | Bar | Pass or fail |
+|---|---|---|---|---|
+| Short-list menus, share of decisions | 177 / 959 | 18.5% | at most 25% | ✅ pass |
+| Single-skill hints followed by a load | 81 / 156 | 51.9% | at least 50% | ✅ pass |
+
+The follow-through numerator counts loads of the hinted skill itself. The gate counts any load after a hint; the aggregate stats cannot split 3 other loads between hints and menus, so that reading is between 51.9% and 53.8%, a pass either way. The baseline before the fix was 64.5% menus and 27.7% follow-through.
+
 ## Development and contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting an issue, running the npm checks, or sending a patch. For install problems, include the host, the failed step, and redacted output. Don’t include real prompts, vault content, keys, or host config files.
