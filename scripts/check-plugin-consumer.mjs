@@ -21,7 +21,9 @@ const env = {
   npm_config_cache: path.join(work, "npm-cache"),
   npm_config_update_notifier: "false",
 };
-const npm = (args, cwd) => execFileSync("npm", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const npmCli = /\.[cm]?js$/.test(process.env.npm_execpath ?? "") ? process.env.npm_execpath : undefined;
+const npm = (args, cwd) =>
+  execFileSync(npmCli ? process.execPath : "npm", npmCli ? [npmCli, ...args] : args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 const realFetch = globalThis.fetch;
 const networkCalls = [];
