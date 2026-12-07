@@ -11,9 +11,10 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "check": "node scripts/check-structure.mjs",
+    "check:plugin": "node scripts/check-plugin-consumer.mjs",
     "lint": "node scripts/lint.mjs",
     "check:comments": "node scripts/no-comments.mjs",
-    "test": "npm run lint && npm run check:comments && npm run check && npm run build && node --test dist/tests/*.test.js",
+    "test": "npm run lint && npm run check:comments && npm run check && npm run check:plugin && npm run build && node --test dist/tests/*.test.js",
     "inventory:fixture": "npm run build && ./bin/thehivecomb inventory --json --source-manifest theangryskills-local=tests/fixtures/source-catalogs/theangryskills-local.json --native-security-evidence tests/fixtures/native-security/npx-security.json --codex-root tests/fixtures/basic/codex --agents-root tests/fixtures/basic/shared --claude-root tests/fixtures/basic/claude --project-root tests/fixtures/basic/project --plugin-root tests/fixtures/basic/plugin-cache --custom-root sandbox=tests/fixtures/basic/custom"
   },
   "devDependencies": {
