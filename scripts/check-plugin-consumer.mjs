@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pluginRoot = path.join(repoRoot, "integrations/openclaw");
 const packageName = "thehivecomb";
 const pluginId = "theangry-skills";
@@ -29,6 +29,7 @@ const networkCalls = [];
 try {
   const packed = JSON.parse(npm(["pack", "--json", "--ignore-scripts", "--pack-destination", work], pluginRoot))[0];
   const packedPaths = packed.files.map((file) => file.path);
+  assert.deepEqual(sorted(packedPaths), sorted([...shippedFiles, "README.md"]), "the tarball must hold exactly the shipped files: check \"files\" in integrations/openclaw/package.json");
   for (const file of shippedFiles) assert.ok(packedPaths.includes(file), `npm pack left ${file} out of the tarball: add it to the plugin folder or to "files" in integrations/openclaw/package.json`);
 
   const consumer = path.join(work, "consumer");
@@ -41,7 +42,7 @@ try {
 
   const pkg = readJson(path.join(installed, "package.json"));
   assert.equal(pkg.name, packageName);
-  assert.match(pkg.openclaw?.compat?.pluginApi ?? "", /^>=\d{4}\.\d+\.\d+/, "openclaw.compat.pluginApi must be a semver floor such as >=2026.11.10");
+  assert.match(pkg.openclaw?.compat?.pluginApi ?? "", /^>=\d{4}\.\d+\.\d+$/, "openclaw.compat.pluginApi must be exactly a version floor such as >=2026.11.10");
   assert.ok(Array.isArray(pkg.openclaw?.extensions) && pkg.openclaw.extensions.length > 0, "openclaw.extensions must name the entry file");
   for (const extension of pkg.openclaw.extensions) assert.ok(existsSync(path.join(installed, extension)), `the entry ${extension} is missing from the installed package`);
 

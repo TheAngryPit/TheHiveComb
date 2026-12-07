@@ -5,9 +5,18 @@
   "type": "module",
   "private": true,
   "openclaw": {
-    "extensions": ["./index.js"],
+    "extensions": [
+      "./index.js"
+    ],
     "compat": {
       "pluginApi": ">=2026.11.10"
     }
-  }
+  },
+  "files": [
+    "index.js",
+    "hint.js",
+    "openclaw.plugin.json",
+    "skills",
+    "README.md"
+  ]
 }
