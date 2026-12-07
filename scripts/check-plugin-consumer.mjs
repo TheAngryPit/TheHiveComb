@@ -42,7 +42,7 @@ try {
 
   const pkg = readJson(path.join(installed, "package.json"));
   assert.equal(pkg.name, packageName);
-  assert.match(pkg.openclaw?.compat?.pluginApi ?? "", /^>=\d{4}\.\d+\.\d+$/, "openclaw.compat.pluginApi must be exactly a version floor such as >=2026.11.10");
+  assert.match(pkg.openclaw?.compat?.pluginApi ?? "", /^>=[1-9]\d{3}\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "openclaw.compat.pluginApi must be exactly a version floor such as >=2026.11.10");
   assert.ok(Array.isArray(pkg.openclaw?.extensions) && pkg.openclaw.extensions.length > 0, "openclaw.extensions must name the entry file");
   for (const extension of pkg.openclaw.extensions) assert.ok(existsSync(path.join(installed, extension)), `the entry ${extension} is missing from the installed package`);
 
