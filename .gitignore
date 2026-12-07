@@ -9,3 +9,6 @@ __pycache__/
 
 # Local CodeGraph index
 .codegraph/
+
+# Plugin inspector reports (CI uploads them)
+reports/
