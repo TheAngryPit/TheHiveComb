@@ -460,3 +460,20 @@ test('legacy rows are inert and preserved beside owner administration, but still
     for (const { file, text } of legacy) assert.ok(await fs.readFile(file, 'utf8') === text);
   });
 });
+
+test('a failed operation names its cause, and an unexpected error names none', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tas-cause-'));
+  await fs.chmod(dir, 0o755);
+  const open = cli(['list', '--gateway-dir', dir]);
+  assert.equal(open.body.reason, 'gateway_operation_failed');
+  assert.equal(open.body.cause, 'gateway_dir_untrusted');
+
+  await fs.chmod(dir, 0o700);
+  const entries = path.join(dir, 'harnesses');
+  await fs.mkdir(entries, { mode: 0o700 });
+  await fs.writeFile(path.join(entries, `${'f'.repeat(64)}.json`), '{not json', { mode: 0o600 });
+  const broken = cli(['list', '--gateway-dir', dir]);
+  assert.equal(broken.body.reason, 'gateway_operation_failed');
+  assert.equal(broken.body.cause, 'unexpected_error');
+  await fs.rm(dir, { recursive: true });
+});

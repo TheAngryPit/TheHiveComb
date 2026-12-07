@@ -14,6 +14,8 @@ import { startGateway } from "./server.js";
 const schema = "theangryskills.gateway.v1";
 const defaultPort = 4791;
 
+const causeOf = (error: unknown) => (error instanceof Error && /^[a-z][a-z0-9_]{2,63}$/.test(error.message) ? error.message : "unexpected_error");
+
 function out(status: string, reason: string, extra: object = {}): number {
   process.stdout.write(`${JSON.stringify({ schema_version: schema, status, reason, ...extra })}\n`);
   return status === "ok" || status === "listening" || status === "preview" ? 0 : 1;
@@ -297,7 +299,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     }
     return await revokeHarness(gatewayDir, flags.get("--harness-id")!)
       ? out("ok", "harness_revoked") : out("denied", "unknown_harness");
-  } catch {
-    return out("unavailable", "gateway_operation_failed");
+  } catch (error) {
+    return out("unavailable", "gateway_operation_failed", { cause: causeOf(error) });
   }
 }
