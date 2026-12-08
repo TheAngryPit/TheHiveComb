@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { armRow, bench, flagsFor, jsonLines, machineFor, reportJson, type Machine } from './fixtures/bench-machine.js';
+import { isRecord } from './fixtures/is-record.js';
+
+const runArm = (machine: Machine, out: string, arm: string, env: NodeJS.ProcessEnv = {}, extra: string[] = []) =>
+  bench(machine, ['run', '--host', 'claude', '--arms', arm, '--trials', '1', '--tasks', 't1,t6', '--out', out, ...flagsFor(machine), ...extra], env);
+
+const causeNames = ['no_search', 'not_surfaced', 'surfaced_not_loaded', 'wrong_load'];
+
+test('every miss on a task with a target carries one cause, derived the same way for every arm, and the report counts them per arm', async (t) => {
+  const machine = await machineFor(t);
+  const cases: Array<[string, string, NodeJS.ProcessEnv, string]> = [
+    ['native', 'native-listed', { FAKE_AGENT_MODE: 'no-load' }, 'surfaced_not_loaded'],
+    ['comb', 'comb-silent', {}, 'no_search'],
+    ['comb', 'comb-searched', { FAKE_AGENT_MODE: 'search-only' }, 'surfaced_not_loaded'],
+    ['comb', 'comb-empty', { FAKE_AGENT_MODE: 'not-surfaced' }, 'not_surfaced'],
+    ['comb', 'comb-other', { FAKE_AGENT_MODE: 'wrong-load' }, 'wrong_load'],
+  ];
+  for (const [arm, name, env, cause] of cases) {
+    const out = path.join(machine.scratch, name);
+    const run = runArm(machine, out, arm, env);
+    assert.equal(run.exit, 0, run.stdout + run.stderr);
+    const rows = await jsonLines(path.join(out, 'records.jsonl'));
+    assert.equal(rows.find((row) => row.task === 't1')?.miss_cause, cause, name);
+    assert.equal(rows.find((row) => row.task === 't6')?.miss_cause, null, name);
+    const row = armRow(reportJson(machine, out), arm);
+    assert.ok(isRecord(row.miss_causes), name);
+    assert.deepEqual(causeNames.map((key) => (isRecord(row.miss_causes) ? row.miss_causes[key] : undefined)), causeNames.map((key) => (key === cause ? 1 : 0)), name);
+    const markdown = await fs.readFile(path.join(out, 'report.md'), 'utf8');
+    assert.match(markdown, /Why the target was not loaded/, name);
+    assert.match(markdown, new RegExp(`\\| ${arm} \\| ${causeNames.map((key) => (key === cause ? '1' : '0')).join(' \\| ')} \\|`), name);
+  }
+  const hit = path.join(machine.scratch, 'hit');
+  assert.equal(runArm(machine, hit, 'native').exit, 0);
+  const hitRows = await jsonLines(path.join(hit, 'records.jsonl'));
+  assert.ok(hitRows.every((row) => row.miss_cause === null));
+});

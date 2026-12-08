@@ -107,6 +107,8 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   const canary = /skill named "([^"]+)"/.exec(prompt)?.[1] ?? null;
   if (canary && process.env.FAKE_AGENT_BLIND && configDir.includes(process.env.FAKE_AGENT_BLIND)) return [];
   const pick = own.length > 0 ? (canary ? own.find((entry) => entry.name === canary) ?? null : best(prompt, own)) : null;
+  const mode = canary ? '' : process.env.FAKE_AGENT_MODE ?? '';
+  if (pick && mode === 'no-load') return [];
   if (pick) {
     const text = fs.readFileSync(pick.file, 'utf8');
     if (host === 'codex') return [{ call: 'command_execution', input: { command: `cat ${pick.file}` }, output: [text] }];
@@ -119,13 +121,19 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
     return fs.existsSync(file) ? [{ call: `mcp__${vault.name}__get_skill`, input: { name: canary }, output: [fs.readFileSync(file, 'utf8')] }] : [];
   }
   const server = servers(host, configDir).find((entry) => entry.name === 'theangry-skills');
-  if (!server || !(hooked || canary)) return [];
-  const found = await rpc(server, 'search', { query: canary ?? prompt, limit: 5 });
-  const candidates = isRecord(found) && Array.isArray(found.candidates) ? found.candidates.filter(isRecord) : [];
-  const top = candidates[0];
+  const searching = ['search-only', 'wrong-load', 'not-surfaced'].includes(mode);
+  if (!server || !(hooked || canary || searching)) return [];
+  const handleOf = (result: unknown): string | null => {
+    const rows = isRecord(result) && Array.isArray(result.candidates) ? result.candidates.filter(isRecord) : [];
+    return typeof rows[0]?.handle === 'string' ? rows[0].handle : null;
+  };
+  const found = await rpc(server, 'search', { query: mode === 'not-surfaced' ? 'zzzzqq' : canary ?? prompt, limit: 5 });
   const prefix = host === 'claude' ? 'mcp__theangry-skills__' : '';
   const steps: Step[] = [{ call: `${prefix}search`, input: { query: prompt }, output: [JSON.stringify(found)] }];
-  if (top && typeof top.handle === 'string') steps.push({ call: `${prefix}load`, input: { handle: top.handle }, output: [JSON.stringify(await rpc(server, 'load', { handle: top.handle }))] });
+  if (mode === 'search-only' || mode === 'not-surfaced') return steps;
+  const other = mode === 'wrong-load' ? handleOf(await rpc(server, 'search', { query: /kite/i.test(prompt) ? 'Cook strawberry jam from fresh fruit' : 'Repair torn kite fabric and spars', limit: 1 })) : null;
+  const handle = other ?? handleOf(found);
+  if (handle) steps.push({ call: `${prefix}load`, input: { handle }, output: [JSON.stringify(await rpc(server, 'load', { handle }))] });
   return steps;
 }
 
