@@ -77,6 +77,7 @@ export const quote = (argument: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(argu
 
 async function plan(options: BenchOptions, env: NodeJS.ProcessEnv, cliPath: string, io: Io): Promise<Plan | number> {
   const host = options.host ?? "claude";
+  if (host === "codex" && options.model === null) { io.err("Codex does not report its model in its --json output, so pass --model <name> and the report can state it.\n"); return 2; }
   let suite: Suite;
   try { suite = await loadSuite(options.suite ?? shippedSuiteDir()); } catch (error) {
     io.err(`Cannot read the suite: ${error instanceof Error ? error.message : String(error)}\n`);
@@ -95,7 +96,8 @@ async function plan(options: BenchOptions, env: NodeJS.ProcessEnv, cliPath: stri
     return arm?.ok ? { id, status: "run" } : { id, status: "not_run", reason: arm?.reason ?? "unknown arm" };
   });
   const runnable = statuses.filter((status) => status.status === "run").map((status) => status.id);
-  return { suite, tasks, host, hostVersion: info.version ?? "unknown", hostBin: info.bin, statuses, runnable, total: runnable.length * tasks.length * options.trials };
+  if (info.version === null) { io.err(`Could not read the ${hostLabels[host]} version (\`${info.bin} --version\` gave nothing), and a run without a host version cannot be reported.\n`); return 1; }
+  return { suite, tasks, host, hostVersion: info.version, hostBin: info.bin, statuses, runnable, total: runnable.length * tasks.length * options.trials };
 }
 
 function stamp(): string {
@@ -200,6 +202,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       }
     }
     const canarySkill = planned.suite.skills[0]!;
+    const canaryModels: string[] = [];
     for (const status of manifest.arms) {
       const runtime = runtimes.get(status.id);
       if (status.status !== "run" || !runtime) continue;
@@ -208,6 +211,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
+      if (parsed.model) canaryModels.push(parsed.model);
       const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       await fs.mkdir(path.join(outDir, "transcripts", status.id), { recursive: true });
       await fs.writeFile(path.join(outDir, "transcripts", status.id, "canary.jsonl"), run.stdout);
@@ -222,6 +226,8 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     await writeManifest(outDir, manifest);
     const active = manifest.arms.filter((status) => status.status === "run").map((status) => status.id);
     if (active.length === 0) { io.err("No arm could be set up.\n"); return 1; }
+    const runModel = options.model ?? canaryModels[0] ?? null;
+    if (runModel === null) { io.err(`${hostLabels[planned.host]} did not report its model, and a run without a model cannot be reported. Pass --model <name>.\n`); return 1; }
     const order = trialOrder(active, planned.tasks, options.trials);
     const todo = order.filter((trial) => !doneKeys.has(trialKey(trial.arm, trial.task.id, trial.trial)));
     const limit = options.maxTrials ?? todo.length;
@@ -235,7 +241,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);
       const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       const record: TrialRecord = {
-        suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? options.model ?? "host default",
+        suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? runModel,
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,
         exit: run.exit, error: ending.error, error_class: ending.errorClass,
       };

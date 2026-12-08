@@ -302,7 +302,7 @@ test('a host that fails is recorded as an error and left out of the rates', asyn
 test('Codex runs through its own stand-in, and its prompt-hook arm is reported not_run with the reason', async (t) => {
   const machine = await machineFor(t);
   const out = path.join(machine.scratch, 'codex');
-  const run = bench(machine, ['run', '--host', 'codex', '--arms', 'native,comb,comb-hook', '--trials', '1', '--tasks', 't1,t6', '--out', out, ...flagsFor(machine)]);
+  const run = bench(machine, ['run', '--host', 'codex', '--model', 'stand-in', '--arms', 'native,comb,comb-hook', '--trials', '1', '--tasks', 't1,t6', '--out', out, ...flagsFor(machine)]);
   assert.equal(run.exit, 0, run.stdout + run.stderr);
   const records = await jsonLines(path.join(out, 'records.jsonl'));
   assert.equal(records.length, 4);
@@ -453,7 +453,7 @@ test('the report calls no difference while an arm has infrastructure errors or t
 test('a Codex run with no turn.completed is an infrastructure error', async (t) => {
   const machine = await machineFor(t);
   const out = path.join(machine.scratch, 'codex-open');
-  const run = bench(machine, ['run', '--host', 'codex', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine)], { FAKE_AGENT_MODE: 'no-result' });
+  const run = bench(machine, ['run', '--host', 'codex', '--model', 'stand-in', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine)], { FAKE_AGENT_MODE: 'no-result' });
   assert.equal(run.exit, 0, run.stdout + run.stderr);
   const rows = await jsonLines(path.join(out, 'records.jsonl'));
   assert.equal(rows[0]?.error_class, 'infrastructure');
