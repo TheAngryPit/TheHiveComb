@@ -136,7 +136,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
 
 const doesNotMeasure = (manifest: RunManifest, arms: ArmReport[]): string[] => [
   "Task success: a load is not a correct answer, and every trial is a planning-only turn, so nothing here says the work would have been done well.",
-  "Token cost: no price or spend is measured. Tokens are shown only as the host's own input plus output count, when its stream reports one.",
+  "Token cost: no price or spend is measured. Tokens are shown only as the host's own total tokens incl. cache (input, output, cache writes and cache reads), when its stream reports one.",
   `Hosts other than ${manifest.host} ${manifest.host_version}: one host and one model were run, and the numbers do not carry over to another host or model.`,
   ...arms.filter((arm) => arm.status === "not_run").map((arm) => `${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`),
 ];
@@ -157,7 +157,7 @@ export function reportMarkdown(report: Report): string {
     `- Limits: a trial that took under ${report.min_turn_ms} ms or made no host turn is an infrastructure error, never a result.`,
     `- Command: \`${report.command}\``,
     "",
-    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Median tokens (input+output) | Infrastructure errors | Outcome endings |",
+    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Median tokens (total incl. cache) | Infrastructure errors | Outcome endings |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const arm of report.arms) {

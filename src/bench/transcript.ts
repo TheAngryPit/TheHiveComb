@@ -16,11 +16,18 @@ export type Parsed = {
 
 const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null });
 
-const usageTokens = (usage: unknown): number | null => {
+const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+const usageTokens = (usage: unknown, cacheFields: readonly string[]): number | null => {
   if (!isRecord(usage)) return null;
-  const { input_tokens: input, output_tokens: output } = usage;
-  return typeof input === "number" && typeof output === "number" && Number.isFinite(input) && Number.isFinite(output) ? input + output : null;
+  const input = count(usage.input_tokens);
+  const output = count(usage.output_tokens);
+  if (input === null || output === null) return null;
+  return input + output + cacheFields.reduce((sum, field) => sum + (count(usage[field]) ?? 0), 0);
 };
+
+const claudeCacheFields = ["cache_creation_input_tokens", "cache_read_input_tokens"] as const;
+const codexCacheFields: readonly string[] = [];
 
 const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
   const trimmed = line.trim();
@@ -61,7 +68,7 @@ function parseClaude(events: unknown[]): Parsed {
     }
     if (event.type === "result") {
       parsed.ended = true;
-      parsed.tokens = usageTokens(event.usage);
+      parsed.tokens = usageTokens(event.usage, claudeCacheFields);
       if (event.subtype === "error_max_turns") parsed.maxTurns = true;
       if (typeof event.result === "string") parsed.answer = event.result;
       if (event.is_error === true) parsed.failed = typeof event.result === "string" && event.result !== "" ? event.result.slice(0, 300) : "host reported an error";
@@ -80,7 +87,7 @@ function parseCodex(events: unknown[]): Parsed {
     if (typeof event.model === "string") parsed.model = event.model;
     if (event.type === "turn.completed") {
       parsed.ended = true;
-      const used = usageTokens(event.usage);
+      const used = usageTokens(event.usage, codexCacheFields);
       if (used !== null) parsed.tokens = (parsed.tokens ?? 0) + used;
     }
     if (event.type === "turn.failed" || event.type === "error") {
