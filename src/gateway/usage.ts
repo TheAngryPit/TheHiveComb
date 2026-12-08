@@ -6,8 +6,8 @@ import { folderNamePattern } from "../vault/names.js";
 import { assertTrustedGatewayDir, prepareGatewayDir } from "./registry.js";
 
 /**
- * Which skills are actually asked for through the gateway: one row per `load`, `describe` or `read_resource`, and nothing
- * else. A row holds the host (claude, codex...), the enrolled harness that asked (its registry id, so two Claude installs are told
+ * Which skills are actually asked for through the gateway: one row per `load`, `describe` or `read_resource`, and one per
+ * `native_read` (a vault skill the harness read from its own skill list, reported by its plugin), and nothing else. A row holds the host (claude, codex...), the enrolled harness that asked (its registry id, so two Claude installs are told
  * apart), the vault folder, the skill's content hash, the operation and the time: never a search query, an argument, or any skill
  * content. Rows written before the harness was recorded (schema 1) have none, and are never attributed to one. One private SQLite file (node:sqlite) in the gateway folder:
  * the daemon appends while a CLI reads, which is what SQLite's WAL mode is for.
@@ -16,7 +16,7 @@ import { assertTrustedGatewayDir, prepareGatewayDir } from "./registry.js";
  * and never reaches this, so "no loads" says nothing about how much a pinned skill is used.
  */
 export const usageFileName = "usage.sqlite";
-export const operations = ["load", "describe", "read_resource"] as const;
+export const operations = ["load", "describe", "read_resource", "native_read"] as const;
 export type Operation = typeof operations[number];
 /** `agent` is the harness's own agent (OpenClaw's agent id), when it names one: several agents share one enrolled harness. */
 export type Use = { host: string; harness?: string; agent?: string | null; folder: string; hash: string; op: Operation };
@@ -171,7 +171,7 @@ export class UsageStore {
     const harness = use.harness && harnessPattern.test(use.harness) ? use.harness : null;
     const agent = use.agent && agentPattern.test(use.agent) ? use.agent : null;
     this.db.prepare("INSERT INTO skill_use (at, host, folder, hash, op, harness, agent) VALUES (?, ?, ?, ?, ?, ?, ?)").run(at, use.host, use.folder, use.hash, use.op, harness, agent);
-    if (use.op === "load" && harness) this.settleHint(harness, agent, use.folder, at);
+    if ((use.op === "load" || use.op === "native_read") && harness) this.settleHint(harness, agent, use.folder, at);
   }
 
   recordHint(decision: HintDecision, at: number = Date.now()): void {

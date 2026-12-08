@@ -77,7 +77,7 @@ try {
   for (const tool of tools) assert.equal(typeof tool.execute, "function", `${tool.name} has no execute`);
   assert.deepEqual(sorted(tools.map((tool) => tool.name)), sorted(manifest.contracts.tools));
   assert.deepEqual(sorted(options.names), sorted(manifest.contracts.tools));
-  assert.deepEqual(sorted(hooks), ["before_prompt_build", "skill_changed"]);
+  assert.deepEqual(sorted(hooks), ["after_tool_call", "before_prompt_build", "skill_changed"]);
   assert.deepEqual(networkCalls, []);
 
   process.stdout.write(`installed ${path.basename(packed.filename)} into a fresh folder: ${pkg.name} ${pkg.version}, plugin ${manifest.id}, entry ${pkg.openclaw.extensions[0]}, tools ${sorted(manifest.contracts.tools).join(" ")}, hooks ${sorted(hooks).join(" ")}, no network calls\n`);

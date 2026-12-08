@@ -13,6 +13,7 @@ const libraryMethod = "theangryskills/library";
 const hintMethod = "theangryskills/hint";
 const hintRecordMethod = "theangryskills/hint_record";
 const skillChangedMethod = "theangryskills/skill_changed";
+const skillReadMethod = "theangryskills/skill_read";
 const viewKey = "theangryskills/view";
 const libraryMaxAgeMs = 60_000;
 const hintTimeoutMs = 8_000;
@@ -175,6 +176,15 @@ async function reportSkillChange(api, event, ctx) {
   }
 }
 
+function reportSkillRead(api, event, ctx) {
+  const name = event?.params?.name;
+  if (event?.toolName !== "skills_read" || event.error || typeof name !== "string") return;
+  try {
+    const config = readConfig(api.pluginConfig);
+    rpcCall(config, skillReadMethod, { name }, AbortSignal.timeout(2_000), viewFor(currentConfig(api), ctx?.agentId)).catch(() => {});
+  } catch {}
+}
+
 /** The config OpenClaw runs with now: a tool call's own, else the process's current one, else the one the plugin was loaded with. */
 function currentConfig(api, ctx) {
   try { return ctx?.getRuntimeConfig?.() ?? ctx?.runtimeConfig ?? ctx?.config ?? api.runtime?.config?.current?.() ?? api.config; } catch { return api.config; }
@@ -304,8 +314,9 @@ async function skillHint(api, event, ctx) {
   const seen = seenOf(session);
   const origin = triggerOf(ctx) ? { trigger: triggerOf(ctx) } : {};
   const failures = [];
+  const started = Date.now();
   // A skipped turn is reported to the gateway too, so an outage of the judges shows in the decision store. Fire and forget.
-  const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ...origin }, AbortSignal.timeout(2_000), view).catch(() => {}); };
+  const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin }, AbortSignal.timeout(2_000), view).catch(() => {}); };
   try {
     let decision = null;
     let text = null;
@@ -318,7 +329,7 @@ async function skillHint(api, event, ctx) {
       if (chosen.error) failures.push(`decision model: ${chosen.error}`);
       else {
         decision = chosen.decision; text = hintText(decision); via = "native";
-        rpcCall(config, hintRecordMethod, { ...decision, rubric_version: rubricVersion, model: chosen.model ?? null, calls: chosen.calls, ...(chosen.signals ? { signals: chosen.signals } : {}), ...origin }, AbortSignal.timeout(2_000), view).catch(() => {});
+        rpcCall(config, hintRecordMethod, { ...decision, rubric_version: rubricVersion, model: chosen.model ?? null, calls: chosen.calls, ms: Date.now() - started, ...(chosen.signals ? { signals: chosen.signals } : {}), ...origin }, AbortSignal.timeout(2_000), view).catch(() => {});
       }
     }
     if (!decision && viaGateway) {
@@ -434,5 +445,6 @@ export default {
     );
     api.on("before_prompt_build", (event, ctx) => skillHint(api, event, ctx), { timeoutMs: hintTimeoutMs + 1_000 });
     api.on("skill_changed", (event, ctx) => reportSkillChange(api, event, ctx), { timeoutMs: 6_000 });
+    api.on("after_tool_call", (event, ctx) => reportSkillRead(api, event, ctx), { timeoutMs: 3_000 });
   },
 };
