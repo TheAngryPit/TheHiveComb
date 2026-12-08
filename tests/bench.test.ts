@@ -507,18 +507,18 @@ test('the copied Codex auth file never lands in the run directory and is gone wh
   assert.deepEqual(found, []);
 });
 
-test('SkillRouter runs with its own line, the report quotes it with its scope, and no comb arm is said to beat it', async (t) => {
+test('SkillRouter runs with its own line, the report quotes it with its scope, and no difference is called for any pair that includes it', async (t) => {
   const machine = await machineFor(t);
   const out = path.join(machine.scratch, 'router');
   const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb-hook,skillrouter', '--trials', '2', '--out', out, ...flagsFor(machine, ['--skillrouter-bin', path.join(machine.bin, 'skill-router')])]);
   assert.equal(run.exit, 0, run.stdout + run.stderr);
   const body = reportJson(machine, out);
   const differences = Array.isArray(body.differences) ? body.differences.map(String) : [];
-  assert.ok(differences.some((line) => line.startsWith('native beats skillrouter')), differences.join('\n'));
-  assert.deepEqual(differences.filter((line) => /skillrouter/.test(line) && /comb/.test(line)), []);
+  assert.deepEqual(differences.filter((line) => /skillrouter/.test(line)), []);
   const notes = Array.isArray(body.notes) ? body.notes.map(String) : [];
   const note = notes.find((line) => line.includes(skillrouterInstruction));
   assert.ok(note, notes.join('\n'));
+  assert.match(note, /no difference is called between it and any other arm/);
   assert.match(note, /design, copy, SEO, accessibility, performance or motion/);
   assert.match(note, /developer work/);
   assert.match(await fs.readFile(path.join(out, 'report.md'), 'utf8'), /route_skill/);
