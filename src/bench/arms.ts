@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { isolationProblem } from "./isolation.js";
 import { installClaude } from "../gateway/install.js";
 import { installCodex } from "../gateway/install-codex.js";
 import { commandLine } from "../gateway/serve-command.js";
@@ -19,7 +20,7 @@ export type ArmOptions = {
   executorHost: string | null;
 };
 
-export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; options: ArmOptions };
+export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; workRoot: string; options: ArmOptions };
 
 /** What one arm leaves ready: the environment its host runs in, where it runs, which MCP servers it registered, and how to shut down what it started. */
 export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; stop: () => Promise<void> };
@@ -44,8 +45,10 @@ type Prepared = { home: string; configDir: string; workDir: string; env: Record<
 async function prepare(context: ArmContext): Promise<Prepared> {
   const home = path.join(context.armDir, "home");
   const configDir = path.join(home, context.host === "claude" ? ".claude" : ".codex");
-  const workDir = path.join(context.armDir, "work");
-  for (const dir of [configDir, workDir, path.join(home, "tmp"), path.join(home, ".cache")]) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const workDir = await fs.mkdtemp(path.join(context.workRoot, `${context.host}-`));
+  const problem = await isolationProblem(workDir);
+  if (problem) throw new Error(problem);
+  for (const dir of [configDir, path.join(home, "tmp"), path.join(home, ".cache")]) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   if (context.host === "codex" && context.options.codexAuthFile) {
     await fs.copyFile(context.options.codexAuthFile, path.join(configDir, "auth.json"));
     await fs.chmod(path.join(configDir, "auth.json"), 0o600);

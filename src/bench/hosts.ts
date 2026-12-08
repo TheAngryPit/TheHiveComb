@@ -66,7 +66,7 @@ export function trialCommand(host: HostId, prompt: string, options: { model: str
     const allowed = [...readOnlyTools, ...options.mcpServers.map((name) => `mcp__${name}`)];
     return {
       args: [
-        "-p", prompt, "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--max-turns", String(options.maxTurns),
+        "-p", prompt, "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--setting-sources", "user", "--max-turns", String(options.maxTurns),
         "--allowedTools", allowed.join(","), "--disallowedTools", blockedTools.join(","), ...(options.model ? ["--model", options.model] : []),
       ],
     };

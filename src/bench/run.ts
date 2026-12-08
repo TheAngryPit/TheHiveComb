@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { adapters, type ArmAdapter, type ArmRuntime } from "./arms.js";
 import { armOptionsFrom, inspectHost } from "./doctor.js";
@@ -17,18 +18,29 @@ const maxTurns = 8;
 
 type Execution = { stdout: string; stderr: string; exit: number | null; durationMs: number; timedOut: boolean };
 
-function execute(bin: string, args: string[], runtime: ArmRuntime, timeoutMs: number): Promise<Execution> {
+type Live = { child: ChildProcess | null; aborted: boolean };
+
+const exited = (child: ChildProcess): Promise<void> => {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const hard = setTimeout(() => child.kill("SIGKILL"), 5000);
+    child.once("close", () => { clearTimeout(hard); resolve(); });
+  });
+};
+
+function execute(bin: string, args: string[], runtime: ArmRuntime, timeoutMs: number, live: Live): Promise<Execution> {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(bin, args, { cwd: runtime.workDir, env: runtime.env, stdio: ["ignore", "pipe", "pipe"] });
+    live.child = child;
     let stdout = "";
     let stderr = "";
     let timedOut = false;
     child.stdout.on("data", (chunk: Buffer) => { if (stdout.length < 32_000_000) stdout += chunk.toString(); });
     child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4000); });
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGTERM"); setTimeout(() => child.kill("SIGKILL"), 5000).unref(); }, timeoutMs);
-    child.once("error", (error) => { clearTimeout(timer); resolve({ stdout, stderr: `${stderr}${error.message}`, exit: null, durationMs: Date.now() - started, timedOut }); });
-    child.once("close", (code) => { clearTimeout(timer); resolve({ stdout, stderr, exit: code, durationMs: Date.now() - started, timedOut }); });
+    child.once("error", (error) => { clearTimeout(timer); live.child = null; resolve({ stdout, stderr: `${stderr}${error.message}`, exit: null, durationMs: Date.now() - started, timedOut }); });
+    child.once("close", (code) => { clearTimeout(timer); live.child = null; resolve({ stdout, stderr, exit: code, durationMs: Date.now() - started, timedOut }); });
   });
 }
 
@@ -147,8 +159,27 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
   await fs.writeFile(path.join(outDir, "tasks.jsonl"), `${planned.tasks.map((task) => JSON.stringify(task)).join("\n")}\n`);
 
   const runtimes = new Map<ArmId, ArmRuntime>();
-  const armsRoot = path.join(outDir, "arms");
-  await fs.rm(armsRoot, { recursive: true, force: true });
+  const tmpBase = await fs.realpath(os.tmpdir());
+  const armsRoot = await fs.mkdtemp(path.join(tmpBase, "thehivecomb-bench-arms-"));
+  const workRoot = await fs.mkdtemp(path.join(tmpBase, "thehivecomb-bench-work-"));
+  const live: Live = { child: null, aborted: false };
+  const cleanup = async () => {
+    for (const runtime of runtimes.values()) await runtime.stop().catch(() => undefined);
+    await fs.rm(armsRoot, { recursive: true, force: true });
+    await fs.rm(workRoot, { recursive: true, force: true });
+  };
+  const onSignal = (signal: NodeJS.Signals) => {
+    live.aborted = true;
+    void (async () => {
+      const child = live.child;
+      if (child) { child.kill("SIGTERM"); await exited(child); }
+      await cleanup();
+      process.exit(signal === "SIGINT" ? 130 : 143);
+    })();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  const unreachable = () => new Promise<number>(() => undefined);
   const adapterFor = (id: ArmId): ArmAdapter => adapters.find((adapter) => adapter.id === id)!;
   try {
     const bins = await findBins(options.bins);
@@ -156,7 +187,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       if (status.status !== "run") continue;
       io.out(`Setting up ${status.id}\n`);
       try {
-        runtimes.set(status.id, await adapterFor(status.id).setup({ host: planned.host, bins, suite: planned.suite, armDir: path.join(armsRoot, status.id), options: armOptions }));
+        runtimes.set(status.id, await adapterFor(status.id).setup({ host: planned.host, bins, suite: planned.suite, armDir: path.join(armsRoot, status.id), workRoot, options: armOptions }));
       } catch (error) {
         status.status = "not_run";
         status.reason = `setup failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -169,7 +200,8 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       if (status.status !== "run" || !runtime) continue;
       io.out(`Checking that ${status.id} shows loads\n`);
       const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, maxTurns });
-      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000);
+      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
+      if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
       const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       await fs.mkdir(path.join(outDir, "transcripts", status.id), { recursive: true });
@@ -192,7 +224,8 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     for (const trial of todo.slice(0, limit)) {
       const runtime = runtimes.get(trial.arm)!;
       const command = trialCommand(planned.host, trial.task.prompt, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, maxTurns });
-      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000);
+      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
+      if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);
       const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
@@ -216,7 +249,8 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     io.out(`${summarize(all, order.length)}\n${complete ? `Next: thehivecomb bench report ${quote(outDir)}\n` : redo > 0 ? `${redo} trial${redo === 1 ? "" : "s"} ended in an infrastructure error and the run is not finished. Run the same command with --retry-errors to redo them.\n` : `Stopped early. Run the same command again to continue where it stopped.\n`}`);
     return 0;
   } finally {
-    for (const runtime of runtimes.values()) await runtime.stop().catch(() => undefined);
-    await fs.rm(armsRoot, { recursive: true, force: true });
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    await cleanup();
   }
 }
