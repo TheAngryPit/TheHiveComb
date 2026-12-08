@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { skillrouterInstruction } from "./arms.js";
 import { median, formatRate, rate, separated, type Rate } from "./stats.js";
 import { readManifest, readRecords, trialKey } from "./records.js";
 import { readTasks } from "./suite.js";
@@ -55,6 +56,9 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
   };
 }
 
+const isComb = (id: ArmId) => id === "comb" || id === "comb-hook";
+const withheld = (a: ArmId, b: ArmId) => (isComb(a) && b === "skillrouter") || (a === "skillrouter" && isComb(b));
+
 const metrics: Array<{ key: "right_skill_loaded" | "clean_miss" | "wrong_load"; label: string; higherIsBetter: boolean }> = [
   { key: "right_skill_loaded", label: "right skill loaded", higherIsBetter: true },
   { key: "clean_miss", label: "clean miss", higherIsBetter: true },
@@ -74,7 +78,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   ];
   for (const metric of blockers.length > 0 ? [] : metrics) {
     for (const a of ran) for (const b of ran) {
-      if (a.id === b.id || !separated(a[metric.key], b[metric.key])) continue;
+      if (a.id === b.id || withheld(a.id, b.id) || !separated(a[metric.key], b[metric.key])) continue;
       const aValue = a[metric.key].p ?? 0;
       const bValue = b[metric.key].p ?? 0;
       if (metric.higherIsBetter ? aValue > bValue : aValue < bValue) differences.push(`${a.id} beats ${b.id} on ${metric.label}: ${formatRate(a[metric.key])} against ${formatRate(b[metric.key])}`);
@@ -88,6 +92,9 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (ran.some((arm) => arm.infrastructure_errors > 0)) notes.push("Trials that ended in an infrastructure error (the host could not start, was signed out or rate limited, lost an MCP server, or ended with no result) are counted in the infrastructure column and left out of every rate.");
   if (ran.some((arm) => arm.outcome_endings > 0)) notes.push("Trials that ended on a timeout, max turns or a host error after the agent had used a tool stay in the rates with whatever they loaded, and are counted in the outcome column.");
   if (blockers.length > 0) notes.push(`No difference is called: ${blockers.join("; ")}.`);
+  if (ran.some((arm) => arm.id === "skillrouter")) {
+    notes.push(`skillrouter ran with the vendor's own instruction line, unchanged: "${skillrouterInstruction}" That line scopes routing to design, copy, SEO, accessibility, performance and motion work, and this suite is general developer work, so the arm is not a like-for-like comparison and no difference is called between it and the comb arms.`);
+  }
   for (const arm of arms) if (arm.status === "not_run") notes.push(`${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`);
   if (differences.length === 0 && ran.length > 1) notes.push("No difference between arms is called: no two intervals are fully apart on any metric.");
   const models = [...new Set(records.map((record) => record.model))].sort();
