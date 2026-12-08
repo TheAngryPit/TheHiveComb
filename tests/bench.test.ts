@@ -288,13 +288,14 @@ test('a host that fails is recorded as an error and left out of the rates', asyn
   assert.equal(run.exit, 0, run.stdout + run.stderr);
   const records = await jsonLines(path.join(out, 'records.jsonl'));
   assert.equal(records.length, 2);
-  for (const row of records) { assert.equal(row.exit, 3); assert.match(String(row.error), /forced failure/); }
+  for (const row of records) { assert.equal(row.exit, 3); assert.match(String(row.error), /forced failure/); assert.equal(row.error_class, 'infrastructure'); }
   const report: unknown = JSON.parse(bench(machine, ['report', out, '--json']).stdout);
   assert.ok(isRecord(report) && Array.isArray(report.arms));
   const native = report.arms[0];
   assert.ok(isRecord(native) && isRecord(native.right_skill_loaded));
   assert.equal(native.right_skill_loaded.n, 0);
-  assert.equal(native.errors, 2);
+  assert.equal(native.infrastructure_errors, 2);
+  assert.equal(native.outcome_endings, 0);
 });
 
 test('Codex runs through its own stand-in, and its prompt-hook arm is reported not_run with the reason', async (t) => {
@@ -364,7 +365,7 @@ test('a trial that ends after real work stays in the rates with what it loaded',
     assert.deepEqual(first?.loaded, ['tide-chart'], mode);
     const native = armRow(reportJson(machine, out), 'native');
     assert.deepEqual(rateOf(native, 'right_skill_loaded'), [1, 1], mode);
-    assert.equal(native.infrastructure_errors, 0, mode);
+    assert.equal(native.infrastructure_errors, mode === 'max-turns' ? 0 : 1, mode);
   }
   const timeout = path.join(machine.scratch, 'timeout');
   const slow = quickRun(machine, timeout, ['--timeout-s', '1'], { FAKE_AGENT_SLEEP_MS: '4000' });

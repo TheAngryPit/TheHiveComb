@@ -6,6 +6,7 @@ import { armOptionsFrom, inspectHost } from "./doctor.js";
 import { authFor, findBins, hostLabels, trialCommand } from "./hosts.js";
 import type { BenchOptions } from "./options.js";
 import { appendRecord, manifestFile, readManifest, readRecords, transcriptFile, trialKey, writeManifest } from "./records.js";
+import { classifyEnding } from "./outcome.js";
 import { loadSuite, selectTasks, shippedSuiteDir, suiteProblems } from "./suite.js";
 import { detectLoads, parseTranscript } from "./transcript.js";
 import type { ArmId, ArmStatus, HostId, RunManifest, Suite, Task, TrialRecord } from "./types.js";
@@ -104,8 +105,10 @@ function dryRunText(options: BenchOptions, p: Plan, done: number): string {
 }
 
 function summarize(records: TrialRecord[], total: number): string {
-  const errors = records.filter((record) => record.error !== null).length;
-  return `${records.length} of ${total} trials recorded${errors > 0 ? `, ${errors} with errors` : ""}.`;
+  const infrastructure = records.filter((record) => record.error_class === "infrastructure").length;
+  const outcome = records.filter((record) => record.error_class === "outcome").length;
+  const notes = [infrastructure > 0 ? `${infrastructure} infrastructure error${infrastructure === 1 ? "" : "s"}, which no rate counts` : "", outcome > 0 ? `${outcome} that ended on a timeout, max turns or a host error after real work, which stay in the rates` : ""].filter(Boolean);
+  return `${records.length} of ${total} trials recorded${notes.length > 0 ? `, ${notes.join("; ")}` : ""}.`;
 }
 
 export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cliPath: string, commandText: string, io: Io): Promise<number> {
@@ -113,7 +116,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
   if (typeof planned === "number") return planned;
   const outDir = options.out ?? path.resolve("bench-runs", `${stamp()}-${planned.host}`);
   const existing = await readRecords(outDir);
-  const doneKeys = new Set(existing.filter((record) => options.retryErrors ? record.error === null : true).map((record) => trialKey(record.arm, record.task, record.trial)));
+  const doneKeys = new Set(existing.filter((record) => options.retryErrors ? record.error_class !== "infrastructure" : true).map((record) => trialKey(record.arm, record.task, record.trial)));
   if (options.dryRun) {
     if (options.json) {
       io.out(`${JSON.stringify({ status: "dry_run", suite: planned.suite.name, host: planned.host, host_version: planned.hostVersion, split: options.split, tasks: planned.tasks.map((task) => task.id), arms: planned.statuses, trials: options.trials, host_calls: planned.total, already_done: doneKeys.size })}\n`);
@@ -173,23 +176,25 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000);
       const parsed = parseTranscript(planned.host, run.stdout);
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);
-      const failure = run.timedOut ? `timeout after ${options.timeoutSeconds}s` : run.exit !== 0 ? (run.stderr.trim().split("\n").pop() ?? `exit ${run.exit}`).slice(0, 300) || `exit ${run.exit}` : parsed.failed;
+      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed });
       const record: TrialRecord = {
         suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? options.model ?? "host default",
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,
-        exit: run.exit, error: failure,
+        exit: run.exit, error: ending.error, error_class: ending.errorClass,
       };
       const file = transcriptFile(outDir, trial.arm, trial.task.id, trial.trial);
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, run.stdout);
       await appendRecord(outDir, record);
       ran += 1;
-      io.out(`[${doneKeys.size + ran}/${order.length}] ${trial.arm} ${trial.task.id}#${trial.trial}: ${record.loaded.length > 0 ? `loaded ${record.loaded.join(", ")}` : "loaded nothing"}${record.error ? ` (error: ${record.error})` : ""}\n`);
+      io.out(`[${doneKeys.size + ran}/${order.length}] ${trial.arm} ${trial.task.id}#${trial.trial}: ${record.loaded.length > 0 ? `loaded ${record.loaded.join(", ")}` : "loaded nothing"}${record.error ? ` (${record.error_class} error: ${record.error})` : ""}\n`);
     }
     const all = await readRecords(outDir);
-    const complete = order.every((trial) => all.some((record) => record.arm === trial.arm && record.task === trial.task.id && record.trial === trial.trial));
+    const counted = new Map(all.map((record) => [trialKey(record.arm, record.task, record.trial), record]));
+    const complete = order.every((trial) => { const record = counted.get(trialKey(trial.arm, trial.task.id, trial.trial)); return record !== undefined && record.error_class !== "infrastructure"; });
+    const redo = order.filter((trial) => counted.get(trialKey(trial.arm, trial.task.id, trial.trial))?.error_class === "infrastructure").length;
     if (complete) { manifest.finished_at = new Date().toISOString(); await writeManifest(outDir, manifest); }
-    io.out(`${summarize(all, order.length)}\n${complete ? `Next: thehivecomb bench report ${quote(outDir)}\n` : `Stopped early. Run the same command again to continue where it stopped.\n`}`);
+    io.out(`${summarize(all, order.length)}\n${complete ? `Next: thehivecomb bench report ${quote(outDir)}\n` : redo > 0 ? `${redo} trial${redo === 1 ? "" : "s"} ended in an infrastructure error and the run is not finished. Run the same command with --retry-errors to redo them.\n` : `Stopped early. Run the same command again to continue where it stopped.\n`}`);
     return 0;
   } finally {
     for (const runtime of runtimes.values()) await runtime.stop().catch(() => undefined);

@@ -10,7 +10,8 @@ export type ArmReport = {
   status: "run" | "not_run";
   reason?: string;
   trials: number;
-  errors: number;
+  infrastructure_errors: number;
+  outcome_endings: number;
   right_skill_loaded: Rate;
   clean_miss: Rate;
   wrong_load: Rate;
@@ -41,14 +42,14 @@ const lastWins = (records: TrialRecord[]): TrialRecord[] => {
 
 function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>): ArmReport {
   const mine = records.filter((record) => record.arm === status.id && targets.get(record.task)?.split === "test");
-  const clean = mine.filter((record) => record.error === null);
+  const clean = mine.filter((record) => record.error_class !== "infrastructure");
   const withTarget = clean.filter((record) => targets.get(record.task)?.target != null);
   const noTarget = clean.filter((record) => targets.get(record.task)?.target === null);
   const right = withTarget.filter((record) => record.loaded.includes(targets.get(record.task)?.target ?? ""));
   const wrong = withTarget.filter((record) => record.loaded.some((name) => name !== targets.get(record.task)?.target));
   const missed = noTarget.filter((record) => record.loaded.length === 0);
   return {
-    id: status.id, status: status.status, ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, errors: mine.length - clean.length,
+    id: status.id, status: status.status, ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
     right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
     median_duration_ms: median(clean.map((record) => record.duration_ms)), median_tool_calls: median(clean.map((record) => record.tool_calls)),
   };
@@ -67,7 +68,11 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   const arms = manifest.arms.map((status) => armReport(status, records, targets));
   const ran = arms.filter((arm) => arm.status === "run");
   const differences: string[] = [];
-  for (const metric of metrics) {
+  const blockers = [
+    ...ran.filter((arm) => arm.infrastructure_errors > 0).map((arm) => `${arm.id} has ${arm.infrastructure_errors} infrastructure error${arm.infrastructure_errors === 1 ? "" : "s"} (rerun with --retry-errors)`),
+    ...(new Set(ran.map((arm) => `${arm.right_skill_loaded.n}/${arm.clean_miss.n}`)).size > 1 ? ["the arms do not have the same number of counted trials, so they were not measured on the same data"] : []),
+  ];
+  for (const metric of blockers.length > 0 ? [] : metrics) {
     for (const a of ran) for (const b of ran) {
       if (a.id === b.id || !separated(a[metric.key], b[metric.key])) continue;
       const aValue = a[metric.key].p ?? 0;
@@ -80,9 +85,9 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (testRecords.length === 0) notes.push("There are no test-split trials in this run, so none of these numbers is publishable. Only the test split counts.");
   const planned = manifest.tasks.length * manifest.trials * ran.length;
   if (manifest.finished_at === null) notes.push(`The run is not finished: ${records.length} of ${planned} trials are recorded, so the numbers cover only those.`);
-  const sizes = new Set(ran.map((arm) => arm.right_skill_loaded.n + arm.clean_miss.n));
-  if (sizes.size > 1) notes.push("The arms were not measured on the same number of trials, because trials that ended in an error are left out of the rates. Compare with care and read the error column.");
-  if (ran.some((arm) => arm.errors > 0)) notes.push("Trials that ended in an error (host exit, timeout, host-reported failure) are counted in the error column and left out of every rate.");
+  if (ran.some((arm) => arm.infrastructure_errors > 0)) notes.push("Trials that ended in an infrastructure error (the host could not start, was signed out or rate limited, lost an MCP server, or ended with no result) are counted in the infrastructure column and left out of every rate.");
+  if (ran.some((arm) => arm.outcome_endings > 0)) notes.push("Trials that ended on a timeout, max turns or a host error after the agent had used a tool stay in the rates with whatever they loaded, and are counted in the outcome column.");
+  if (blockers.length > 0) notes.push(`No difference is called: ${blockers.join("; ")}.`);
   for (const arm of arms) if (arm.status === "not_run") notes.push(`${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`);
   if (differences.length === 0 && ran.length > 1) notes.push("No difference between arms is called: no two intervals are fully apart on any metric.");
   const models = [...new Set(records.map((record) => record.model))].sort();
@@ -105,12 +110,12 @@ export function reportMarkdown(report: Report): string {
     `- Counted: test split only. Rates are k/n (percent) with a Wilson 95% interval.`,
     `- Command: \`${report.command}\``,
     "",
-    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Errors |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Infrastructure errors | Outcome endings |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const arm of report.arms) {
-    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | |`); continue; }
-    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${arm.errors} |`);
+    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | | |`); continue; }
+    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${arm.infrastructure_errors} | ${arm.outcome_endings} |`);
   }
   lines.push("", "## Differences called", "", ...(report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
   lines.push("", "## Notes", "", ...(report.notes.length > 0 ? report.notes.map((line) => `- ${line}`) : ["- none"]), "");

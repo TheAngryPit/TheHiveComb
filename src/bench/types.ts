@@ -6,6 +6,8 @@ export type ArmId = (typeof armIds)[number];
 
 export type Split = "dev" | "test";
 
+export type ErrorClass = "infrastructure" | "outcome";
+
 export type Task = { id: string; prompt: string; target: string | null; split: Split };
 
 export type Skill = { name: string; description: string; body: string; dir: string };
@@ -29,6 +31,7 @@ export type TrialRecord = {
   tool_calls: number;
   exit: number | null;
   error: string | null;
+  error_class: ErrorClass | null;
 };
 
 export type ArmStatus = { id: ArmId; status: "run" | "not_run"; reason?: string };
@@ -52,5 +55,6 @@ export type RunManifest = {
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 export const isHostId = (value: unknown): value is HostId => hostIds.some((id) => id === value);
 export const isArmId = (value: unknown): value is ArmId => armIds.some((id) => id === value);
+export const isErrorClass = (value: unknown): value is ErrorClass => value === "infrastructure" || value === "outcome";
 export const isSplit = (value: unknown): value is Split => value === "dev" || value === "test";
 export const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");

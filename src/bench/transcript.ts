@@ -6,7 +6,12 @@ export type Parsed = {
   answer: string;
   model: string | null;
   failed: string | null;
+  ended: boolean;
+  maxTurns: boolean;
+  mcpFailures: string[];
 };
+
+const blank = (): Parsed => ({ outputs: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, mcpFailures: [] });
 
 const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
   const trimmed = line.trim();
@@ -22,7 +27,7 @@ function blockText(value: unknown): string {
 }
 
 function parseClaude(events: unknown[]): Parsed {
-  const parsed: Parsed = { outputs: [], toolCalls: 0, answer: "", model: null, failed: null };
+  const parsed = blank();
   let lastAssistant = "";
   for (const event of events) {
     if (!isRecord(event)) continue;
@@ -42,6 +47,8 @@ function parseClaude(events: unknown[]): Parsed {
       }
     }
     if (event.type === "result") {
+      parsed.ended = true;
+      if (event.subtype === "error_max_turns") parsed.maxTurns = true;
       if (typeof event.result === "string") parsed.answer = event.result;
       if (event.is_error === true) parsed.failed = typeof event.result === "string" && event.result !== "" ? event.result.slice(0, 300) : "host reported an error";
     }
@@ -53,10 +60,11 @@ function parseClaude(events: unknown[]): Parsed {
 const codexTools = new Set(["command_execution", "mcp_tool_call", "file_change", "web_search", "collab_tool_call"]);
 
 function parseCodex(events: unknown[]): Parsed {
-  const parsed: Parsed = { outputs: [], toolCalls: 0, answer: "", model: null, failed: null };
+  const parsed = blank();
   for (const event of events) {
     if (!isRecord(event)) continue;
     if (typeof event.model === "string") parsed.model = event.model;
+    if (event.type === "turn.completed") parsed.ended = true;
     if (event.type === "turn.failed" || event.type === "error") {
       const detail = isRecord(event.error) && typeof event.error.message === "string" ? event.error.message : typeof event.message === "string" ? event.message : "host reported an error";
       parsed.failed = detail.slice(0, 300);
