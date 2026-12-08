@@ -167,6 +167,13 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status })) });
     if (mode === 'rate-limit') { emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 429 rate limit exceeded' }); process.exit(1); }
     if (mode === 'no-turns') { emit({ type: 'result', subtype: 'success', is_error: false, result: '', num_turns: 0 }); return; }
+    const skillsDir = path.join(configDir, 'skills');
+    const hookInstalled = fs.existsSync(skillsDir) && fs.readdirSync(skillsDir).some((entry) => fs.existsSync(path.join(skillsDir, entry, 'hooks', 'hooks.json')));
+    if (argv.includes('--include-hook-events') && hookInstalled) {
+      const hook = { hook_id: 'h1', hook_name: 'UserPromptSubmit', hook_event: 'UserPromptSubmit' };
+      emit({ type: 'system', subtype: 'hook_started', ...hook });
+      emit({ type: 'system', subtype: 'hook_response', ...hook, output: 'Skill hint: stand-in', exit_code: 0, outcome: 'success' });
+    }
     steps.forEach((step, index) => {
       emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: step.call, input: step.input }] } });
       const [result, ...extra] = step.output;
