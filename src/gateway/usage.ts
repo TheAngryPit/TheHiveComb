@@ -25,8 +25,8 @@ export type HintDecision = {
   host: string; harness?: string; agent?: string | null; rubric: string; model: string | null; predict_model?: string | null; action: "hint" | "search" | "quiet" | "skipped";
   folder?: string | null; leads?: string[]; why?: string | null; signals?: unknown; calls?: number; ms?: number; trigger?: string | null;
 };
-/** What started a turn, as OpenClaw names it: `user` is a person; the rest (a scheduled job, a heartbeat, an event) are automated. */
-export const hintTriggers = ["user", "cron", "heartbeat", "event", "manual", "memory", "overflow"] as const;
+/** What started a turn: `user` and `manual` are a person; `agent` is another session or subagent and `system` an OpenClaw handoff (from the turn's input provenance); the rest are OpenClaw's own automated triggers. */
+export const hintTriggers = ["user", "cron", "heartbeat", "event", "manual", "memory", "overflow", "agent", "system"] as const;
 export type HintTrigger = typeof hintTriggers[number];
 export const isHintTrigger = (value: unknown): value is HintTrigger => hintTriggers.some((known) => known === value);
 /** What a harness's plugin reported changing in the harness's own skills (OpenClaw's `skill_changed`): never a vault change. */
