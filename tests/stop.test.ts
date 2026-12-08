@@ -105,6 +105,41 @@ test('stop ends a gateway that init started in the background, and a second stop
   assert.equal(second.body.reason, 'nothing_to_stop');
 });
 
+const stopVia = (machine: Machine, gatewayDir: string) => cli(machine, ['v2', 'gateway', 'stop', '--gateway-dir', gatewayDir, '--label', machine.label, '--launch-agents-dir', machine.agents, '--json']);
+
+test('stop ends a gateway that init started through another spelling of the same folder', async (t) => {
+  const machine = await cleanMachine(t);
+  const started = startedInBackground(machine);
+  assert.equal(isRecord(started.body.gateway) ? started.body.gateway.mode : null, 'background', JSON.stringify(started.body));
+  const pid = Number((await fs.readFile(path.join(machine.gateway, 'init-gateway.pid'), 'utf8')).trim());
+  t.after(() => { try { process.kill(pid); } catch { } });
+  const homeLink = path.join(machine.scratch, 'home-link');
+  await fs.symlink(machine.home, homeLink);
+
+  const result = stopVia(machine, path.join(homeLink, '.theangryskills', 'gateway'));
+  assert.equal(result.exit, 0, JSON.stringify(result.body));
+  assert.equal(result.body.reason, 'gateway_stopped', JSON.stringify(result.body));
+  assert.equal(await answers(machine.port), false, 'the port is free again');
+  assert.equal(alive(pid), false);
+});
+
+test('stop leaves a gateway of another folder running and keeps the pid file that names it', async (t) => {
+  const machine = await cleanMachine(t);
+  await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
+  const other = path.join(machine.scratch, 'other-gateway');
+  const lookalike = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'v2', 'gateway', 'serve', '--gateway-dir', other, '--port', '1'], { stdio: 'ignore' });
+  t.after(() => { lookalike.kill(); });
+  const pid = lookalike.pid;
+  assert.ok(pid !== undefined);
+  await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
+
+  const result = stop(machine);
+  assert.equal(result.exit, 0, JSON.stringify(result.body));
+  assert.deepEqual(result.body.background, { state: 'not_ours', pid });
+  assert.equal(alive(pid), true, 'the other gateway is still running');
+  assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), true, 'the pid file stays');
+});
+
 test('stop never signals a process that is not our gateway, even if the pid file names it', async (t) => {
   const machine = await cleanMachine(t);
   await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
