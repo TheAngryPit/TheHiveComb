@@ -58,7 +58,7 @@ An arm that cannot run is reported `not_run` with the reason, never dropped. com
 
 - `run.json`: suite, host, arms, trials, versions, the command.
 - `tasks.jsonl`: the task copy used.
-- `records.jsonl`: one line per trial, `{suite, task, split, host, host_version, model, arm, trial, loaded, first_load, answer_chars, duration_ms, tool_calls, exit, error}`.
+- `records.jsonl`: one line per trial, `{suite, task, split, host, host_version, model, arm, trial, loaded, first_load, answer_chars, duration_ms, tool_calls, exit, error, error_class, miss_cause, tokens}`; `miss_cause` is `no_search`, `not_surfaced`, `surfaced_not_loaded` or `wrong_load` on a miss and null otherwise.
 - `transcripts/<arm>/<task>.<trial>.jsonl`: the raw host output per trial.
 - `report.md` and `report.json`, written by `bench report`.
 
@@ -73,7 +73,7 @@ Per arm, test split only:
 3. Wrong load: a non-target skill loaded on a task with a target.
 4. Median duration and tool calls.
 
-Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one arm better than another only when the intervals do not overlap. Trials that errored (the host failed or timed out) are left out of the rates and counted per arm, so check that column before trusting a gap. Every number is recomputed from `records.jsonl`, so you can check it by hand.
+Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one arm better than another only when the intervals do not overlap. Trials that errored (the host failed or timed out) are left out of the rates and counted per arm, so check that column before trusting a gap. A trial under the 1000 ms turn-time floor, or with no host turn, counts as an infrastructure error. The report also shows why each target was missed, how many tasks agree across trials, median tokens when the host reports them, and a fixed block of what it does not measure (SPEC Amendment 2). Every number is recomputed from `records.jsonl`, so you can check it by hand.
 
 ## What is not verified
 
