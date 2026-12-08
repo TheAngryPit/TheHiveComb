@@ -16,13 +16,18 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
 
   Expect `v26.x.x`, the absolute path to the Node you intend to use, and Apple Clang version output. After switching Node versions, repeat the first two checks in the install terminal; if the old version or path persists, open a fresh terminal and recheck.
 
-  The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. Check the download against `SHASUMS256.txt` in the same nodejs.org folder if you want to be sure of it:
+  The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. The block below checks the download against `SHASUMS256.txt` from the same nodejs.org folder before it unpacks anything:
 
   ```sh
+  cd "$(mktemp -d)" &&
+  curl -fsSLO https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz &&
+  curl -fsSL https://nodejs.org/dist/v26.14.0/SHASUMS256.txt | grep ' node-v26.14.0-darwin-arm64.tar.gz$' | shasum -a 256 -c - &&
   mkdir -p "$HOME/.local" &&
-  curl -fsSL https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz | tar -xz -C "$HOME/.local" --strip-components=1 &&
+  tar -xz -C "$HOME/.local" --strip-components=1 -f node-v26.14.0-darwin-arm64.tar.gz &&
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
   ```
+
+  The `shasum` line must print `OK`; if it does not, stop and download again.
 
   Open a fresh terminal and repeat the two checks.
 - Install at least one host: Claude Code, Codex, OpenClaw, or Hermes. The `command -v` in that host’s install block must resolve to an absolute executable path, not an alias. Sign in or configure a model in your host before the live prompt test; that’s separate from registering the local vault.
