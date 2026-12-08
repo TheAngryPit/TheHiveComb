@@ -1,6 +1,7 @@
 {
   "name": "thehivecomb",
   "version": "0.1.0",
+  "private": true,
   "description": "One skill vault for every agent host: a local MCP gateway that lets Claude Code, Codex, OpenClaw and Hermes find and load your skills.",
   "license": "MIT",
   "type": "module",
