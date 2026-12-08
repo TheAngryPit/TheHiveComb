@@ -152,11 +152,13 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     process.on('SIGTERM', () => setTimeout(() => { fs.mkdirSync(path.join(process.env.HOME ?? os.tmpdir(), 'late'), { recursive: true }); process.exit(143); }, 300));
     await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_AGENT_SLEEP_MS)));
   }
+  if (process.env.FAKE_AGENT_LATENCY_MS && mode !== 'instant') await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_AGENT_LATENCY_MS)));
   if (host === 'claude') {
     const canary = /skill named "/.test(prompt);
     const status = process.env.FAKE_AGENT_MCP_STATUS && !canary ? process.env.FAKE_AGENT_MCP_STATUS : 'connected';
     emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status })) });
     if (mode === 'rate-limit') { emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 429 rate limit exceeded' }); process.exit(1); }
+    if (mode === 'no-turns') { emit({ type: 'result', subtype: 'success', is_error: false, result: '', num_turns: 0 }); return; }
     steps.forEach((step, index) => {
       emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: step.call, input: step.input }] } });
       const [result, ...extra] = step.output;
@@ -171,6 +173,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     return;
   }
   emit({ type: 'thread.started', thread_id: 'stand-in' });
+  if (mode === 'no-turns') { emit({ type: 'turn.completed', usage: {} }); return; }
   steps.forEach((step, index) => {
     if (step.call === 'command_execution') emit({ type: 'item.completed', item: { id: `i${index}`, type: 'command_execution', command: String(step.input.command), aggregated_output: step.output[0], exit_code: 0, status: 'completed' } });
     else emit({ type: 'item.completed', item: { id: `i${index}`, type: 'mcp_tool_call', server: 'theangry-skills', tool: step.call, result: { content: [{ type: 'text', text: step.output[0] }] }, status: 'completed' } });

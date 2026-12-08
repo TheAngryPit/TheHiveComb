@@ -48,7 +48,7 @@ export async function machineFor(t: TestContext): Promise<Machine> {
   t.after(() => fs.rm(scratch, { recursive: true, force: true }));
   return {
     scratch, bin, suite, claudeLog, envLog, homeLog,
-    env: { PATH: `${bin}:/usr/bin:/bin`, TMPDIR: os.tmpdir(), CLAUDE_CODE_OAUTH_TOKEN: 'stand-in', OPENAI_API_KEY: 'stand-in', SECRET_SENTINEL: 'must-not-reach-the-host', FAKE_CLAUDE_LOG: claudeLog, FAKE_AGENT_ENV_LOG: envLog, FAKE_CLAUDE_HOME_LOG: homeLog, THEHIVECOMB_BENCH_ENV: 'FAKE_CLAUDE_LOG,FAKE_AGENT_ENV_LOG,FAKE_CLAUDE_HOME_LOG,FAKE_AGENT_MODE,FAKE_AGENT_FAIL,FAKE_AGENT_SLEEP_MS,FAKE_AGENT_MCP_STATUS,FAKE_AGENT_BLIND,FAKE_AGENT_NO_MODEL' },
+    env: { PATH: `${bin}:/usr/bin:/bin`, TMPDIR: os.tmpdir(), CLAUDE_CODE_OAUTH_TOKEN: 'stand-in', OPENAI_API_KEY: 'stand-in', SECRET_SENTINEL: 'must-not-reach-the-host', FAKE_CLAUDE_LOG: claudeLog, FAKE_AGENT_ENV_LOG: envLog, FAKE_CLAUDE_HOME_LOG: homeLog, THEHIVECOMB_BENCH_ENV: 'FAKE_CLAUDE_LOG,FAKE_AGENT_ENV_LOG,FAKE_CLAUDE_HOME_LOG,FAKE_AGENT_MODE,FAKE_AGENT_FAIL,FAKE_AGENT_SLEEP_MS,FAKE_AGENT_MCP_STATUS,FAKE_AGENT_BLIND,FAKE_AGENT_NO_MODEL,FAKE_AGENT_LATENCY_MS,FAKE_AGENT_USAGE' },
     hostFlags: ['--claude-bin', path.join(bin, 'claude'), '--codex-bin', path.join(bin, 'codex'), '--skillrouter-bin', '/nonexistent/skill-router', '--executor-bin', '/nonexistent/executor'],
   };
 }

@@ -38,3 +38,37 @@ test('every miss on a task with a target carries one cause, derived the same way
   const hitRows = await jsonLines(path.join(hit, 'records.jsonl'));
   assert.ok(hitRows.every((row) => row.miss_cause === null));
 });
+
+const slow = { FAKE_AGENT_LATENCY_MS: '500' };
+const hostArgs = (machine: Machine) => [...machine.hostFlags, '--suite', machine.suite];
+
+test('a trial faster than any real model turn, or with no host turn, is an infrastructure error, and the floor is stated', async (t) => {
+  const machine = await machineFor(t);
+  const floor = ['--min-turn-ms', '400'];
+  const ok = path.join(machine.scratch, 'ok');
+  const fine = runArm(machine, ok, 'native', slow, floor);
+  assert.equal(fine.exit, 0, fine.stdout + fine.stderr);
+  assert.ok((await jsonLines(path.join(ok, 'records.jsonl'))).every((row) => row.error_class === null));
+  const manifest: unknown = JSON.parse(await fs.readFile(path.join(ok, 'run.json'), 'utf8'));
+  assert.ok(isRecord(manifest) && manifest.min_turn_ms === 400);
+  const body = reportJson(machine, ok);
+  assert.equal(body.min_turn_ms, 400);
+  assert.ok(Array.isArray(body.notes) && body.notes.some((note) => /400 ms/.test(String(note)) && /lowered/.test(String(note))));
+
+  const fast = path.join(machine.scratch, 'fast');
+  assert.equal(runArm(machine, fast, 'native', { ...slow, FAKE_AGENT_MODE: 'instant' }, floor).exit, 0);
+  const fastRows = await jsonLines(path.join(fast, 'records.jsonl'));
+  assert.ok(fastRows.length === 2 && fastRows.every((row) => row.error_class === 'infrastructure' && /below the 400 ms floor/.test(String(row.error))));
+  const native = armRow(reportJson(machine, fast), 'native');
+  assert.equal(native.infrastructure_errors, 2);
+  assert.deepEqual([isRecord(native.right_skill_loaded) ? native.right_skill_loaded.n : null], [0]);
+
+  const idle = path.join(machine.scratch, 'idle');
+  assert.equal(runArm(machine, idle, 'native', { ...slow, FAKE_AGENT_MODE: 'no-turns' }, floor).exit, 0);
+  const idleRows = await jsonLines(path.join(idle, 'records.jsonl'));
+  assert.ok(idleRows.length === 2 && idleRows.every((row) => row.error_class === 'infrastructure' && /no host turn/.test(String(row.error))));
+
+  const standard = bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', path.join(machine.scratch, 'standard'), ...hostArgs(machine)]);
+  assert.equal(standard.exit, 1);
+  assert.match(standard.stderr, /below the 1000 ms floor/);
+});
