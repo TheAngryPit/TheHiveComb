@@ -15,6 +15,16 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
   ```
 
   Expect `v26.x.x`, the absolute path to the Node you intend to use, and Apple Clang version output. After switching Node versions, repeat the first two checks in the install terminal; if the old version or path persists, open a fresh terminal and recheck.
+
+  The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. Check the download against `SHASUMS256.txt` in the same nodejs.org folder if you want to be sure of it:
+
+  ```sh
+  mkdir -p "$HOME/.local" &&
+  curl -fsSL https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz | tar -xz -C "$HOME/.local" --strip-components=1 &&
+  echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
+  ```
+
+  Open a fresh terminal and repeat the two checks.
 - Install at least one host: Claude Code, Codex, OpenClaw, or Hermes. The `command -v` in that host’s install block must resolve to an absolute executable path, not an alias. Sign in or configure a model in your host before the live prompt test; that’s separate from registering the local vault.
 
 ## Fast path: one command
@@ -130,7 +140,13 @@ Uninstall removes the hook entry it added only if it is unchanged and unambiguou
 
 ### OpenClaw
 
-Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). The commands here assume the default local OpenClaw profile and config in the same terminal, without custom state or config overrides. Don’t use them against a different profile by accident.
+Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). To get a local Gateway running without signing in to a model provider, run one command; add a provider later:
+
+```sh
+openclaw onboard --non-interactive --accept-risk --mode local --auth-choice skip --install-daemon
+```
+
+The commands here assume the default local OpenClaw profile and config in the same terminal, without custom state or config overrides. Don’t use them against a different profile by accident.
 
 Restart **OpenClaw’s** Gateway (not the TheHiveComb gateway) and verify that it answers RPC before installing the plugin:
 
@@ -140,7 +156,7 @@ OPENCLAW_BIN=$(command -v openclaw) &&
 "$OPENCLAW_BIN" gateway status --require-rpc
 ```
 
-Continue only if the status check succeeds and reports a successful RPC probe. Registration of a service alone is not proof that it is reachable. If the check fails, resolve the OpenClaw Gateway startup issue and rerun the status check.
+Continue only if the status check exits 0 and its output shows `Read check: ok`. Registration of a service alone is not proof that it is reachable. If the check fails, resolve the OpenClaw Gateway startup issue and rerun the status check.
 
 The installer copies and links a local plugin, sets its gateway URL and vault path, and points it at a private token file. It accepts the local plugin’s conversation-read capability, which the hint hook uses to read prompts when enabled. Review the [plugin files](../integrations/openclaw/) before applying the install. Stop at any error; don’t send prompts in OpenClaw until you’ve chosen the hint setting and verified the restart.
 
@@ -245,12 +261,13 @@ Uninstall the hosts you connected, then run:
 
 This stops the local service however it was started: it removes the login service if launchd runs it, and ends the background process that `init` starts when launchd is not available. It signals a process only after confirming that it is this gateway, using the pid file in the gateway folder. Running it again is safe and answers `nothing_to_stop`. If the reply is `unavailable`, read its `reason` and `background` fields: `gateway_did_not_stop` means the process is still running, and `process_identity_unreadable` means it could not be confirmed as the gateway, so nothing was signalled. A gateway you started yourself with `serve` in a terminal is stopped with Ctrl-C there.
 
-`autostart-remove` only removes the login service. On a Mac where `init` fell back to a background process it answers `blocked`, so use `stop`.
+`autostart-remove` only removes the login service. On a Mac where `init` fell back to a background process it answers `ok` with `autostart_not_enabled` and leaves the gateway running, so use `stop`. (`blocked` is the answer on Linux.)
 
 ## What stays on disk
 
 Stopping the service and uninstalling the hosts leaves these behind. Delete each one yourself if you want it gone, after the service is stopped:
 
-- **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): the registry, the install receipts in `installs/`, the usage database `usage.sqlite`, `gateway.log`, and the hint settings and key file if you set them up. Remove it with `rm -r "$GATEWAY_DIR"`.
-- **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). Remove it with `rm -r "$(dirname "$GATEWAY_DIR")/sample-vault"`. Your own vault is never touched.
+- **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). Remove it first, because the command builds its path from the gateway folder: `rm -r "${GATEWAY_DIR:?}/../sample-vault"`. Your own vault is never touched.
+- **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): the registry, the usage database `usage.sqlite`, `gateway.log`, the hint settings, and `typesafe.key` if you set a TypeSafe key. After a clean uninstall `installs/` and `harnesses/` are empty. A receipt stays in `installs/` only while its host is still installed, or when an uninstall failed and kept it so you can rerun it. Remove the folder with `rm -r "${GATEWAY_DIR:?}"`. The `:?` makes the shell stop if `GATEWAY_DIR` is unset, so the command can never turn into `rm -r` on the current folder.
+- **Claude Code skills folder**: Claude Code leaves an empty `~/.claude/skills/` (or `skills/` inside your `--claude-config-dir`). It is harmless. `rmdir ~/.claude/skills` removes it, and refuses if anything is in it.
 - **OpenClaw settings entry**: OpenClaw may keep a disabled `plugins.entries.theangry-skills` entry in its config after the plugin is uninstalled. Check with `openclaw config get plugins.entries.theangry-skills`. If it is still there, remove it with `openclaw config unset plugins.entries.theangry-skills`.
