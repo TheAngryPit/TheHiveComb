@@ -12,9 +12,10 @@ export type Parsed = {
   turns: number;
   tokens: number | null;
   mcpServers: Array<{ name: string; status: string }> | null;
+  hookFired: boolean | null;
 };
 
-const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null });
+const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, hookFired: null });
 
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -44,9 +45,11 @@ function blockText(value: unknown): string {
 
 function parseClaude(events: unknown[]): Parsed {
   const parsed = blank();
+  parsed.hookFired = false;
   let lastAssistant = "";
   for (const event of events) {
     if (!isRecord(event)) continue;
+    if (event.type === "system" && (event.subtype === "hook_started" || event.subtype === "hook_response")) parsed.hookFired = true;
     if (event.type === "system" && typeof event.model === "string") parsed.model = event.model;
     if (event.type === "system" && event.subtype === "init" && Array.isArray(event.mcp_servers)) {
       parsed.mcpServers = event.mcp_servers.filter(isRecord).map((server) => ({ name: String(server.name), status: String(server.status) }));

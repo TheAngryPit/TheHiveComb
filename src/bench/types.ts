@@ -37,6 +37,7 @@ export type TrialRecord = {
   error_class: ErrorClass | null;
   miss_cause: MissCause | null;
   tokens: number | null;
+  hook_fired: boolean | null;
 };
 
 export type ArmStatus = { id: ArmId; status: "run" | "not_run"; reason?: string };

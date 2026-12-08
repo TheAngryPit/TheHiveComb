@@ -23,6 +23,7 @@ export type ArmReport = {
   median_tool_calls: number | null;
   median_tokens: number | null;
   tokens_reported: number;
+  hook_fired: { fired: number; trials: number } | null;
 };
 
 export type Report = {
@@ -75,7 +76,9 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
   const right = withTarget.filter((record) => record.loaded.includes(targets.get(record.task)?.target ?? ""));
   const wrong = withTarget.filter((record) => record.loaded.some((name) => name !== targets.get(record.task)?.target));
   const missed = noTarget.filter((record) => record.loaded.length === 0);
+  const hookKnown = clean.filter((record) => record.hook_fired !== null);
   return {
+    hook_fired: hookKnown.length === 0 ? null : { fired: hookKnown.filter((record) => record.hook_fired === true).length, trials: hookKnown.length },
     id: status.id, status: status.status === "not_run" && !records.some((record) => record.arm === status.id) ? "not_run" : "run", ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
     miss_causes: countCauses(withTarget), agreement: agreementOf(clean, targets, trials),
     right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
@@ -156,12 +159,12 @@ export function reportMarkdown(report: Report): string {
     `- Limits: a trial that took under ${report.min_turn_ms} ms or made no host turn is an infrastructure error, never a result.`,
     `- Command: \`${report.command}\``,
     "",
-    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Median tokens (total incl. cache) | Infrastructure errors | Outcome endings |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Median tokens (total incl. cache) | Hook fired | Infrastructure errors | Outcome endings |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const arm of report.arms) {
-    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | | | |`); continue; }
-    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${tokensText(arm)} | ${arm.infrastructure_errors} | ${arm.outcome_endings} |`);
+    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | | | | |`); continue; }
+    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${tokensText(arm)} | ${arm.hook_fired === null ? "not reported by host" : `${arm.hook_fired.fired}/${arm.hook_fired.trials}`} | ${arm.infrastructure_errors} | ${arm.outcome_endings} |`);
   }
   lines.push(
     "", "## Why the target was not loaded", "",
