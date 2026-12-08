@@ -42,7 +42,10 @@ const vaultTools = [
   { name: "load", inputSchema: byHandleOrName },
   { name: "read_resource", inputSchema: { type: "object", properties: { handle: { type: "string" } }, required: ["handle"], additionalProperties: false } },
   { name: "catalog", inputSchema: { type: "object", properties: { category: { type: "string" }, limit: { type: "number" }, offset: { type: "number" } }, required: [], additionalProperties: false } },
-].map(({ name, inputSchema }) => ({ name, description: vaultDescriptions[name]!, inputSchema, annotations }));
+].map(({ name, inputSchema }) => ({
+  name, description: vaultDescriptions[name]!, inputSchema, annotations,
+  ...(name === "search" || name === "load" ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
+}));
 
 function rpc(id: unknown, result: unknown) {
   return { jsonrpc: "2.0", id: id ?? null, result };
