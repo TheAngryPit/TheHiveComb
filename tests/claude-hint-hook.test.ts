@@ -292,15 +292,38 @@ test('a receipt cannot point the token file anywhere but where this gateway keep
   });
 });
 
-test('when Claude Code cannot reach the gateway, the start command the install suggests is one the CLI accepts', async () => {
+test('Claude recovery runs the printed autostart command and reaches the platform outcome', async () => {
   await withEnv({ serve: false }, async (env) => {
     assert.equal(uninstall(env).exit, 0);
     const result = install(env);
     assert.equal(result.body.reason, 'installed_gateway_unreachable');
-    const suggested = /`thehivecomb (v2 gateway autostart[^`]*)`/.exec(text(result.body.next));
+    const suggested = /`(thehivecomb v2 gateway autostart[^`]*)`/.exec(text(result.body.next));
     assert.ok(suggested?.[1], text(result.body.next));
-    const command = suggested[1].replace(/ --apply$/, '');
-    const preview = spawnSync('/bin/sh', ['-c', `'${process.execPath}' dist/src/cli.js ${command}`], { encoding: 'utf8' });
-    assert.equal(preview.status, 0, command + preview.stdout + preview.stderr);
+
+    const argv = path.join(env.base, 'recovery-argv');
+    await fs.writeFile(path.join(env.base, 'launchctl'), '#!/bin/sh\ncase "$1" in print) exit 113;; bootstrap) exit 5;; *) exit 2;; esac\n', { mode: 0o700 });
+    const attempt = spawnSync('/bin/sh', ['-c', `thehivecomb() {
+  printf '%s\\n' "$@" > "$fixture_argv"
+  "$fixture_node" "$fixture_cli" "$@"
+}
+${suggested[1]}`], {
+      cwd: env.base, encoding: 'utf8', timeout: 15_000,
+      env: { HOME: env.base, PATH: env.base, fixture_argv: argv, fixture_node: process.execPath, fixture_cli: path.join(import.meta.dirname, '../src/cli.js') },
+    });
+    assert.equal(attempt.status, 1, suggested[1] + attempt.stdout + attempt.stderr);
+    assert.deepEqual((await fs.readFile(argv, 'utf8')).trimEnd().split('\n'), [
+      'v2', 'gateway', 'autostart', '--gateway-dir', env.gateway, '--port', String(env.port), '--json', '--apply',
+    ]);
+    const body: unknown = JSON.parse(attempt.stdout);
+    if (process.platform === 'darwin') {
+      assert.equal(at(body, 'status'), 'unavailable');
+      assert.equal(at(body, 'reason'), 'launchctl_bootstrap_failed');
+      assert.equal(at(body, 'launchctl_exit'), 5);
+      assert.equal(at(body, 'port'), env.port);
+      assert.deepEqual(await fs.readdir(path.join(env.base, 'Library', 'LaunchAgents')), []);
+    } else {
+      assert.equal(at(body, 'status'), 'blocked');
+      assert.equal(at(body, 'reason'), 'autostart_needs_macos_launchd');
+    }
   });
 });

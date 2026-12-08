@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { readRegistry } from '../src/gateway/registry.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { fakeCodexSource } from './fixtures/fake-codex.js';
 import { callTool } from './fixtures/gateway.js';
@@ -180,17 +181,47 @@ test('init finds Codex anywhere on PATH, not only in the usual install folders',
   assert.equal(field(body, 'hosts', 'codex', 'bin'), path.join(machine.scratch, 'bin', 'codex'));
 });
 
-test('init with a different vault does not claim a host already connected to the old vault is ready', async (t) => {
+test('init refuses a mismatched vault and its switch command re-enrolls only Codex in the requested vault', async (t) => {
   const machine = await cleanMachine(t);
-  assert.equal(init(machine, ['--hosts', 'codex']).exit, 0);
-  const vault = path.join(machine.scratch, 'other vault');
+  machine.gateway = path.join(machine.scratch, 'gateway state');
+  machine.agents = path.join(machine.scratch, 'login agents');
+  const codexBin = path.join(machine.scratch, 'custom Codex');
+  const codexHome = path.join(machine.scratch, 'Codex home');
+  await fs.rename(path.join(machine.scratch, 'bin', 'codex'), codexBin);
+  await fs.mkdir(codexHome);
+  const hostFlags = ['--hosts', 'codex', '--codex-bin', codexBin, '--codex-home', codexHome];
+  const first = init(machine, hostFlags);
+  assert.equal(first.exit, 0, first.stdout + first.stderr);
+  const oldVault = field(report(first.stdout), 'vault', 'root');
+  const vault = path.join(machine.scratch, "team's other vault");
   await fs.mkdir(path.join(vault, 'alpha-design'), { recursive: true });
   await fs.writeFile(path.join(vault, 'alpha-design', 'SKILL.md'), '---\nname: alpha-design\ndescription: Polish landing page typography and layout\n---\n# alpha-design\n');
-  const run = init(machine, ['--hosts', 'codex', '--vault-root', vault]);
+  const run = init(machine, [...hostFlags, '--vault-root', vault]);
   assert.equal(run.exit, 1, run.stdout + run.stderr);
   const body = report(run.stdout);
   assert.equal(field(body, 'hosts', 'codex', 'status'), 'failed', run.stdout);
   assert.equal(field(body, 'hosts', 'codex', 'reason'), 'connected_to_another_vault');
-  assert.match(String(field(body, 'hosts', 'codex', 'next')), /uninstall --target codex/);
-  assert.equal(await loadWithInstalledToken(machine, 'codex', 'meeting checklist'), 'meeting-checklist', 'Codex still reads the vault it was connected to');
+  const [before] = await readRegistry(machine.gateway);
+  assert.equal(before?.vault_root, oldVault);
+  assert.equal(await loadWithInstalledToken(machine, 'codex', 'meeting checklist'), 'meeting-checklist');
+
+  const next = field(body, 'hosts', 'codex', 'next');
+  assert.equal(typeof next, 'string');
+  const advice = String(next).split('. To switch it: ')[1];
+  assert.ok(advice, String(next));
+  const switched = spawnSync('/bin/sh', ['-c', `thehivecomb() { "$fixture_node" "$fixture_cli" "$@"; }
+${advice}`], {
+    cwd: machine.scratch, encoding: 'utf8', timeout: 60_000,
+    env: { ...machine.env, fixture_node: process.execPath, fixture_cli: path.join(import.meta.dirname, '../src/cli.js') },
+  });
+  assert.equal(switched.status, 0, switched.stdout + switched.stderr);
+  const replies = switched.stdout.trimEnd().split('\n').map(report);
+  assert.equal(replies.length, 2, switched.stdout);
+  assert.equal(replies[0]?.reason, 'uninstalled');
+  assert.equal(field(replies[1], 'hosts', 'codex', 'status'), 'connected');
+  assert.equal(field(replies[1], 'check', 'loaded'), 'alpha-design');
+  const after = await readRegistry(machine.gateway);
+  assert.deepEqual(after.map(({ host, vault_root }) => [host, vault_root]), [['codex', vault]]);
+  assert.notEqual(after[0]?.id, before?.id);
+  assert.equal(await loadWithInstalledToken(machine, 'codex', 'landing page'), 'alpha-design');
 });
