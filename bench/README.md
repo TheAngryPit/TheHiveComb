@@ -56,10 +56,10 @@ An arm that cannot run is reported `not_run` with the reason, never dropped. com
 
 ## What is in a run directory
 
-- `manifest.json`: suite, host, arms, trials, versions, the command.
+- `run.json`: suite, host, arms, trials, versions, the command.
 - `tasks.jsonl`: the task copy used.
 - `records.jsonl`: one line per trial, `{suite, task, split, host, host_version, model, arm, trial, loaded, first_load, answer_chars, duration_ms, tool_calls, exit, error}`.
-- `transcripts/`: the raw host output per trial.
+- `transcripts/<arm>/<task>.<trial>.jsonl`: the raw host output per trial.
 - `report.md` and `report.json`, written by `bench report`.
 
 ## Reading the report
