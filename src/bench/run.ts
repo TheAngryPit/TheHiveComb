@@ -127,6 +127,11 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
   const planned = await plan(options, env, cliPath, io);
   if (typeof planned === "number") return planned;
   const outDir = options.out ?? path.resolve("bench-runs", `${stamp()}-${planned.host}`);
+  const present = await fs.readdir(outDir).catch((): string[] => []);
+  if (present.length > 0 && !present.includes("run.json")) {
+    io.err(`${outDir} is not empty and holds no bench run, so the bench will not write there. Use an empty or new --out.\n`);
+    return 2;
+  }
   const existing = await readRecords(outDir);
   const doneKeys = new Set(existing.filter((record) => options.retryErrors ? record.error_class !== "infrastructure" : true).map((record) => trialKey(record.arm, record.task, record.trial)));
   if (options.dryRun) {
