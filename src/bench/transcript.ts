@@ -2,6 +2,7 @@ import { isRecord, type HostId, type Skill } from "./types.js";
 
 export type Parsed = {
   outputs: string[];
+  calls: string[];
   toolCalls: number;
   answer: string;
   model: string | null;
@@ -11,7 +12,7 @@ export type Parsed = {
   mcpServers: Array<{ name: string; status: string }> | null;
 };
 
-const blank = (): Parsed => ({ outputs: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, mcpServers: null });
+const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, mcpServers: null });
 
 const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
   const trimmed = line.trim();
@@ -40,7 +41,7 @@ function parseClaude(events: unknown[]): Parsed {
     if (event.type === "assistant") {
       const text = content.filter(isRecord).filter((block) => block.type === "text").map((block) => blockText(block)).join("");
       if (text !== "") lastAssistant = text;
-      parsed.toolCalls += content.filter(isRecord).filter((block) => block.type === "tool_use").length;
+      for (const block of content.filter(isRecord)) if (block.type === "tool_use") { parsed.toolCalls += 1; parsed.calls.push(String(block.name)); }
     }
     if (event.type === "user") {
       if (typeof message?.content === "string") parsed.outputs.push(message.content);
@@ -77,6 +78,7 @@ function parseCodex(events: unknown[]): Parsed {
     if (item.type === "agent_message" && typeof item.text === "string") parsed.answer = item.text;
     if (typeof item.type === "string" && codexTools.has(item.type)) {
       parsed.toolCalls += 1;
+      parsed.calls.push(item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type);
       if (typeof item.aggregated_output === "string") parsed.outputs.push(item.aggregated_output);
       if (isRecord(item.result)) {
         parsed.outputs.push(blockText(item.result.content));

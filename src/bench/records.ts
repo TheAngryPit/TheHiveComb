@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { isArmId, isErrorClass, isHostId, isRecord, isSplit, isStringArray, type ArmStatus, type RunManifest, type TrialRecord } from "./types.js";
+import { isArmId, isErrorClass, isMissCause, isHostId, isRecord, isSplit, isStringArray, type ArmStatus, type RunManifest, type TrialRecord } from "./types.js";
 
 export const recordsFile = (runDir: string) => path.join(runDir, "records.jsonl");
 export const manifestFile = (runDir: string) => path.join(runDir, "run.json");
@@ -13,7 +13,7 @@ export function isTrialRecord(value: unknown): value is TrialRecord {
     && isStringArray(value.loaded) && (value.first_load === null || typeof value.first_load === "string") && typeof value.answer_chars === "number"
     && typeof value.duration_ms === "number" && typeof value.tool_calls === "number" && (value.exit === null || typeof value.exit === "number")
     && (value.error === null || typeof value.error === "string") && (value.error_class === null || isErrorClass(value.error_class))
-    && (value.error === null) === (value.error_class === null);
+    && (value.error === null) === (value.error_class === null) && (value.miss_cause === null || isMissCause(value.miss_cause));
 }
 
 export async function readRecords(runDir: string): Promise<TrialRecord[]> {

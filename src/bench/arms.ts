@@ -21,7 +21,7 @@ export type ArmOptions = {
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; workRoot: string; options: ArmOptions };
 
 /** What one arm leaves ready: the environment its host runs in, where it runs, which MCP servers it registered, and how to shut down what it started. */
-export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; stop: () => Promise<void> };
+export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; listsSkills: boolean; stop: () => Promise<void> };
 
 export type ArmAdapter = {
   id: ArmId;
@@ -68,7 +68,7 @@ async function setupNative(context: ArmContext, index: boolean): Promise<ArmRunt
     const rows = context.suite.skills.map((skill) => `- ${skill.name}: ${skill.description}`);
     await fs.writeFile(path.join(configDir, context.host === "claude" ? "CLAUDE.md" : "AGENTS.md"), `# Skills\n\n${rows.join("\n")}\n`);
   }
-  return { env, workDir, mcpServers: [], stop: nothingToStop };
+  return { env, workDir, mcpServers: [], listsSkills: true, stop: nothingToStop };
 }
 
 type Gateway = { child: ChildProcess; port: number; gatewayDir: string; vault: string };
@@ -112,7 +112,7 @@ async function setupComb(context: ArmContext, hook: boolean): Promise<ArmRuntime
     await stop();
     throw error;
   }
-  return { env: prepared.env, workDir: prepared.workDir, mcpServers: [defaultMcpName], stop };
+  return { env: prepared.env, workDir: prepared.workDir, mcpServers: [defaultMcpName], listsSkills: false, stop };
 }
 
 async function registerStdio(context: ArmContext, prepared: Prepared, name: string, command: string, args: string[], env: Record<string, string>): Promise<void> {
@@ -139,7 +139,7 @@ async function setupSkillrouter(context: ArmContext): Promise<ArmRuntime> {
   await copySkills(context.suite, vault);
   await registerStdio(context, prepared, "skill-router", bin, ["mcp", "--skills", vault, "--no-pack", "--no-discover"], { HOME: prepared.home, XDG_CACHE_HOME: path.join(prepared.home, ".cache") });
   await fs.writeFile(instructionFile(context, prepared), `${skillrouterInstruction}\n`);
-  return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["skill-router"], stop: nothingToStop };
+  return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["skill-router"], listsSkills: false, stop: nothingToStop };
 }
 
 const always = (): Availability => ({ ok: true });

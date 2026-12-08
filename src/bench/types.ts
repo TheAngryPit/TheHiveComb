@@ -8,6 +8,9 @@ export type Split = "dev" | "test";
 
 export type ErrorClass = "infrastructure" | "outcome";
 
+export const missCauses = ["no_search", "not_surfaced", "surfaced_not_loaded", "wrong_load"] as const;
+export type MissCause = (typeof missCauses)[number];
+
 export type Task = { id: string; prompt: string; target: string | null; split: Split };
 
 export type Skill = { name: string; description: string; body: string; dir: string };
@@ -32,6 +35,7 @@ export type TrialRecord = {
   exit: number | null;
   error: string | null;
   error_class: ErrorClass | null;
+  miss_cause: MissCause | null;
 };
 
 export type ArmStatus = { id: ArmId; status: "run" | "not_run"; reason?: string };
@@ -56,5 +60,6 @@ export const isRecord = (value: unknown): value is Record<string, unknown> => ty
 export const isHostId = (value: unknown): value is HostId => hostIds.some((id) => id === value);
 export const isArmId = (value: unknown): value is ArmId => armIds.some((id) => id === value);
 export const isErrorClass = (value: unknown): value is ErrorClass => value === "infrastructure" || value === "outcome";
+export const isMissCause = (value: unknown): value is MissCause => missCauses.some((cause) => cause === value);
 export const isSplit = (value: unknown): value is Split => value === "dev" || value === "test";
 export const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");

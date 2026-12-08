@@ -7,6 +7,7 @@ import { armOptionsFrom, inspectHost } from "./doctor.js";
 import { authFor, findBins, hostLabels, trialCommand } from "./hosts.js";
 import type { BenchOptions } from "./options.js";
 import { appendRecord, manifestFile, readManifest, readRecords, transcriptFile, trialKey, writeManifest } from "./records.js";
+import { missCause } from "./cause.js";
 import { classifyEnding } from "./outcome.js";
 import { loadSuite, selectTasks, shippedSuiteDir, suiteProblems } from "./suite.js";
 import { detectLoads, parseTranscript } from "./transcript.js";
@@ -244,6 +245,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
         suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? runModel,
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,
         exit: run.exit, error: ending.error, error_class: ending.errorClass,
+        miss_cause: ending.errorClass === "infrastructure" ? null : missCause({ target: trial.task.target, loaded, calls: parsed.calls, outputs: parsed.outputs, listsSkills: runtime.listsSkills, mcpServers: runtime.mcpServers }),
       };
       const file = transcriptFile(outDir, trial.arm, trial.task.id, trial.trial);
       await fs.mkdir(path.dirname(file), { recursive: true });

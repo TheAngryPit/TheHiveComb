@@ -4,7 +4,7 @@ import { skillrouterInstruction } from "./arms.js";
 import { median, formatRate, rate, separated, type Rate } from "./stats.js";
 import { readManifest, readRecords, trialKey } from "./records.js";
 import { readTasks } from "./suite.js";
-import type { ArmId, ArmStatus, RunManifest, Task, TrialRecord } from "./types.js";
+import { type ArmId, type ArmStatus, type MissCause, type RunManifest, type Task, type TrialRecord } from "./types.js";
 
 export type ArmReport = {
   id: ArmId;
@@ -16,6 +16,7 @@ export type ArmReport = {
   right_skill_loaded: Rate;
   clean_miss: Rate;
   wrong_load: Rate;
+  miss_causes: Record<MissCause, number>;
   median_duration_ms: number | null;
   median_tool_calls: number | null;
 };
@@ -41,6 +42,11 @@ const lastWins = (records: TrialRecord[]): TrialRecord[] => {
   return [...byKey.values()];
 };
 
+const countCauses = (records: TrialRecord[]): Record<MissCause, number> => {
+  const count = (cause: MissCause) => records.filter((record) => record.miss_cause === cause).length;
+  return { no_search: count("no_search"), not_surfaced: count("not_surfaced"), surfaced_not_loaded: count("surfaced_not_loaded"), wrong_load: count("wrong_load") };
+};
+
 function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>): ArmReport {
   const mine = records.filter((record) => record.arm === status.id && targets.get(record.task)?.split === "test");
   const clean = mine.filter((record) => record.error_class !== "infrastructure");
@@ -51,6 +57,7 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
   const missed = noTarget.filter((record) => record.loaded.length === 0);
   return {
     id: status.id, status: status.status, ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
+    miss_causes: countCauses(withTarget),
     right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
     median_duration_ms: median(clean.map((record) => record.duration_ms)), median_tool_calls: median(clean.map((record) => record.tool_calls)),
   };
@@ -124,6 +131,12 @@ export function reportMarkdown(report: Report): string {
     if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | | |`); continue; }
     lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${arm.infrastructure_errors} | ${arm.outcome_endings} |`);
   }
+  lines.push(
+    "", "## Why the target was not loaded", "",
+    "Counted trials on tasks with a target where the target was not loaded, by one cause each, read from the transcript the same way for every arm. no_search: no call to the skill source at all. not_surfaced: the source was called and never showed the target. surfaced_not_loaded: the target was shown or listed and never loaded. wrong_load: another skill was loaded. Native arms list every skill in the agent's context, so they count as surfaced.", "",
+    "| Arm | no_search | not_surfaced | surfaced_not_loaded | wrong_load |", "| --- | --- | --- | --- | --- |",
+  );
+  for (const arm of report.arms) if (arm.status === "run") lines.push(`| ${arm.id} | ${arm.miss_causes.no_search} | ${arm.miss_causes.not_surfaced} | ${arm.miss_causes.surfaced_not_loaded} | ${arm.miss_causes.wrong_load} |`);
   lines.push("", "## Differences called", "", ...(report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
   lines.push("", "## Notes", "", ...(report.notes.length > 0 ? report.notes.map((line) => `- ${line}`) : ["- none"]), "");
   return lines.join("\n");
