@@ -264,7 +264,8 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     const complete = stranded.length === 0 && order.every((trial) => { const record = counted.get(trialKey(trial.arm, trial.task.id, trial.trial)); return record !== undefined && record.error_class !== "infrastructure"; });
     const redo = order.filter((trial) => counted.get(trialKey(trial.arm, trial.task.id, trial.trial))?.error_class === "infrastructure").length;
     if (complete) { manifest.finished_at = new Date().toISOString(); await writeManifest(outDir, manifest); }
-    io.out(`${summarize(all, order.length)}\n${complete ? `Next: thehivecomb bench report ${quote(outDir)}\n` : redo > 0 ? `${redo} trial${redo === 1 ? "" : "s"} ended in an infrastructure error and the run is not finished. Run the same command with --retry-errors to redo them.\n` : `Stopped early. Run the same command again to continue where it stopped.\n`}`);
+    const latest = order.flatMap((trial) => { const record = counted.get(trialKey(trial.arm, trial.task.id, trial.trial)); return record === undefined ? [] : [record]; });
+    io.out(`${summarize(latest, order.length)}\n${complete ? `Next: thehivecomb bench report ${quote(outDir)}\n` : redo > 0 ? `${redo} trial${redo === 1 ? "" : "s"} ended in an infrastructure error and the run is not finished. Run the same command with --retry-errors to redo them.\n` : `Stopped early. Run the same command again to continue where it stopped.\n`}`);
     return 0;
   } finally {
     process.off("SIGINT", onSignal);

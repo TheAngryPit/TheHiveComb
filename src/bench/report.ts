@@ -124,7 +124,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
     notes.push(`skillrouter ran with the vendor's own instruction line, unchanged: "${skillrouterInstruction}" That line scopes routing to design, copy, SEO, accessibility, performance and motion work, and this suite is general developer work, so the arm is not a like-for-like comparison and no difference is called between it and any other arm.`);
   }
   for (const arm of arms) if (arm.status === "not_run") notes.push(`${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`);
-  if (differences.length === 0 && ran.length > 1) notes.push("No difference between arms is called: no two intervals are fully apart on any metric.");
+  if (differences.length === 0 && ran.length > 1 && blockers.length === 0) notes.push("No difference between arms is called: no two intervals are fully apart on any metric.");
   const models = [...new Set(records.map((record) => record.model))].sort();
   if (models.length > 1) notes.push(`More than one model name appears in the records (${models.join(", ")}); the arms may not have used the same model.`);
   return {

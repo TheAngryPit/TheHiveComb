@@ -77,4 +77,4 @@ Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one
 
 ## What is not verified
 
-The test suite drives the whole CLI against scripted stand-ins for Claude Code and Codex. Nothing here has been run against a real host yet, so the real stream formats, the `claude mcp add` flag order, MCP approval under `codex exec`, and the Executor setup are written from documentation and need a first real run. Treat the first published table as a shakedown.
+The test suite drives the whole CLI against scripted stand-ins for Claude Code and Codex. One private shakedown has run on a real Claude Code host (dev split, 6 tasks, one trial, arms native, native-index, comb and comb-hook): the stream formats for tool calls, MCP status, usage and Skill-tool loads parsed as the code expects. Codex, the SkillRouter setup, MCP approval under `codex exec` and the Executor setup are still written from documentation and need a first real run. Treat the first published table as a shakedown.
