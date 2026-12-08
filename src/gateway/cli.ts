@@ -6,7 +6,7 @@ import { identityFromEnroll, type InstallResult, type RemoteInstall } from "./in
 import type { HermesInstallOptions } from "./install-hermes.js";
 import type { OpenclawInstallOptions } from "./install-openclaw.js";
 import type { InstallOptions } from "./install.js";
-import { shellQuote } from "./router-skill.js";
+import { commandLine, serveArgs } from "./serve-command.js";
 import { maxIdentityBytes, readLimited } from "./stdin.js";
 
 import { startGateway } from "./server.js";
@@ -35,12 +35,35 @@ const targets: Record<string, { homeFlag: string; load: () => Promise<Installer>
   hermes: { homeFlag: "--hermes-home", load: () => import("./install-hermes.js").then((m) => ({ install: m.installHermes, uninstall: m.uninstallHermes })) },
 };
 
+const usage = [
+  "Usage: thehivecomb v2 gateway <operation> --gateway-dir <dir> --json [flags]",
+  "",
+  "Main operations:",
+  "  thehivecomb v2 gateway serve --gateway-dir <dir> --json [--port 4791]",
+  "      Run the gateway in this terminal until you stop it.",
+  "  thehivecomb v2 gateway autostart --gateway-dir <dir> --json [--port 4791] [--apply]",
+  "      Start it now and at every login (macOS launchd). Without --apply it only previews.",
+  "  thehivecomb v2 gateway install --target claude|codex|openclaw|hermes --gateway-dir <dir> --vault-root <dir> --json [--apply]",
+  "      Connect an agent host to the gateway. Without --apply it only previews.",
+  "  thehivecomb v2 gateway uninstall --target claude|codex|openclaw|hermes --gateway-dir <dir> --json",
+  "  thehivecomb v2 gateway enroll --host <name> --vault-root <dir> --gateway-dir <dir> --json",
+  "      Make a harness token by hand (install does this for you).",
+  "",
+  "Other operations: list, revoke, autostart-remove, hint, usage, scope, pins, assign, types, classify, index, skills.",
+  "To set everything up in one step: thehivecomb init",
+  "",
+].join("\n");
+
 /**
  * v2 gateway serve|enroll|list|revoke|install|uninstall|autostart|autostart-remove|classify|index|pins|scope|types|usage|hint|assign|skills. `serve` runs the one shared daemon; `enroll` issues a harness its token
  * (printed once, with the MCP entry to paste).
  */
 export async function runGatewayCommand(argv: string[]): Promise<number> {
   const [operation, ...args] = argv;
+  if (operation === undefined || operation === "--help" || operation === "-h" || operation === "help") {
+    process.stdout.write(usage);
+    return operation === undefined ? 2 : 0;
+  }
   if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "classify", "index", "pins", "scope", "types", "usage", "hint", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
@@ -264,7 +287,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
         // On another machine the gateway is not started here: what has to be running is the SSH tunnel to it.
         serveCommand: remote
           ? ["ssh", "-N", "-L", `${port}:127.0.0.1:${port}`, sshTarget ?? "<the machine that runs the gateway>"].join(" ")
-          : [process.execPath, path.resolve(process.argv[1] ?? ""), "v2", "gateway", "serve", "--gateway-dir", gatewayDir, "--port", String(port), "--json"].map(shellQuote).join(" "),
+          : commandLine(await serveArgs(gatewayDir, port)),
       };
       const { install, uninstall } = await targets[target]!.load();
       const result = operation === "install" ? await install(options, flags.has("--apply")) : await uninstall(options);
