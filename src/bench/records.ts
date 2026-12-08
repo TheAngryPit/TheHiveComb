@@ -36,7 +36,7 @@ const isArmStatus = (value: unknown): value is ArmStatus =>
 export function isManifest(value: unknown): value is RunManifest {
   return isRecord(value) && value.schema === "thehivecomb.bench.run.v1" && typeof value.suite === "string" && isHostId(value.host) && typeof value.host_version === "string"
     && (value.model === null || typeof value.model === "string") && Array.isArray(value.arms) && value.arms.every(isArmStatus) && Array.isArray(value.requested_arms)
-    && value.requested_arms.every(isArmId) && typeof value.trials === "number" && (value.split === "all" || isSplit(value.split)) && isStringArray(value.tasks)
+    && value.requested_arms.every(isArmId) && typeof value.min_turn_ms === "number" && typeof value.trials === "number" && (value.split === "all" || isSplit(value.split)) && isStringArray(value.tasks)
     && typeof value.command === "string" && typeof value.created_at === "string" && (value.finished_at === null || typeof value.finished_at === "string");
 }
 

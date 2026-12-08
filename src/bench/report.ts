@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { skillrouterInstruction } from "./arms.js";
+import { minPlausibleTurnMs } from "./outcome.js";
 import { median, formatRate, rate, separated, type Rate } from "./stats.js";
 import { readManifest, readRecords, trialKey } from "./records.js";
 import { readTasks } from "./suite.js";
@@ -31,6 +32,7 @@ export type Report = {
   command: string;
   finished: boolean;
   counted_split: "test";
+  min_turn_ms: number;
   arms: ArmReport[];
   differences: string[];
   notes: string[];
@@ -98,6 +100,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (manifest.finished_at === null) notes.push(`The run is not finished: ${records.length} of ${planned} trials are recorded, so the numbers cover only those.`);
   if (ran.some((arm) => arm.infrastructure_errors > 0)) notes.push("Trials that ended in an infrastructure error (the host could not start, was signed out or rate limited, lost an MCP server, or ended with no result) are counted in the infrastructure column and left out of every rate.");
   if (ran.some((arm) => arm.outcome_endings > 0)) notes.push("Trials that ended on a timeout, max turns or a host error after the agent had used a tool stay in the rates with whatever they loaded, and are counted in the outcome column.");
+  if (manifest.min_turn_ms !== minPlausibleTurnMs) notes.push(`The turn-time floor was lowered to ${manifest.min_turn_ms} ms from the standard ${minPlausibleTurnMs} ms, so this run is not publishable.`);
   if (blockers.length > 0) notes.push(`No difference is called: ${blockers.join("; ")}.`);
   if (ran.some((arm) => arm.id === "skillrouter")) {
     notes.push(`skillrouter ran with the vendor's own instruction line, unchanged: "${skillrouterInstruction}" That line scopes routing to design, copy, SEO, accessibility, performance and motion work, and this suite is general developer work, so the arm is not a like-for-like comparison and no difference is called between it and the comb arms.`);
@@ -108,7 +111,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (models.length > 1) notes.push(`More than one model name appears in the records (${models.join(", ")}); the arms may not have used the same model.`);
   return {
     schema: "thehivecomb.bench.report.v1", suite: manifest.suite, host: manifest.host, host_version: manifest.host_version, models, date: manifest.created_at, command: manifest.command,
-    finished: manifest.finished_at !== null, counted_split: "test", arms, differences, notes,
+    finished: manifest.finished_at !== null, counted_split: "test", min_turn_ms: manifest.min_turn_ms, arms, differences, notes,
   };
 }
 
@@ -122,6 +125,7 @@ export function reportMarkdown(report: Report): string {
     `- Model: ${report.models.length > 0 ? report.models.join(", ") : "none recorded"}`,
     `- Date: ${report.date}`,
     `- Counted: test split only. Rates are k/n (percent) with a Wilson 95% interval.`,
+    `- Limits: a trial that took under ${report.min_turn_ms} ms or made no host turn is an infrastructure error, never a result.`,
     `- Command: \`${report.command}\``,
     "",
     "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Infrastructure errors | Outcome endings |",

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { armRow, bench, flagsFor, jsonLines, machineFor, reportJson, type Machine } from './fixtures/bench-machine.js';
+import { armRow, bench, flagsFor, hostArgs, jsonLines, machineFor, reportJson, type Machine } from './fixtures/bench-machine.js';
 import { isRecord } from './fixtures/is-record.js';
 
 const runArm = (machine: Machine, out: string, arm: string, env: NodeJS.ProcessEnv = {}, extra: string[] = []) =>
@@ -40,7 +40,6 @@ test('every miss on a task with a target carries one cause, derived the same way
 });
 
 const slow = { FAKE_AGENT_LATENCY_MS: '500' };
-const hostArgs = (machine: Machine) => [...machine.hostFlags, '--suite', machine.suite];
 
 test('a trial faster than any real model turn, or with no host turn, is an infrastructure error, and the floor is stated', async (t) => {
   const machine = await machineFor(t);

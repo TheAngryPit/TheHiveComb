@@ -48,6 +48,7 @@ export type RunManifest = {
   model: string | null;
   arms: ArmStatus[];
   requested_arms: ArmId[];
+  min_turn_ms: number;
   trials: number;
   split: Split | "all";
   tasks: string[];

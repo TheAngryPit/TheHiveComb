@@ -66,6 +66,7 @@ function mismatch(previous: RunManifest, next: RunManifest): string | null {
   if (previous.host_version !== next.host_version) return "host version";
   if (previous.model !== next.model) return "model";
   if (previous.trials !== next.trials) return "trials";
+  if (previous.min_turn_ms !== next.min_turn_ms) return "turn-time floor";
   if (previous.split !== next.split) return "split";
   if (!sameList(previous.tasks, next.tasks)) return "tasks";
   if (!sameList(previous.requested_arms, next.requested_arms)) return "arms";
@@ -153,7 +154,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
 
   const manifest: RunManifest = {
     schema: "thehivecomb.bench.run.v1", suite: planned.suite.name, host: planned.host, host_version: planned.hostVersion, model: options.model, arms: planned.statuses,
-    requested_arms: options.arms, trials: options.trials, split: options.split, tasks: planned.tasks.map((task) => task.id), command: commandText,
+    requested_arms: options.arms, min_turn_ms: options.minTurnMs, trials: options.trials, split: options.split, tasks: planned.tasks.map((task) => task.id), command: commandText,
     created_at: new Date().toISOString(), finished_at: null,
   };
   const previous = await readManifest(outDir);
@@ -213,7 +214,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
       if (parsed.model) canaryModels.push(parsed.model);
-      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
+      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, durationMs: run.durationMs, minTurnMs: options.minTurnMs, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       await fs.mkdir(path.join(outDir, "transcripts", status.id), { recursive: true });
       await fs.writeFile(path.join(outDir, "transcripts", status.id, "canary.jsonl"), run.stdout);
       if (detectLoads(parsed.outputs, [canarySkill]).length === 0 || ending.errorClass === "infrastructure") {
@@ -240,7 +241,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);
-      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
+      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, durationMs: run.durationMs, minTurnMs: options.minTurnMs, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       const record: TrialRecord = {
         suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? runModel,
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,

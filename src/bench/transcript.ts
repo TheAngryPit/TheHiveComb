@@ -9,10 +9,11 @@ export type Parsed = {
   failed: string | null;
   ended: boolean;
   maxTurns: boolean;
+  turns: number;
   mcpServers: Array<{ name: string; status: string }> | null;
 };
 
-const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, mcpServers: null });
+const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, mcpServers: null });
 
 const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
   const trimmed = line.trim();
@@ -41,6 +42,7 @@ function parseClaude(events: unknown[]): Parsed {
     if (event.type === "assistant") {
       const text = content.filter(isRecord).filter((block) => block.type === "text").map((block) => blockText(block)).join("");
       if (text !== "") lastAssistant = text;
+      parsed.turns += 1;
       for (const block of content.filter(isRecord)) if (block.type === "tool_use") { parsed.toolCalls += 1; parsed.calls.push(String(block.name)); }
     }
     if (event.type === "user") {
@@ -76,6 +78,7 @@ function parseCodex(events: unknown[]): Parsed {
     if (event.type !== "item.completed" || !isRecord(event.item)) continue;
     const item = event.item;
     if (item.type === "agent_message" && typeof item.text === "string") parsed.answer = item.text;
+    if (item.type === "agent_message" || item.type === "reasoning" || (typeof item.type === "string" && codexTools.has(item.type))) parsed.turns += 1;
     if (typeof item.type === "string" && codexTools.has(item.type)) {
       parsed.toolCalls += 1;
       parsed.calls.push(item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type);

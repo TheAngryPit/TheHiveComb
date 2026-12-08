@@ -58,7 +58,8 @@ export function bench(machine: Machine, args: string[], env: NodeJS.ProcessEnv =
   return { exit: child.status, stdout: child.stdout, stderr: child.stderr };
 }
 
-export const flagsFor = (machine: Machine, extra: string[] = []) => [...machine.hostFlags, '--suite', machine.suite, ...extra];
+export const hostArgs = (machine: Machine) => [...machine.hostFlags, '--suite', machine.suite];
+export const flagsFor = (machine: Machine, extra: string[] = []) => [...hostArgs(machine), '--min-turn-ms', '0', ...extra];
 
 export async function jsonLines(file: string): Promise<Record<string, unknown>[]> {
   const text = await fs.readFile(file, 'utf8').catch(() => '');
