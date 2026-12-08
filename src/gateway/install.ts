@@ -170,7 +170,7 @@ function registrationUnchanged(text: string, receipt: Receipt): boolean {
 
 function serverAbsent(bin: string, receipt: Receipt): boolean {
   const listed = runClaude(bin, ["mcp", "list"], receipt.claude_config_dir);
-  return listed.ok && !listed.text.includes(receipt.mcp_name);
+  return listed.ok && !listed.text.split("\n").some((line) => line.startsWith(`${receipt.mcp_name}: `));
 }
 
 /** Removes only what the receipt lists and only if it is still ours; anything the operator changed since is left and reported. */
