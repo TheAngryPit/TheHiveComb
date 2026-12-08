@@ -159,7 +159,7 @@ async function connect(target: Connectable, options: Options, vault: Vault): Pro
 async function report(target: (typeof reportOnly)[number], options: Options, vault: Vault): Promise<Host | null> {
   const bin = await resolveHostBinary(target, interactiveSearchDirs());
   if (!bin) return null;
-  return { status: "found_not_changed", bin, next: commandLine(["thehivecomb", "v2", "gateway", "install", "--target", target, "--gateway-dir", options.gatewayDir, "--vault-root", vault.root, "--port", String(options.port), "--json", "--apply"]) };
+  return { status: "found_not_changed", bin, next: commandLine(["thehivecomb", "v2", "gateway", "install", "--target", target, `--${target}-bin`, bin, "--gateway-dir", options.gatewayDir, "--vault-root", vault.root, "--port", String(options.port), "--json", "--apply"]) };
 }
 
 async function firstSkill(root: string): Promise<string | null> {
@@ -236,6 +236,11 @@ export async function runInit(argv: string[]): Promise<number> {
     return 2;
   }
   const vault = await chooseVault(options);
+  if (vault.source === "flag" && !(await isDir(vault.root))) {
+    const next = `There is no folder at ${vault.root}. Point --vault-root at the folder that holds your skills, or leave it out to start with the sample vault.`;
+    process.stdout.write(options.json ? `${JSON.stringify({ schema_version: schema, status: "failed", reason: "vault_root_not_found", vault, next })}\n` : `TheHiveComb init\n  Vault        not found: ${vault.root}\n\n${next}\n`);
+    return 1;
+  }
   const gateway = await startGateway(options);
   const hosts: Record<string, Host> = {};
   if (gateway.mode !== "failed") for (const target of options.hosts) hosts[target] = await connect(target, options, vault);

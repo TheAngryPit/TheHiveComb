@@ -8,6 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { readRegistry } from '../src/gateway/registry.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { fakeCodexSource } from './fixtures/fake-codex.js';
+import { fakeHermesSource } from './fixtures/fake-hermes.js';
 import { callTool } from './fixtures/gateway.js';
 import { isRecord } from './fixtures/is-record.js';
 
@@ -224,4 +225,31 @@ ${advice}`], {
   assert.deepEqual(after.map(({ host, vault_root }) => [host, vault_root]), [['codex', vault]]);
   assert.notEqual(after[0]?.id, before?.id);
   assert.equal(await loadWithInstalledToken(machine, 'codex', 'landing page'), 'alpha-design');
+});
+
+test('init given a vault folder that does not exist says so in JSON and starts nothing', async (t) => {
+  const machine = await cleanMachine(t);
+  const run = init(machine, ['--vault-root', path.join(machine.scratch, 'no such vault')]);
+  assert.equal(run.exit, 1, run.stdout + run.stderr);
+  const body = report(run.stdout);
+  assert.equal(body.status, 'failed');
+  assert.equal(body.reason, 'vault_root_not_found');
+  assert.equal(await answers(machine.port), false, 'no gateway started');
+});
+
+test('the install command init suggests for Hermes finds the Hermes it saw on PATH', async (t) => {
+  const machine = await cleanMachine(t);
+  const hermes = path.join(machine.scratch, 'bin', 'hermes');
+  await fs.writeFile(hermes, fakeHermesSource(process.execPath), { mode: 0o700 });
+  const run = init(machine, ['--hosts', 'codex']);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const next = String(field(report(run.stdout), 'hosts', 'hermes', 'next'));
+  assert.match(next, /--hermes-bin/, next);
+  const preview = spawnSync('/bin/sh', ['-c', `thehivecomb() { "$fixture_node" "$fixture_cli" "$@"; }
+${next.replace(/ --apply$/, '')}`], {
+    cwd: machine.scratch, encoding: 'utf8', timeout: 60_000,
+    env: { ...machine.env, fixture_node: process.execPath, fixture_cli: path.join(import.meta.dirname, '../src/cli.js') },
+  });
+  assert.doesNotMatch(preview.stdout, /hermes_not_found/, preview.stdout + preview.stderr);
+  assert.equal(report(preview.stdout).status, 'preview', preview.stdout);
 });
