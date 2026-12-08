@@ -286,13 +286,27 @@ test('a trial that ends after real work stays in the rates with what it loaded',
     assert.equal(native.infrastructure_errors, mode === 'max-turns' ? 0 : 1, mode);
   }
   const timeout = path.join(machine.scratch, 'timeout');
-  const slow = quickRun(machine, timeout, ['--timeout-s', '1'], { FAKE_AGENT_SLEEP_MS: '4000' });
+  const slow = quickRun(machine, timeout, ['--timeout-s', '1'], { FAKE_AGENT_MODE: 'hang-after-work' });
   assert.equal(slow.exit, 0, slow.stdout + slow.stderr);
   const timed = await jsonLines(path.join(timeout, 'records.jsonl'));
   assert.ok(timed.length === 2 && timed.every((row) => row.error_class === 'outcome' && /timeout/.test(String(row.error))));
   const native = armRow(reportJson(machine, timeout), 'native');
+  assert.deepEqual(rateOf(native, 'right_skill_loaded'), [1, 1]);
   assert.deepEqual(rateOf(native, 'clean_miss'), [1, 1]);
   assert.equal(native.outcome_endings, 2);
+});
+
+test('a host that emits nothing before the timeout is an infrastructure error, not a clean miss', async (t) => {
+  const machine = await machineFor(t);
+  const hung = path.join(machine.scratch, 'hung');
+  const run = quickRun(machine, hung, ['--timeout-s', '1'], { FAKE_AGENT_SLEEP_MS: '4000' });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const rows = await jsonLines(path.join(hung, 'records.jsonl'));
+  assert.ok(rows.length === 2 && rows.every((row) => row.error_class === 'infrastructure' && /no host turn/.test(String(row.error))), JSON.stringify(rows));
+  const native = armRow(reportJson(machine, hung), 'native');
+  assert.equal(native.infrastructure_errors, 2);
+  assert.equal(native.outcome_endings, 0);
+  assert.deepEqual(rateOf(native, 'clean_miss'), [0, 0]);
 });
 
 test('spawn failures, rate limits and a missing result event are infrastructure errors that no rate counts', async (t) => {

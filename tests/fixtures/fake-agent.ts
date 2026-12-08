@@ -174,6 +174,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
       for (const text of extra) emit({ type: 'user', message: { content: [{ type: 'text', text }] } });
     });
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: answer }] } });
+    if (mode === 'hang-after-work') await new Promise((resolve) => setTimeout(resolve, 60000));
     if (mode === 'no-result') return;
     if (mode === 'max-turns') { emit({ type: 'result', subtype: 'error_max_turns', is_error: true, num_turns: 9 }); process.exit(1); }
     if (mode === 'tool-error') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'tool crashed' }); process.exit(1); }
