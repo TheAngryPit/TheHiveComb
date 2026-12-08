@@ -163,6 +163,25 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
         io.err(`${status.id}: ${status.reason}\n`);
       }
     }
+    const canarySkill = planned.suite.skills[0]!;
+    for (const status of manifest.arms) {
+      const runtime = runtimes.get(status.id);
+      if (status.status !== "run" || !runtime) continue;
+      io.out(`Checking that ${status.id} shows loads\n`);
+      const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, maxTurns });
+      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000);
+      const parsed = parseTranscript(planned.host, run.stdout);
+      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
+      await fs.mkdir(path.join(outDir, "transcripts", status.id), { recursive: true });
+      await fs.writeFile(path.join(outDir, "transcripts", status.id, "canary.jsonl"), run.stdout);
+      if (detectLoads(parsed.outputs, [canarySkill]).length === 0 || ending.errorClass === "infrastructure") {
+        status.status = "not_run";
+        status.reason = ending.errorClass === "infrastructure" ? `load not observable on this host (the canary hit an infrastructure error: ${ending.error})` : "load not observable on this host";
+        io.err(`${status.id}: ${status.reason}\n`);
+        await runtime.stop().catch(() => undefined);
+        runtimes.delete(status.id);
+      }
+    }
     await writeManifest(outDir, manifest);
     const active = manifest.arms.filter((status) => status.status === "run").map((status) => status.id);
     if (active.length === 0) { io.err("No arm could be set up.\n"); return 1; }
@@ -176,7 +195,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000);
       const parsed = parseTranscript(planned.host, run.stdout);
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);
-      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed });
+      const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       const record: TrialRecord = {
         suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? options.model ?? "host default",
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,

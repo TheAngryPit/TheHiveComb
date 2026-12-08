@@ -244,7 +244,7 @@ test('a run produces records, transcripts and a report recomputed from them, in 
   assert.match(markdown, /Host: claude 2\.1\.334/);
 
   const log = await jsonLines(machine.envLog);
-  assert.equal(log.length, records.length);
+  assert.equal(log.length, records.length + 5);
   for (const row of log) {
     assert.ok(String(row.config).startsWith(path.join(out, 'arms')), String(row.config));
     assert.ok(String(row.home).startsWith(path.join(out, 'arms')), String(row.home));
@@ -265,7 +265,7 @@ test('a stopped run continues without repeating a trial', async (t) => {
   const before = await jsonLines(path.join(out, 'records.jsonl'));
   assert.equal(before.length, 5);
   const runsBefore = (await fs.readFile(machine.claudeLog, 'utf8')).split('\n').filter((line) => line.includes('"-p"')).length;
-  assert.equal(runsBefore, 5);
+  assert.equal(runsBefore, 5 + 2);
   const manifestBefore: unknown = JSON.parse(await fs.readFile(path.join(out, 'run.json'), 'utf8'));
   assert.ok(isRecord(manifestBefore) && manifestBefore.finished_at === null);
   const second = bench(machine, args);
@@ -275,7 +275,7 @@ test('a stopped run continues without repeating a trial', async (t) => {
   assert.equal(new Set(after.map((row) => `${row.arm}|${row.task}|${row.trial}`)).size, after.length);
   assert.deepEqual(after.slice(0, 5), before);
   const runsAfter = (await fs.readFile(machine.claudeLog, 'utf8')).split('\n').filter((line) => line.includes('"-p"')).length;
-  assert.equal(runsAfter, after.length);
+  assert.equal(runsAfter, after.length + 4);
   const different = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '3', '--out', out, ...flagsFor(machine)]);
   assert.equal(different.exit, 2);
   assert.match(different.stderr, /different trials/);
@@ -408,7 +408,7 @@ test('--retry-errors redoes infrastructure errors and leaves outcome-bearing end
   const callsBefore = await callsOf();
   const redo = quickRun(machine, broken, ['--retry-errors']);
   assert.equal(redo.exit, 0, redo.stdout + redo.stderr);
-  assert.equal(await callsOf() - callsBefore, 2);
+  assert.equal(await callsOf() - callsBefore, 2 + 1);
   const latest = new Map((await jsonLines(path.join(broken, 'records.jsonl'))).map((row) => [`${row.task}`, row]));
   assert.ok([...latest.values()].every((row) => row.error === null && row.error_class === null));
   const finished: unknown = JSON.parse(await fs.readFile(path.join(broken, 'run.json'), 'utf8'));
@@ -420,7 +420,7 @@ test('--retry-errors redoes infrastructure errors and leaves outcome-bearing end
   const callsAfterOutcome = await callsOf();
   const again = quickRun(machine, ended, ['--retry-errors']);
   assert.equal(again.exit, 0, again.stdout + again.stderr);
-  assert.equal(await callsOf(), callsAfterOutcome);
+  assert.equal(await callsOf(), callsAfterOutcome + 1);
   assert.ok((await jsonLines(path.join(ended, 'records.jsonl'))).every((row) => row.error_class === 'outcome'));
 });
 

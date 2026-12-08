@@ -8,10 +8,10 @@ export type Parsed = {
   failed: string | null;
   ended: boolean;
   maxTurns: boolean;
-  mcpFailures: string[];
+  mcpServers: Array<{ name: string; status: string }> | null;
 };
 
-const blank = (): Parsed => ({ outputs: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, mcpFailures: [] });
+const blank = (): Parsed => ({ outputs: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, mcpServers: null });
 
 const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
   const trimmed = line.trim();
@@ -32,6 +32,9 @@ function parseClaude(events: unknown[]): Parsed {
   for (const event of events) {
     if (!isRecord(event)) continue;
     if (event.type === "system" && typeof event.model === "string") parsed.model = event.model;
+    if (event.type === "system" && event.subtype === "init" && Array.isArray(event.mcp_servers)) {
+      parsed.mcpServers = event.mcp_servers.filter(isRecord).map((server) => ({ name: String(server.name), status: String(server.status) }));
+    }
     const message = isRecord(event.message) ? event.message : null;
     const content = message && Array.isArray(message.content) ? message.content : [];
     if (event.type === "assistant") {
@@ -89,7 +92,7 @@ export function parseTranscript(host: HostId, text: string): Parsed {
   return host === "claude" ? parseClaude(events) : parseCodex(events);
 }
 
-const collapse = (text: string) => text.replace(/^\s*\d+[→\t|]\s?/gm, "").replace(/\s+/g, " ").trim();
+const collapse = (text: string) => text.replace(/^\s*(?:[^\s:]+:)?\d+[→\t|:]\s?/gm, "").replace(/\s+/g, " ").trim();
 
 function jsonStrings(text: string, depth = 0): string[] {
   const trimmed = text.trim();
@@ -113,13 +116,14 @@ function jsonStrings(text: string, depth = 0): string[] {
 export function detectLoads(outputs: string[], skills: Skill[]): string[] {
   const loaded: string[] = [];
   const bodies = skills.map((skill) => ({ name: skill.name, body: collapse(skill.body) }));
-  for (const output of outputs) {
-    const variants = [output, ...jsonStrings(output)].map(collapse);
+  outputs.forEach((output, index) => {
+    const previous = index > 0 ? [`${outputs[index - 1]}\n${output}`] : [];
+    const variants = [output, ...jsonStrings(output), ...previous].map(collapse);
     const hits = bodies
       .map(({ name, body }) => ({ name, at: Math.min(...variants.map((variant) => { const index = variant.indexOf(body); return index < 0 ? Infinity : index; })) }))
       .filter((hit) => Number.isFinite(hit.at))
       .sort((a, b) => a.at - b.at);
     for (const hit of hits) if (!loaded.includes(hit.name)) loaded.push(hit.name);
-  }
+  });
   return loaded;
 }

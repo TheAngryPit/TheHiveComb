@@ -137,9 +137,10 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
   if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env) }) + '\n');
-  if (process.env.FAKE_AGENT_FAIL === '1') { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
-  const mode = process.env.FAKE_AGENT_MODE ?? '';
-  if (process.env.FAKE_AGENT_SLEEP_MS) {
+  const isCanary = /skill named "/.test(prompt);
+  if (process.env.FAKE_AGENT_FAIL === '1' && !isCanary) { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
+  const mode = isCanary ? '' : process.env.FAKE_AGENT_MODE ?? '';
+  if (process.env.FAKE_AGENT_SLEEP_MS && !isCanary) {
     process.on('SIGTERM', () => setTimeout(() => { fs.mkdirSync(path.join(process.env.HOME ?? os.tmpdir(), 'late'), { recursive: true }); process.exit(143); }, 300));
     await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_AGENT_SLEEP_MS)));
   }
