@@ -186,7 +186,7 @@ export async function uninstallClaude(options: InstallOptions): Promise<InstallR
 
   const current = runClaude(bin, ["mcp", "get", receipt.mcp_name], receipt.claude_config_dir);
   if (!current.ok && !serverAbsent(bin, receipt)) {
-    const rerun = commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", "claude", "--gateway-dir", gatewayDir, ...(receipt.claude_config_dir ? ["--claude-config-dir", receipt.claude_config_dir] : []), "--json"]);
+    const rerun = commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", "claude", "--gateway-dir", gatewayDir, ...(receipt.claude_config_dir ? ["--claude-config-dir", receipt.claude_config_dir] : []), "--claude-bin", bin, "--json"]);
     return {
       status: "unavailable", reason: "mcp_server_unconfirmed", mcp_name: receipt.mcp_name, kept: ["receipt"],
       next: `Claude Code did not confirm whether ${receipt.mcp_name} is still registered, so nothing was removed and the receipt was kept. Run \`claude mcp list\`. If ${receipt.mcp_name} is listed, run \`claude mcp remove ${receipt.mcp_name} --scope user\`. Then run: ${rerun}`,
