@@ -413,7 +413,7 @@ async function awaitDecisionRows(gatewayDir: string, count: number): Promise<Arr
   const { DatabaseSync } = await import('node:sqlite');
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try {
-      const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+      const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
       const rows = db.prepare('SELECT action, why FROM hint_decision ORDER BY id').all() as any[];
       db.close();
       if (rows.length >= count) return rows;
@@ -513,7 +513,7 @@ test('every hint goes into the decision store, and the next load from that harne
       assert.equal(stats.body.outcomes.followed, 1, 'the hinted skill was the next one loaded');
       assert.equal(stats.body.why.not_a_task, 1);
       const { DatabaseSync } = await import('node:sqlite');
-      const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+      const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
       const rows = db.prepare('SELECT * FROM hint_decision ORDER BY id').all() as any[];
       db.close();
       assert.equal(rows[0].folder, 'folder-alpha', 'kept by vault folder, as usage is');
@@ -580,7 +580,7 @@ test('a turn no judge answered reaches the decision store as skipped; a load aft
     assert.deepEqual(stats.body.actions, {});
     assert.deepEqual(stats.body.outcomes, {});
     const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+    const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
     const rows = db.prepare('SELECT action, why, agent, rubric, folder, loaded_at, outcome FROM hint_decision ORDER BY id').all() as any[];
     db.close();
     assert.equal(rows.length, 3);
@@ -795,7 +795,7 @@ test('a native skills_read settles the hint like a vault load, and every decisio
       const { DatabaseSync } = await import('node:sqlite');
       for (let attempt = 0; attempt < 100; attempt += 1) {
         try {
-          const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+          const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
           const found = db.prepare(sql).all();
           db.close();
           if (ready(found)) return found;
@@ -841,7 +841,7 @@ test('the first native read after the gateway starts is recorded, before any hin
     let folders: unknown[] = [];
     for (let attempt = 0; attempt < 100 && folders.length === 0; attempt += 1) {
       try {
-        const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+        const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
         folders = db.prepare("SELECT folder FROM skill_use WHERE op = 'native_read'").all().map((row) => row.folder);
         db.close();
       } catch (error) {

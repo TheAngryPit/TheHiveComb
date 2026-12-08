@@ -109,7 +109,7 @@ async function decisionRows(gatewayDir: string, count: number) {
   const { DatabaseSync } = await import('node:sqlite');
   for (let attempt = 0; attempt < 200; attempt += 1) {
     try {
-      const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+      const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
       const rows = db.prepare('SELECT host, trigger, action, folder FROM hint_decision ORDER BY id').all();
       db.close();
       if (rows.length >= count) return rows;

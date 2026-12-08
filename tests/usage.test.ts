@@ -35,7 +35,7 @@ test('the store is created private, with its schema, and opening it again change
     // SQLite's own side files take the permissions of the database file
     for (const side of (await fs.readdir(dir)).filter((name) => name.startsWith('usage.sqlite-'))) assert.equal((await fs.stat(path.join(dir, side))).mode & 0o077, 0, side);
     again.close();
-    const raw = new DatabaseSync(usagePath(dir), { readOnly: true });
+    const raw = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
     assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6);
     assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal');
     raw.close();
@@ -115,7 +115,7 @@ test('housekeeping works in bounded steps: expired rows first, then the oldest b
     let guard = 0;
     while (store.maintain({ now, batch: 2000 }).more && guard++ < 100) { /* keep stepping */ }
     assert.equal(store.count(), 1_000_000);
-    const check = new DatabaseSync(usagePath(dir), { readOnly: true });
+    const check = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
     const min = (folder: string) => (check.prepare('SELECT MIN(at) AS m FROM skill_use WHERE folder = ?').get(folder) as { m: number | null }).m;
     assert.equal(min('recent'), null, 'the oldest row of all went first');
     assert.equal(min('bulk'), now + 31, 'then the 30 oldest of the rest, so the newest rows are the ones kept');
@@ -148,7 +148,7 @@ test('a big table of expired rows does not freeze the event loop: opening is ins
     const recorder = usageRecorder(dir, 100, { stepDelayMs: 1, everyMs: 60_000, batch: 2000 });
     const worst = await worstDelay(async () => {
       recorder.record(use('first'));
-      const reader = new DatabaseSync(usagePath(dir), { readOnly: true });
+      const reader = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
       const count = () => (reader.prepare('SELECT COUNT(*) AS n FROM skill_use').get() as { n: number }).n;
       for (let i = 0; i < 600 && count() > 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
       assert.ok(count() <= 5, `${count()} rows left`);
@@ -312,7 +312,7 @@ test('the daemon counts loads, describes and resource reads by host, and nothing
     assert.deepEqual([claudeRows[0]!.loads, claudeRows[0]!.describes, claudeRows[0]!.reads], [3, 2, 1], 'including the very first use after the daemon started');
     assert.deepEqual((await rowsOf(gateway, 'codex')).map((r) => [r.folder, r.loads]), [['gstack-render-thing', 1]]);
 
-    const db = new DatabaseSync(usagePath(gateway), { readOnly: true });
+    const db = new DatabaseSync(usagePath(gateway), { readOnly: true, timeout: 5_000 });
     const stored = db.prepare('SELECT DISTINCT hash, host FROM skill_use ORDER BY host').all() as Array<{ hash: string; host: string }>;
     const harnesses = db.prepare('SELECT DISTINCT host, harness FROM skill_use ORDER BY host').all() as Array<{ host: string; harness: string | null }>;
     db.close();
@@ -433,7 +433,7 @@ test('a schema-1 store is migrated in place: old rows keep their counts and belo
     assert.deepEqual(store.summary({ sinceMs: 0, host: 'claude', limit: 10 }).map((r) => r.folder).sort(), ['alpha', 'beta', 'gamma']);
     assert.deepEqual(store.summary({ sinceMs: 0, harness: 'claude-0123456789abcdef', limit: 10 }).map((r) => r.folder), ['beta']);
     store.close();
-    const check = new DatabaseSync(usagePath(dir), { readOnly: true });
+    const check = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
     assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6);
     check.close();
   });
@@ -517,7 +517,7 @@ test('a skipped turn is stored, but a load never settles it and the stats do not
   await withDecisions((store, decide, t0, dir) => {
     decide('skipped', t0, { why: 'model: unavailable: transport' });
     store.record(loadBy('alpha'), t0 + 1_000);
-    const raw = new DatabaseSync(usagePath(dir), { readOnly: true });
+    const raw = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
     const skipped = raw.prepare("SELECT action, why, harness, rubric, outcome, loaded_at FROM hint_decision WHERE action = 'skipped'").get() as Record<string, unknown>;
     raw.close();
     assert.deepEqual({ ...skipped }, { action: 'skipped', why: 'model: unavailable: transport', harness: hintHarness, rubric: 'skill-hint-4', outcome: null, loaded_at: null }, 'stored like any row, never settled');
@@ -574,7 +574,7 @@ test('a load past the follow window leaves the decision unsettled', async () => 
 test('a decision is stored without a folder or lead that is not a folder name', async () => {
   await withDecisions((_store, decide, t0, dir) => {
     decide('hint', t0, { folder: '../escape', leads: ['../x'] });
-    const raw = new DatabaseSync(usagePath(dir), { readOnly: true });
+    const raw = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
     const row = raw.prepare('SELECT folder, leads FROM hint_decision').get() as { folder: string | null; leads: string | null };
     raw.close();
     assert.deepEqual({ ...row }, { folder: null, leads: null });
