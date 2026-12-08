@@ -5,7 +5,7 @@ import path from "node:path";
 import { defaultLabel, defaultLaunchAgentsDir, enableAutostart, type AutostartResult } from "./gateway/autostart.js";
 import type { TargetOptions } from "./gateway/cli.js";
 import { interactiveSearchDirs, resolveHostBinary } from "./gateway/host-binary.js";
-import type { InstallResult } from "./gateway/install-common.js";
+import { chosenHome, type InstallResult } from "./gateway/install-common.js";
 import { enrollHarness, prepareGatewayDir, readRegistry, revokeHarness } from "./gateway/registry.js";
 import { commandLine, serveArgs } from "./gateway/serve-command.js";
 import { hostHome } from "./home.js";
@@ -141,7 +141,15 @@ async function connect(target: Connectable, options: Options, vault: Vault): Pro
   if (result.reason === "already_installed") {
     const connectedTo = await installedVault(options.gatewayDir, target);
     if (connectedTo && connectedTo !== await fs.realpath(vault.root)) {
-      return { status: "failed", reason: "connected_to_another_vault", bin, next: `${hostNames[target]} still reads ${connectedTo}. To switch it: ${commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", target, "--gateway-dir", options.gatewayDir, "--json"])}, then run thehivecomb init again` };
+      const home = target === "claude" ? chosenHome(options.claudeConfigDir, process.env.CLAUDE_CONFIG_DIR) : chosenHome(options.codexHome, process.env.CODEX_HOME);
+      const hostArgs = [`--${target}-bin`, bin, ...(home ? [target === "claude" ? "--claude-config-dir" : "--codex-home", home] : [])];
+      const gatewayArgs = ["--gateway-dir", options.gatewayDir];
+      const uninstall = commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", target, ...gatewayArgs, ...hostArgs, "--json"]);
+      const retry = commandLine([
+        "thehivecomb", "init", "--hosts", target, "--vault-root", vault.root, ...gatewayArgs, "--port", String(options.port),
+        "--label", options.label, "--launch-agents-dir", options.launchAgentsDir, ...hostArgs, ...(options.json ? ["--json"] : []),
+      ]);
+      return { status: "failed", reason: "connected_to_another_vault", bin, next: `${hostNames[target]} still reads ${connectedTo}. To switch it: ${uninstall} && ${retry}` };
     }
     return { status: "already_connected", bin };
   }
