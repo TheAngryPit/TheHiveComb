@@ -19,6 +19,28 @@ export const allProtocols = [modernProtocol, ...supportedProtocols];
 export const vaultInstructions =
   "Owner vault: read-only access to the operator's own skills. Ungoverned and uncertified: no policy or approval applies. Nothing here executes.";
 
+const instructionsCap = 4096;
+const searchFirst = "Search the vault before starting any task a skill could cover, then load the best match and follow it.";
+const moreReserve = 64;
+
+/** The instructions a client reads on connect: what the vault is, the one rule for using it, and the names of the skills this caller may load, cut to fit under the 4096-character cap. */
+export function instructionsFor(vault: OwnerVault, allow: Allow): string {
+  const head = `${vaultInstructions} ${renderDigest(vault.count(allow), vault.categoryCounts(allow))} ${searchFirst}`;
+  const names = vault.library(allow).map((skill) => skill.name.replace(/\s+/g, " ").trim()).filter((name) => name !== "");
+  if (names.length === 0) return head;
+  const prefix = `${head} Skills you can load: `;
+  const whole = `${prefix}${names.join(", ")}.`;
+  if (whole.length < instructionsCap) return whole;
+  const shown: string[] = [];
+  let used = prefix.length + moreReserve;
+  for (const name of names) {
+    if (used + name.length + 2 >= instructionsCap) break;
+    shown.push(name);
+    used += name.length + 2;
+  }
+  return `${prefix}${shown.join(", ")}, and ${names.length - shown.length} more (search finds them).`;
+}
+
 const vaultDescriptions: Record<string, string> = {
   search: "Find skills in the operator's vault: pass a short description of the task as query. Returns ranked candidates with handles; `remaining` says how many more matched.",
   describe: "A skill's description and its full file list, by handle (or by name).",
@@ -103,7 +125,7 @@ async function handleModern(row: { id?: unknown; method?: unknown; params?: unkn
     return rpc(row.id, {
       supportedVersions: allProtocols, ...serverDiscover,
       _meta: { "io.modelcontextprotocol/serverInfo": { name: "theangry-skills-gateway", version: "0.1.0" } },
-      instructions: `${vaultInstructions} ${renderDigest(vault.count(allow), vault.categoryCounts(allow))}`,
+      instructions: instructionsFor(vault, allow),
     });
   }
   const skills = { vault, allow, hot: options.hot ?? [], fresh: options.fresh ?? [], onRead: (skill: VaultSkill, op: "load" | "read_resource") => onUse?.({ op, folder: skill.folder, hash: skill.hash }) };
@@ -146,7 +168,7 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
       protocolVersion: typeof asked === "string" && supportedProtocols.includes(asked) ? asked : supportedProtocols.at(-1),
       capabilities: { tools: {} },
       serverInfo: { name: "theangry-skills-gateway", version: "0.1.0" },
-      instructions: `${vaultInstructions} ${renderDigest(vault.count(allow), vault.categoryCounts(allow))}`,
+      instructions: instructionsFor(vault, allow),
     });
   }
   if (row.method === "notifications/initialized" || row.method === "initialized") return undefined;

@@ -100,7 +100,7 @@ test('the MCP instructions carry the live digest and the catalog tool lists a ca
     assert.equal(overview.status, 'ok');
     assert.equal(overview.total_skills, 4);
     assert.deepEqual(overview.categories.map((entry: { category: string }) => entry.category).sort(), ['code-review-qa', 'git-ci-release', 'security', 'unclassified']);
-    assert.equal(overview.digest, instructions.slice(instructions.indexOf('Vault:')));
+    assert.ok(instructions.includes(overview.digest));
 
     const listed = structured(await callTool(port, token, 'catalog', { category: 'security' }));
     assert.equal(listed.total, 1);
