@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { stableNode } from '../src/gateway/serve-command.js';
 import { startGateway } from '../src/gateway/server.js';
 import { fakeCodexSource } from './fixtures/fake-codex.js';
 import { cli } from './fixtures/gateway.js';
@@ -193,9 +194,10 @@ test('Codex hook: missing Node uses the POSIX fallback and exits 0', async () =>
   await withEnv({ model: { pick: 'alpha-design' } }, async (env) => {
     const missing = path.join(env.base, 'missing node');
     assert.equal(await exists(missing), false);
+    const node = await stableNode();
     checkReminder(await runHook(env, prompt, (command) => {
-      assert.ok(command.includes(process.execPath), 'the installed command pins Node');
-      return command.replace(process.execPath, missing.replace(/ /g, '\\ '));
+      assert.ok(command.includes(node), 'the installed command pins Node');
+      return command.replace(node,missing.replace(/ /g, '\\ '));
     }));
     assert.equal(env.model?.seen.length, 0);
   });

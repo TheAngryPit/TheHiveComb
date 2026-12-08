@@ -2,6 +2,8 @@
 
 Use Terminal in your logged-in macOS desktop session, as yourself and without sudo. The steps start one local service and connect one host. Start with vault access alone, or opt in to an external decision provider for automatic hints. Check the result at each step before moving on.
 
+TheHiveComb was called TheAngrySkills, and its installed parts keep that name so existing installs keep working: the MCP server and plugin are `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and the JSON replies say `theangryskills.*`. They are all TheHiveComb.
+
 ## Before you start
 
 - Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (26.14.0 is the version used in CI), npm, and Apple’s Command Line Tools. The build needs npm registry access and a working C compiler. In the terminal you’ll install from, run:
@@ -44,7 +46,7 @@ PORT=${PORT:-4791}
 ./bin/thehivecomb v2 gateway autostart --gateway-dir "$GATEWAY_DIR" --port "$PORT" --json --apply
 ```
 
-Autostart registers the login service with launchd and starts it on `127.0.0.1`. Continue only on exit 0 with `"status":"ok"` and `"listening":true`. If the gateway never starts listening, autostart exits non-zero; use the `log` path in the response to diagnose the startup failure. The login job can still be registered. If the port is in use, set `PORT` to a free port, rerun autostart and keep that value for step 5. This guide assumes a first install, not a move to a new port after connecting a host.
+Autostart registers the login service with launchd and starts it on `127.0.0.1`. Continue only on exit 0 with `"status":"ok"` and `"listening":true`. If the gateway never starts listening, autostart exits non-zero; use the `log` path in the response to diagnose the startup failure. The login job can still be registered. If the reason is `launchctl_bootstrap_failed`, launchd refused the job and nothing ran, so there is no log: the reply carries `launchctl_exit` and `launchctl_stderr` (see [Troubleshooting](#troubleshooting)) and a `next` with the `serve_command` to run in a terminal meanwhile. If the port is in use, set `PORT` to a free port, rerun autostart and keep that value for step 5. This guide assumes a first install, not a move to a new port after connecting a host.
 
 ## 3. Set and test the TypeSafe key
 
@@ -98,7 +100,7 @@ Pick one or more sections. Keep using the same terminal for the folder and port 
 claude mcp list
 ```
 
-This registers the user-level HTTP MCP server `theangry-skills` and adds a router skill and a prompt hook. The hook asks the local gateway for a hint. Look for `theangry-skills` to show as connected. Then [verify a skill load](#verify-a-vault-load) in a fresh Claude Code session.
+This registers the user-level HTTP MCP server `theangry-skills` and adds a router skill and a prompt hook. The hook asks the local gateway for a hint. Look for `theangry-skills` to show as connected. If the installer answers `"status":"degraded"` with `"mcp_status":"✘ Failed to connect"`, the install is in place but the gateway is not running: do what its `next` says (rerun step 2, or run its `serve_command` in a terminal), then check `claude mcp list` again. Then [verify a skill load](#verify-a-vault-load) in a fresh Claude Code session.
 
 Uninstall:
 
@@ -224,6 +226,8 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
   If it says `hint_not_configured` and you want gateway hints, run the key helper from step 3. That result is normal for a fresh vault-only setup. You can also rerun the helper to replace an invalid key and test the new one. A quiet turn is normal when the prompt does not fit a skill.
 
 - **MCP server shows as failed:** Rerun the `autostart` command from step 2. Check for `"listening":true`, then start a new host session. If the service still fails, read `gateway.log` in the gateway folder. If the service is listening but Claude Code still reports a failure, check it with `claude mcp list`. Use the same gateway folder for setup, install, and uninstall. Don’t share host config files: they can contain credentials.
+
+- **Autostart says `launchctl_bootstrap_failed`:** launchd would not load the login agent, so no gateway started and no `gateway.log` exists. `launchctl_exit` and `launchctl_stderr` are launchctl's own answer. `Bootstrap failed: 5: Input/output error` usually means the terminal is not in your logged-in desktop session (for example over SSH) or an older job with the same label is stuck; log in at the Mac, or run `launchctl bootout gui/$(id -u)/com.theangryskills.gateway` and rerun step 2. Until it loads, run the `serve_command` from the reply in a terminal and leave that terminal open; your hosts reach that gateway the same way.
 
 - **Codex asks to trust the hook, or no hint appears:** If you only want vault access, leave the hook untrusted. If you enabled gateway hints, Codex will not run an untrusted hook. Open `/hooks`, review the TheHiveComb `UserPromptSubmit` command, and trust that entry if it matches the install above. Open a fresh session and try the sample prompt again. If there is still no hint, check the key and gateway as described above.
 

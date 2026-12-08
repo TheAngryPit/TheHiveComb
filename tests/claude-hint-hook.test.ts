@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { stableNode } from '../src/gateway/serve-command.js';
 import { startGateway, type Gateway } from '../src/gateway/server.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { cli } from './fixtures/gateway.js';
@@ -41,7 +42,7 @@ async function withEnv(setup: Setup, run: (env: Env) => Promise<void>) {
   await fs.mkdir(env.config);
   await fs.writeFile(env.bin, fakeClaudeSource(process.execPath), { mode: 0o755 });
   try {
-    assert.equal(install(env).exit, 0);
+    assert.equal(install(env).body.reason, 'installed_gateway_unreachable', 'the gateway starts after the install here');
     if (setup.model) {
       env.model = await fakeSystemOne(setup.model);
       const set = cli(['hint', '--gateway-dir', env.gateway, '--action', 'set', '--key-file', await privateKey(), '--base-url', env.model.url]);
@@ -169,7 +170,7 @@ test('once the node the hook was installed with is gone, as after a Homebrew upg
   await withEnv({ serve: false }, async (env) => {
     const file = path.join(pluginDir(env), 'hooks', 'hooks.json');
     const installed = await fs.readFile(file, 'utf8');
-    const node = realpathSync(process.execPath);
+    const node = await stableNode();
     assert.ok(installed.includes(JSON.stringify(node).slice(1, -1)), 'the hook names the node the installer ran on');
     await fs.writeFile(file, installed.replace(JSON.stringify(node).slice(1, -1), '/opt/homebrew/Cellar/node/0.0.0-gone/bin/node'));
     const ran = await runHook(env, prompt);
