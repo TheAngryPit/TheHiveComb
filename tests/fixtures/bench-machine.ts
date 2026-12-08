@@ -54,7 +54,7 @@ export async function machineFor(t: TestContext): Promise<Machine> {
 }
 
 export function bench(machine: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
-  const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'bench', ...args], { cwd: machine.scratch, encoding: 'utf8', timeout: 240_000, env: { ...machine.env, ...env } });
+  const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../../src/cli.js'), 'bench', ...args], { cwd: machine.scratch, encoding: 'utf8', timeout: 240_000, env: { ...machine.env, ...env } });
   return { exit: child.status, stdout: child.stdout, stderr: child.stderr };
 }
 
