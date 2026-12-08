@@ -544,8 +544,8 @@ test('the gate counts only turns a person started: a scheduled job\'s turns are 
 
       const all = cli(['hint', '--gateway-dir', gatewayDir, '--action', 'stats']);
       assert.equal(all.exit, 0, JSON.stringify(all.body));
-      assert.equal(all.body.decisions, 6);
-      assert.deepEqual(all.body.triggers, { cron: 4, user: 1, none: 1 }, 'a jobId with no trigger is a scheduled turn; no trigger at all stays unknown');
+      assert.equal(all.body.decisions, 7, 'a scheduled turn is recorded as quiet without a judge, so a judge outage cannot skip it');
+      assert.deepEqual(all.body.triggers, { cron: 5, user: 1, none: 1 }, 'a jobId with no trigger is a scheduled turn; no trigger at all stays unknown');
 
       const real = cli(['hint', '--gateway-dir', gatewayDir, '--action', 'stats', '--trigger', 'user']);
       assert.equal(real.exit, 0, JSON.stringify(real.body));
@@ -850,5 +850,30 @@ test('the first native read after the gateway starts is recorded, before any hin
       if (folders.length === 0) await new Promise((resolve) => setTimeout(resolve, 30));
     }
     assert.deepEqual(folders, ['folder-alpha']);
+  });
+});
+
+test('only a turn a person started is judged; a turn from another agent, the system or a schedule is recorded as quiet without asking the model', async () => {
+  await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir }) => {
+    pluginConfig.hintSource = 'native';
+    decide.set(answering({ pick: 'alpha-design' }));
+    const ask = (ctx: Record<string, unknown>) => hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', ...ctx });
+
+    assert.equal(await ask({ trigger: 'user', inputProvenance: { kind: 'inter_session', sourceTool: 'subagent_settle' } }), undefined, 'a subagent\'s results get no hint');
+    assert.equal(await ask({ trigger: 'user', inputProvenance: { kind: 'internal_system' } }), undefined, 'a system handoff gets no hint');
+    assert.equal(await ask({ trigger: 'cron', jobId: 'nightly' }), undefined, 'a scheduled run gets no hint');
+    assert.equal(decide.calls.length, 0, 'the decision model is never asked for a turn no person started');
+
+    const hinted = await ask({ trigger: 'user', inputProvenance: { kind: 'external_user' } });
+    assert.match(JSON.stringify(hinted), /alpha-design/, 'a person\'s turn is still judged');
+    const spoken = await ask({ messageProvider: 'talk', senderIsOwner: true });
+    const browserSpoken = await ask({ trigger: 'user', inputProvenance: { kind: 'internal_system', sourceTool: 'openclaw_agent_consult' } });
+    assert.match(JSON.stringify(browserSpoken), /alpha-design/, 'a voice request from Talk in the browser arrives as a consult handoff and is still a person\'s turn');
+    assert.match(JSON.stringify(spoken), /alpha-design/, 'a direct Talk consult carries no trigger or provenance and is judged like any person\'s turn');
+
+    const rows = await awaitDecisionRows(gatewayDir, 6);
+    assert.deepEqual(rows.map((r) => [r.action, r.why]), [['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['hint', rows[3]!.why], ['hint', rows[4]!.why], ['hint', rows[5]!.why]]);
+    const stats = cli(['hint', '--gateway-dir', gatewayDir, '--action', 'stats']);
+    assert.deepEqual(stats.body.triggers, { agent: 1, system: 1, cron: 1, user: 2, none: 1 }, 'each turn keeps who started it');
   });
 });

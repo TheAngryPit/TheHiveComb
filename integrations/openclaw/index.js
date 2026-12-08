@@ -258,10 +258,18 @@ const sessionMemoryTtlMs = 6 * 60 * 60 * 1000;
 const maxSessions = 500;
 const sessions = new Map();
 
+const talkConsultTool = "openclaw_agent_consult";
+
 function triggerOf(ctx) {
-  if (typeof ctx?.trigger === "string" && /^[a-z]{1,16}$/.test(ctx.trigger)) return ctx.trigger;
-  return typeof ctx?.jobId === "string" && ctx.jobId ? "cron" : undefined;
+  const named = typeof ctx?.trigger === "string" && /^[a-z]{1,16}$/.test(ctx.trigger) ? ctx.trigger : undefined;
+  if (named && named !== "user") return named;
+  if (ctx?.inputProvenance?.kind === "inter_session") return "agent";
+  if (ctx?.inputProvenance?.kind === "internal_system" && ctx.inputProvenance.sourceTool !== talkConsultTool) return "system";
+  if (typeof ctx?.jobId === "string" && ctx.jobId) return "cron";
+  return named;
 }
+
+const startedByPerson = (trigger) => trigger === undefined || trigger === "user" || trigger === "manual";
 
 function sessionOf(ctx) {
   const key = ctx?.sessionId ?? ctx?.sessionKey;
@@ -317,6 +325,10 @@ async function skillHint(api, event, ctx) {
   const failures = [];
   const started = Date.now();
   // A skipped turn is reported to the gateway too, so an outage of the judges shows in the decision store. Fire and forget.
+  if (!startedByPerson(origin.trigger)) {
+    rpcCall(config, hintRecordMethod, { action: "quiet", why: "not_a_person", rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin }, AbortSignal.timeout(2_000), view).catch(() => {});
+    return undefined;
+  }
   const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin }, AbortSignal.timeout(2_000), view).catch(() => {}); };
   try {
     let decision = null;
