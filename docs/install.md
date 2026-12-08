@@ -240,7 +240,17 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
 Uninstall the hosts you connected, then run:
 
 ```sh
-./bin/thehivecomb v2 gateway autostart-remove --gateway-dir "$GATEWAY_DIR" --json
+./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json
 ```
 
-This removes the login service. It does not delete your vault, gateway data, or TypeSafe key file.
+This stops the local service however it was started: it removes the login service if launchd runs it, and ends the background process that `init` starts when launchd is not available. It signals a process only after confirming that it is this gateway, using the pid file in the gateway folder. Running it again is safe and answers `nothing_to_stop`. If the reply is `unavailable`, read its `reason` and `background` fields: `gateway_did_not_stop` means the process is still running, and `process_identity_unreadable` means it could not be confirmed as the gateway, so nothing was signalled. A gateway you started yourself with `serve` in a terminal is stopped with Ctrl-C there.
+
+`autostart-remove` only removes the login service. On a Mac where `init` fell back to a background process it answers `blocked`, so use `stop`.
+
+## What stays on disk
+
+Stopping the service and uninstalling the hosts leaves these behind. Delete each one yourself if you want it gone, after the service is stopped:
+
+- **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): the registry, the install receipts in `installs/`, the usage database `usage.sqlite`, `gateway.log`, and the hint settings and key file if you set them up. Remove it with `rm -r "$GATEWAY_DIR"`.
+- **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). Remove it with `rm -r "$(dirname "$GATEWAY_DIR")/sample-vault"`. Your own vault is never touched.
+- **OpenClaw settings entry**: OpenClaw may keep a disabled `plugins.entries.theangry-skills` entry in its config after the plugin is uninstalled. Check with `openclaw config get plugins.entries.theangry-skills`. If it is still there, remove it with `openclaw config unset plugins.entries.theangry-skills`.
