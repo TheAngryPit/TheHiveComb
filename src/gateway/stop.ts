@@ -20,7 +20,17 @@ function alive(pid: number): boolean {
 
 const realPath = (folder: string) => fs.realpath(folder).catch(() => path.resolve(folder));
 
+async function procCommandLine(pid: number): Promise<string | null> {
+  try {
+    const joined = (await fs.readFile(`/proc/${pid}/cmdline`, "utf8")).split("\0").join(" ").trim();
+    return joined === "" ? null : joined;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ENOENT" ? "" : null;
+  }
+}
+
 function gatewayCommandLine(pid: number): Promise<string | null> {
+  if (process.platform === "linux") return procCommandLine(pid);
   return new Promise((resolve) => {
     execFile("pgrep", ["-fl", "v2 gateway serve --gateway-dir "], { encoding: "utf8", timeout: 5000 }, (error, stdout) => {
       if (error !== null) resolve(error.code === 1 ? "" : null);
