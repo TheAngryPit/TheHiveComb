@@ -5,6 +5,7 @@ import { hostHome } from "../home.js";
 import path from "node:path";
 import { claim, createIfAbsent, discard, readOwned, removeIfSame, restore, wasClaimed, type Claim, type Identity } from "./owned-file.js";
 import { prepareGatewayDir } from "./registry.js";
+import { commandLine, serveArgs } from "./serve-command.js";
 
 export const defaultLabel = "com.theangryskills.gateway";
 const labelPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -33,22 +34,8 @@ function xml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/**
- * The versioned Homebrew path (/opt/homebrew/Cellar/node/26.1.2/bin/node) disappears on the next `brew upgrade`, which would
- * silently stop the gateway. A `node` found on PATH that resolves to the same binary survives the upgrade, so it is preferred.
- */
-async function stableNode(): Promise<string> {
-  const real = await fs.realpath(process.execPath).catch(() => process.execPath);
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
-    if (!dir || !path.isAbsolute(dir)) continue;
-    const candidate = path.join(dir, "node");
-    if (await fs.realpath(candidate).then((resolved) => resolved === real, () => false)) return candidate;
-  }
-  return process.execPath;
-}
-
-export function plistText(options: { label: string; node: string; cliPath: string; gatewayDir: string; port: number }): string {
-  const args = [options.node, options.cliPath, "v2", "gateway", "serve", "--gateway-dir", options.gatewayDir, "--port", String(options.port), "--json"];
+export function plistText(options: { label: string; args: string[]; gatewayDir: string }): string {
+  const { args } = options;
   const log = path.join(options.gatewayDir, "gateway.log");
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -70,14 +57,14 @@ export function plistText(options: { label: string; node: string; cliPath: strin
   ].join("\n");
 }
 
-type Launchctl = { code: number; stdout: string };
+type Launchctl = { code: number; stdout: string; stderr: string };
 
 function launchctl(args: string[]): Promise<Launchctl> {
   return new Promise((resolve) => {
-    execFile("launchctl", args, { encoding: "utf8", timeout: 15000 }, (error, stdout) => {
+    execFile("launchctl", args, { encoding: "utf8", timeout: 15000 }, (error, stdout, stderr) => {
       // A non-zero exit reports its status as `code`; a launchctl that could not start, or was killed, has none.
       const status: unknown = (error as { code?: unknown } | null)?.code;
-      resolve({ code: error ? (typeof status === "number" ? status : -1) : 0, stdout });
+      resolve({ code: error ? (typeof status === "number" ? status : -1) : 0, stdout, stderr: stderr.trim() || (error && typeof status !== "number" ? error.message : "") });
     });
   });
 }
@@ -153,7 +140,8 @@ export async function enableAutostart(options: AutostartOptions, apply: boolean)
   if (current.state === "unknown") return { status: "unavailable", reason: "launchd_unreadable", ...common };
   // A job already loaded under this label must be the one our own agent file describes; anything else is not ours to stop.
   if (current.state === "present" && (!existing || !(await sameFile(current.path, file)))) return { status: "blocked", reason: "label_in_use", ...common };
-  const text = plistText({ label: options.label, node: await stableNode(), cliPath: options.cliPath, gatewayDir: options.gatewayDir, port: options.port });
+  const args = await serveArgs(options.gatewayDir, options.port, options.cliPath);
+  const text = plistText({ label: options.label, args, gatewayDir: options.gatewayDir });
   const loaded = current.state === "present";
   const changes = [
     { kind: "write_plist", description: existing ? (existing.text === text ? "agent file already up to date" : "update our agent file") : "create the login agent", detail: file },
@@ -192,7 +180,15 @@ export async function enableAutostart(options: AutostartOptions, apply: boolean)
     }
     created = await createIfAbsent(file, text);
     if (!created) return await failed("blocked", "agent_file_changed");
-    if ((await launchctl(["bootstrap", domain(), file])).code !== 0) return await failed("unavailable", "launchctl_bootstrap_failed");
+    const bootstrap = await launchctl(["bootstrap", domain(), file]);
+    if (bootstrap.code !== 0) {
+      await rollback();
+      const { log: _neverWritten, ...rest } = common;
+      return {
+        status: "unavailable", reason: "launchctl_bootstrap_failed", ...rest, ...extra(), launchctl_exit: bootstrap.code, launchctl_stderr: bootstrap.stderr, serve_command: commandLine(args),
+        next: `launchd would not load the login agent, so nothing was started. Run the gateway in a terminal meanwhile and leave it open: ${commandLine(args)}`,
+      };
+    }
     if (held) leftAt = await discard(held.held);
     const listening = await ready(options.label, options.port);
     return {

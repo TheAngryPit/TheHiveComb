@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { stableNode } from '../src/gateway/serve-command.js';
 import { startGateway, type Gateway } from '../src/gateway/server.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { cli } from './fixtures/gateway.js';
@@ -41,7 +42,7 @@ async function withEnv(setup: Setup, run: (env: Env) => Promise<void>) {
   await fs.mkdir(env.config);
   await fs.writeFile(env.bin, fakeClaudeSource(process.execPath), { mode: 0o755 });
   try {
-    assert.equal(install(env).exit, 0);
+    assert.equal(install(env).body.reason, 'installed_gateway_unreachable', 'the gateway starts after the install here');
     if (setup.model) {
       env.model = await fakeSystemOne(setup.model);
       const set = cli(['hint', '--gateway-dir', env.gateway, '--action', 'set', '--key-file', await privateKey(), '--base-url', env.model.url]);
@@ -169,7 +170,7 @@ test('once the node the hook was installed with is gone, as after a Homebrew upg
   await withEnv({ serve: false }, async (env) => {
     const file = path.join(pluginDir(env), 'hooks', 'hooks.json');
     const installed = await fs.readFile(file, 'utf8');
-    const node = realpathSync(process.execPath);
+    const node = await stableNode();
     assert.ok(installed.includes(JSON.stringify(node).slice(1, -1)), 'the hook names the node the installer ran on');
     await fs.writeFile(file, installed.replace(JSON.stringify(node).slice(1, -1), '/opt/homebrew/Cellar/node/0.0.0-gone/bin/node'));
     const ran = await runHook(env, prompt);
@@ -288,5 +289,41 @@ test('a receipt cannot point the token file anywhere but where this gateway keep
     }
     await fs.writeFile(receiptFile(env), original, { mode: 0o600 });
     assert.equal(uninstall(env).exit, 0);
+  });
+});
+
+test('Claude recovery runs the printed autostart command and reaches the platform outcome', async () => {
+  await withEnv({ serve: false }, async (env) => {
+    assert.equal(uninstall(env).exit, 0);
+    const result = install(env);
+    assert.equal(result.body.reason, 'installed_gateway_unreachable');
+    const suggested = /`(thehivecomb v2 gateway autostart[^`]*)`/.exec(text(result.body.next));
+    assert.ok(suggested?.[1], text(result.body.next));
+
+    const argv = path.join(env.base, 'recovery-argv');
+    await fs.writeFile(path.join(env.base, 'launchctl'), '#!/bin/sh\ncase "$1" in print) exit 113;; bootstrap) exit 5;; *) exit 2;; esac\n', { mode: 0o700 });
+    const attempt = spawnSync('/bin/sh', ['-c', `thehivecomb() {
+  printf '%s\\n' "$@" > "$fixture_argv"
+  "$fixture_node" "$fixture_cli" "$@"
+}
+${suggested[1]}`], {
+      cwd: env.base, encoding: 'utf8', timeout: 15_000,
+      env: { HOME: env.base, PATH: env.base, fixture_argv: argv, fixture_node: process.execPath, fixture_cli: path.join(import.meta.dirname, '../src/cli.js') },
+    });
+    assert.equal(attempt.status, 1, suggested[1] + attempt.stdout + attempt.stderr);
+    assert.deepEqual((await fs.readFile(argv, 'utf8')).trimEnd().split('\n'), [
+      'v2', 'gateway', 'autostart', '--gateway-dir', env.gateway, '--port', String(env.port), '--json', '--apply',
+    ]);
+    const body: unknown = JSON.parse(attempt.stdout);
+    if (process.platform === 'darwin') {
+      assert.equal(at(body, 'status'), 'unavailable');
+      assert.equal(at(body, 'reason'), 'launchctl_bootstrap_failed');
+      assert.equal(at(body, 'launchctl_exit'), 5);
+      assert.equal(at(body, 'port'), env.port);
+      assert.deepEqual(await fs.readdir(path.join(env.base, 'Library', 'LaunchAgents')), []);
+    } else {
+      assert.equal(at(body, 'status'), 'blocked');
+      assert.equal(at(body, 'reason'), 'autostart_needs_macos_launchd');
+    }
   });
 });

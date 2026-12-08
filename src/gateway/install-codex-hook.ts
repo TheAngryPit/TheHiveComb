@@ -5,6 +5,7 @@ import { isSha256, overlapsVault, resolveLanding } from "./install-common.js";
 import { exists, readOwned, unique } from "./owned-file.js";
 import { hashToken } from "./registry.js";
 import { codexPromptHook, defaultMcpName } from "./router-skill.js";
+import { stableNode } from "./serve-command.js";
 
 const event = "UserPromptSubmit";
 const maxBytes = 1024 * 1024;
@@ -116,7 +117,7 @@ export async function planCodexHook(homeDir: string, gatewayDir: string, url: st
   const before = await readHooks(binding);
   const created = before.text === null ? "file" : before.doc.hooks === undefined ? "hooks" : before.hooks[event] === undefined ? "event" : "none";
   const id = randomBytes(12).toString("hex");
-  const hook = codexPromptHook(defaultMcpName, { url, tokenFile: path.join(binding.installs, tokenName), nodePath: process.execPath }, path.join(binding.installs, scriptName(id)));
+  const hook = codexPromptHook(defaultMcpName, { url, tokenFile: path.join(binding.installs, tokenName), nodePath: await stableNode() }, path.join(binding.installs, scriptName(id)));
   const group = { hooks: [{ type: "command", command: hook.command }] };
   return { binding, before, group, script: hook.script, receipt: {
     version: 1, id, binding_sha256: binding.sha256, group_sha256: digest(group), script_sha256: hashToken(hook.script), previous_sha256: digest(before.groups), created,

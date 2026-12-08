@@ -33,10 +33,10 @@ function skillText(options: SkillOptions, harness: "claude" | "other"): string {
     : " and its tools:";
   return `---
 name: ${routerSkillName}
-description: Find and load skills from the operator's managed skill vault, hundreds of skills that are NOT listed in your skill list. Use this first whenever a task might match a specialised skill you cannot see, before improvising; search, then load the best match and follow it.
+description: Find and load skills from the operator's managed skill vault (TheHiveComb), skills that are NOT listed in your skill list. Use this first whenever a task might match a specialised skill you cannot see, before improvising; search, then load the best match and follow it.
 ---
 
-# TheAngrySkills router
+# TheHiveComb router
 
 Most of the operator's skills live in a managed vault instead of your skill list. You reach them through the \`${options.mcpName}\` MCP server${reach}
 

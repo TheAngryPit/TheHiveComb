@@ -12,7 +12,7 @@ import { enrollHarness, hashToken, prepareGatewayDir, reserveIdentity, revokeHar
 
 export type Change = { kind: string; description: string; detail?: string };
 
-export type InstallResult = { status: "preview" | "ok" | "blocked" | "denied" | "unavailable"; reason: string; [key: string]: unknown };
+export type InstallResult = { status: "preview" | "ok" | "degraded" | "blocked" | "denied" | "unavailable"; reason: string; [key: string]: unknown };
 
 /**
  * A harness identity that was made on another machine, the one that runs the gateway (`v2 gateway enroll` there), and brought here. The
@@ -39,7 +39,7 @@ export function identityFor(host: string, remote: RemoteInstall | null | undefin
  * nothing here holds that identity and nothing here can revoke it, but it is valid there. The result says so, with the id and where to revoke it.
  */
 export function remoteLeftover(result: InstallResult, remote: RemoteInstall | null | undefined, host: string): InstallResult {
-  if (!remote?.identity || result.status === "ok" || result.status === "preview" || remoteProblem(host, remote, true) !== null) return result;
+  if (!remote?.identity || result.status === "ok" || result.status === "degraded" || result.status === "preview" || remoteProblem(host, remote, true) !== null) return result;
   return {
     ...result, harness_id: remote.identity.harnessId,
     remote_note: `This install did not finish, so the identity just made on the machine that runs the gateway is not in use, but it is still valid there. Revoke it there: v2 gateway revoke --harness-id ${remote.identity.harnessId}`,

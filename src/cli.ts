@@ -47,6 +47,16 @@ const rootFlagKinds: Record<string, InventoryRootKind> = {
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
 
+  if (command === "--help" || command === "-h" || command === "help") {
+    process.stdout.write(usage);
+    return 0;
+  }
+
+  if (command === "init") {
+    const { runInit } = await import("./init.js");
+    return runInit(rest);
+  }
+
   if (command === "v2") {
     if (rest[0] === "gateway") {
       const { runGatewayCommand } = await import("./gateway/cli.js");
@@ -375,11 +385,19 @@ function parseHandoffArgs(argv: string[]): ParsedHandoffArgs {
   };
 }
 
+const usage = [
+  "Usage: thehivecomb init [--dry-run] [--json] [--vault-root <dir>] [--gateway-dir <dir>] [--port <n>]",
+  "         Start the gateway, make a sample vault if you have none, connect Claude Code and Codex, and prove a skill loads.",
+  "       thehivecomb v2 gateway <operation> --gateway-dir <dir> --json [flags]",
+  "         serve, autostart, install, uninstall, enroll and more: run `thehivecomb v2 gateway --help`.",
+  "       thehivecomb inventory --json [--no-default-roots] [--source-manifest [provider-id=]<path>] [--native-security-evidence <path>] [--provenance-ledger <path>] [--codex-root <path>] [--agents-root <path>] [--claude-root <path>] [--project-root <path>] [--plugin-root <path>] [--custom-root [label=]<path>]",
+  "       thehivecomb handoff --json [inventory root/evidence flags] [--npx-command <executable>] [--npx-arg <arg>] [--npx-cwd <path>]",
+  "       thehivecomb proof --json [inventory root/evidence flags] [--output <path>]",
+  "",
+].join("\n");
+
 function writeUsage(message: string): void {
-  process.stderr.write(`${message}\n\n`);
-  process.stderr.write("Usage: thehivecomb inventory --json [--no-default-roots] [--source-manifest [provider-id=]<path>] [--native-security-evidence <path>] [--provenance-ledger <path>] [--codex-root <path>] [--agents-root <path>] [--claude-root <path>] [--project-root <path>] [--plugin-root <path>] [--custom-root [label=]<path>]\n");
-  process.stderr.write("       thehivecomb handoff --json [inventory root/evidence flags] [--npx-command <executable>] [--npx-arg <arg>] [--npx-cwd <path>]\n");
-  process.stderr.write("       thehivecomb proof --json [inventory root/evidence flags] [--output <path>]\n");
+  process.stderr.write(`${message}\n\n${usage}`);
 }
 
 main(process.argv.slice(2))

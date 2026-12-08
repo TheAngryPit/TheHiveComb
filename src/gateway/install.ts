@@ -2,10 +2,12 @@ import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { hostHome } from "../home.js";
 import { resolveHostBinary } from "./host-binary.js";
+import { commandLine } from "./serve-command.js";
 import { chosenHome, createFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, plainDirectory, readReceipt, receiptPath, removeFiles, removeTokenFile, resolveLanding, runHost, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
 import { exists } from "./owned-file.js";
 import { hashToken, revokeHarness } from "./registry.js";
 import { claudePluginFiles, defaultMcpName, legacyClaudePluginFiles, pluginName } from "./router-skill.js";
+import { stableNode } from "./serve-command.js";
 
 const receiptSchema = "theangryskills.gateway-install.v2";
 const tokenFileName = "claude.token";
@@ -61,7 +63,7 @@ export async function planClaudeInstall(options: InstallOptions) {
   const pluginDir = pluginDirFor(effective);
   const url = `http://127.0.0.1:${options.port}/mcp`;
   const tokenFile = tokenFileFor(path.resolve(options.gatewayDir));
-  const files = claudePluginFiles({ mcpName, serveCommand: options.serveCommand }, { url, tokenFile, nodePath: process.execPath });
+  const files = claudePluginFiles({ mcpName, serveCommand: options.serveCommand }, { url, tokenFile, nodePath: await stableNode() });
   const skillText = files.find((file) => file.path === "SKILL.md")!.content;
   const command = ["claude", "mcp", "add", "--scope", "user", "--transport", "http", mcpName, url, "--header", "Authorization: Bearer <token created at apply>"];
   // Where the plugin would really land after every symlink on the way: nothing may be written into, or around, the vault.
@@ -134,11 +136,20 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
     fields: () => ({ plugin_dir: plan.pluginDir, files: plan.files.map((file) => ({ path: file.path, sha256: hashToken(file.content) })), claude_config_dir: plan.effective, token_file: plan.tokenFile }),
     installed: ({ bin }) => {
       const health = runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective).text;
-      return {
+      const mcpStatus = /Status:\s*(.+)/.exec(health)?.[1]?.trim() ?? "unknown";
+      const common = {
         plugin_dir: plan.pluginDir, token_file: plan.tokenFile, mcp_name: plan.mcpName, url: plan.url,
-        mcp_status: /Status:\s*(.+)/.exec(health)?.[1]?.trim() ?? "unknown", governed: false, certified: false, serve_command: options.serveCommand,
-        note: `Start a new Claude Code session. If the MCP server shows as failed, the gateway is not running: ${options.serveCommand}`,
+        mcp_status: mcpStatus, governed: false, certified: false, serve_command: options.serveCommand,
       };
+      if (/fail/i.test(mcpStatus)) {
+        return {
+          ...common, status: "degraded", reason: "installed_gateway_unreachable",
+          next: options.remote
+            ? `Installed, but Claude Code cannot reach the gateway at ${plan.url}. Start the SSH tunnel to it (${options.serveCommand}), then check that \`claude mcp list\` shows ${plan.mcpName} as connected.`
+            : `Installed, but Claude Code cannot reach the gateway at ${plan.url}. Start it (\`${commandLine(["thehivecomb", "v2", "gateway", "autostart", "--gateway-dir", options.gatewayDir, "--port", String(options.port), "--json", "--apply"])}\`, or in a terminal: ${options.serveCommand}), then check that \`claude mcp list\` shows ${plan.mcpName} as connected.`,
+        };
+      }
+      return { ...common, note: `Start a new Claude Code session. If the MCP server shows as failed, the gateway is not running: ${options.serveCommand}` };
     },
   });
 }

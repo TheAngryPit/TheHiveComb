@@ -25,6 +25,8 @@ You need Git, Node.js 26 with npm, Apple’s Command Line Tools, and a working h
 
 ## Quick start: watch a skill load
 
+From a built checkout, `./bin/thehivecomb init` starts the gateway, makes a sample vault, connects Claude Code and Codex, and proves a skill loads. Add `--dry-run` to see the plan first. [More in the guide](docs/install.md#fast-path-one-command).
+
 After connecting a host with the guide’s sample vault, start a fresh session. Ask the agent to find and load `meeting-checklist` from TheHiveComb. Look for a successful MCP `load` or OpenClaw `vault_load` that returns the skill, not just an answer in checklist form.
 
 If you enabled the TypeSafe gateway hint, try the [prompt check](docs/install.md#check-the-prompt-path) next. It shows how to distinguish a working connection, a prompt reaching the gateway, a recommendation, and an actual skill load.
