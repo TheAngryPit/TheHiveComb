@@ -192,22 +192,25 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
   const adapterFor = (id: ArmId): ArmAdapter => adapters.find((adapter) => adapter.id === id)!;
   try {
     const bins = await findBins(options.bins);
+    const hasTrials = (id: ArmId) => existing.some((record) => record.arm === id);
+    const stranded: ArmId[] = [];
     for (const status of manifest.arms) {
       if (status.status !== "run") continue;
       io.out(`Setting up ${status.id}\n`);
       try {
         runtimes.set(status.id, await adapterFor(status.id).setup({ host: planned.host, bins, suite: planned.suite, armDir: path.join(armsRoot, status.id), workRoot, options: armOptions }));
       } catch (error) {
-        status.status = "not_run";
-        status.reason = `setup failed: ${error instanceof Error ? error.message : String(error)}`;
-        io.err(`${status.id}: ${status.reason}\n`);
+        const reason = `setup failed: ${error instanceof Error ? error.message : String(error)}`;
+        io.err(`${status.id}: ${reason}\n`);
+        if (hasTrials(status.id)) stranded.push(status.id);
+        else { status.status = "not_run"; status.reason = reason; }
       }
     }
     const canarySkill = planned.suite.skills[0]!;
     const canaryModels: string[] = [];
     for (const status of manifest.arms) {
       const runtime = runtimes.get(status.id);
-      if (status.status !== "run" || !runtime) continue;
+      if (status.status !== "run" || !runtime || hasTrials(status.id)) continue;
       io.out(`Checking that ${status.id} shows loads\n`);
       const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, maxTurns });
       const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
@@ -226,9 +229,9 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       }
     }
     await writeManifest(outDir, manifest);
-    const active = manifest.arms.filter((status) => status.status === "run").map((status) => status.id);
+    const active = manifest.arms.filter((status) => status.status === "run" && !stranded.includes(status.id)).map((status) => status.id);
     if (active.length === 0) { io.err("No arm could be set up.\n"); return 1; }
-    const runModel = options.model ?? canaryModels[0] ?? null;
+    const runModel = options.model ?? canaryModels[0] ?? existing[0]?.model ?? null;
     if (runModel === null) { io.err(`${hostLabels[planned.host]} did not report its model, and a run without a model cannot be reported. Pass --model <name>.\n`); return 1; }
     const order = trialOrder(active, planned.tasks, options.trials);
     const todo = order.filter((trial) => !doneKeys.has(trialKey(trial.arm, trial.task.id, trial.trial)));
@@ -258,7 +261,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     }
     const all = await readRecords(outDir);
     const counted = new Map(all.map((record) => [trialKey(record.arm, record.task, record.trial), record]));
-    const complete = order.every((trial) => { const record = counted.get(trialKey(trial.arm, trial.task.id, trial.trial)); return record !== undefined && record.error_class !== "infrastructure"; });
+    const complete = stranded.length === 0 && order.every((trial) => { const record = counted.get(trialKey(trial.arm, trial.task.id, trial.trial)); return record !== undefined && record.error_class !== "infrastructure"; });
     const redo = order.filter((trial) => counted.get(trialKey(trial.arm, trial.task.id, trial.trial))?.error_class === "infrastructure").length;
     if (complete) { manifest.finished_at = new Date().toISOString(); await writeManifest(outDir, manifest); }
     io.out(`${summarize(all, order.length)}\n${complete ? `Next: thehivecomb bench report ${quote(outDir)}\n` : redo > 0 ? `${redo} trial${redo === 1 ? "" : "s"} ended in an infrastructure error and the run is not finished. Run the same command with --retry-errors to redo them.\n` : `Stopped early. Run the same command again to continue where it stopped.\n`}`);

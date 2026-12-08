@@ -76,7 +76,7 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
   const wrong = withTarget.filter((record) => record.loaded.some((name) => name !== targets.get(record.task)?.target));
   const missed = noTarget.filter((record) => record.loaded.length === 0);
   return {
-    id: status.id, status: status.status, ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
+    id: status.id, status: status.status === "not_run" && !records.some((record) => record.arm === status.id) ? "not_run" : "run", ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
     miss_causes: countCauses(withTarget), agreement: agreementOf(clean, targets, trials),
     right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
     median_duration_ms: median(clean.map((record) => record.duration_ms)), median_tool_calls: median(clean.map((record) => record.tool_calls)),

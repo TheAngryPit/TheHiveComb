@@ -31,14 +31,14 @@ Each arm runs in a fresh config directory, so the host cannot reuse your normal 
 
 ## What it costs
 
-TheHiveComb calls nothing paid itself. Every trial is one short, planning-only agent turn on your own host account, so the cost is your host usage. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks, so three trials of six arms is 720 calls.
+TheHiveComb calls nothing paid itself. Every trial is one short, planning-only agent turn on your own host account, so the cost is your host usage. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks. The executor arm never runs, so three trials of the other five arms is 600 trial calls, plus one canary call per arm that runs (5), 605 in all. The dry run prints only the trial calls.
 
 ## What is isolated
 
-- Each arm gets its own `HOME`, host config dir and skills dir under the run directory. `~/.claude`, `~/.codex`, `~/.openclaw`, `~/.theangryskills` and port 4791 are not read or written.
+- Each arm gets its own `HOME`, host config dir and skills dir under the system temp folder, never under `--out`. `~/.claude`, `~/.codex`, `~/.openclaw`, `~/.theangryskills` and port 4791 are not read or written.
 - Gateway arms start their own daemon on a free port, with a copy of the suite as the vault, and stop it afterwards.
 - The host runs with edits and shell disabled where it allows (Claude: `Bash,Edit,Write,...` are disallowed, `--max-turns 8`; Codex: read-only sandbox, no approvals).
-- Arm homes and work folders are made under the system temp folder, never under `--out`, and removed when the run ends or on Ctrl-C. Records and transcripts stay. `--out` must be new or empty. Each arm first runs a canary that names one skill, and an arm whose load cannot be seen is `not_run`. Codex needs `--model`.
+- Arm homes and work folders are made under the system temp folder, never under `--out`, and removed when the run ends or on Ctrl-C. Records and transcripts stay. `--out` must be new or empty. Each arm first runs a canary that names one skill, and an arm whose load cannot be seen is `not_run`; a resumed run does not repeat the canary for an arm that already has trials. Codex needs `--model`.
 - Nothing is installed from the network. No launchd jobs.
 
 ## The arms
@@ -73,7 +73,7 @@ Per arm, test split only:
 3. Wrong load: a non-target skill loaded on a task with a target.
 4. Median duration and tool calls.
 
-Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one arm better than another only when the intervals do not overlap. Trials that errored (the host failed or timed out) are left out of the rates and counted per arm, so check that column before trusting a gap. A trial under the 1000 ms turn-time floor, or with no host turn, counts as an infrastructure error. The report also shows why each target was missed, how many tasks agree across trials, median tokens when the host reports them, and a fixed block of what it does not measure (SPEC Amendment 2). Every number is recomputed from `records.jsonl`, so you can check it by hand.
+Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one arm better than another only when the intervals do not overlap. Trials with an infrastructure error (the host could not start, was signed out or rate limited, lost an MCP server, ended with no result, took under the 1000 ms turn-time floor, or made no host turn, including a hang that timed out) are left out of the rates and counted per arm, so check that column before trusting a gap. A timeout, max turns or host error after the agent used a tool stays in the rates and is counted as an outcome ending. The report also shows why each target was missed, how many tasks agree across trials, median tokens when the host reports them, and a fixed block of what it does not measure (SPEC Amendment 2). Every number is recomputed from `records.jsonl`, so you can check it by hand.
 
 ## What is not verified
 
