@@ -606,3 +606,74 @@ test('SkillRouter runs with its own line, the report quotes it with its scope, a
   assert.match(note, /developer work/);
   assert.match(await fs.readFile(path.join(out, 'report.md'), 'utf8'), /route_skill/);
 });
+
+test('--out refuses a directory that has files and no bench run', async (t) => {
+  const machine = await machineFor(t);
+  const full = path.join(machine.scratch, 'full');
+  await fs.mkdir(full);
+  await fs.writeFile(path.join(full, 'keep.txt'), 'mine');
+  for (const extra of [[], ['--dry-run']]) {
+    const run = quickRun(machine, full, extra);
+    assert.equal(run.exit, 2, run.stdout + run.stderr);
+    assert.match(run.stderr, /is not empty and holds no bench run/);
+  }
+  assert.deepEqual(await fs.readdir(full), ['keep.txt']);
+  const empty = path.join(machine.scratch, 'empty');
+  await fs.mkdir(empty);
+  assert.equal(quickRun(machine, empty, []).exit, 0);
+});
+
+test('the commands that set an arm up run with the arm environment, never the real HOME', async (t) => {
+  const machine = await machineFor(t);
+  const realHome = path.join(machine.scratch, 'real-home');
+  await fs.mkdir(realHome);
+  const out = path.join(machine.scratch, 'setup-env');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'comb', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine)], { HOME: realHome });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const calls = (await jsonLines(machine.homeLog)).filter((row) => Array.isArray(row.argv) && row.argv[0] === 'mcp');
+  assert.ok(calls.length >= 2, JSON.stringify(calls));
+  for (const call of calls) {
+    assert.notEqual(call.home, realHome, JSON.stringify(call));
+    assert.ok(String(call.home).includes('thehivecomb-bench-arms-'), JSON.stringify(call));
+  }
+});
+
+test('Executor is not_run because its skills-tool path is not built, and its app flags are gone', async (t) => {
+  const machine = await machineFor(t);
+  const present = path.join(machine.bin, 'skill-router');
+  const doctor = bench(machine, ['doctor', '--json', '--host', 'claude', ...machine.hostFlags, '--executor-bin', present]);
+  const body: unknown = JSON.parse(doctor.stdout);
+  assert.ok(isRecord(body) && Array.isArray(body.hosts));
+  const host = body.hosts[0];
+  assert.ok(isRecord(host) && Array.isArray(host.arms));
+  const executor = host.arms.filter(isRecord).find((arm) => arm.id === 'executor');
+  assert.equal(executor?.ok, false);
+  assert.equal(executor?.reason, 'skills-tool path not built');
+  const flag = bench(machine, ['run', '--host', 'claude', '--dry-run', '--executor-app', 'x', ...flagsFor(machine)]);
+  assert.equal(flag.exit, 2);
+  assert.match(flag.stderr, /Unknown bench option: --executor-app/);
+});
+
+test('a run needs a readable host version and a known model, and Codex needs --model', async (t) => {
+  const machine = await machineFor(t);
+  const noModel = bench(machine, ['run', '--host', 'codex', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', path.join(machine.scratch, 'cx'), ...flagsFor(machine)]);
+  assert.equal(noModel.exit, 2, noModel.stdout + noModel.stderr);
+  assert.match(noModel.stderr, /--model/);
+  const dry = bench(machine, ['run', '--host', 'codex', '--arms', 'native', '--dry-run', ...flagsFor(machine)]);
+  assert.equal(dry.exit, 2);
+
+  const blind = path.join(machine.bin, 'claude-blind');
+  await fs.writeFile(blind, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const noVersion = bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', path.join(machine.scratch, 'nv'), '--suite', machine.suite, '--claude-bin', blind, '--codex-bin', path.join(machine.bin, 'codex')]);
+  assert.equal(noVersion.exit, 1, noVersion.stdout + noVersion.stderr);
+  assert.match(noVersion.stderr, /version/);
+
+  const out = path.join(machine.scratch, 'nm');
+  const unknown = quickRun(machine, out, [], { FAKE_AGENT_NO_MODEL: '1' });
+  assert.equal(unknown.exit, 1, unknown.stdout + unknown.stderr);
+  assert.match(unknown.stderr, /model/);
+  assert.equal(await exists(path.join(out, 'records.jsonl')), false);
+  const named = quickRun(machine, path.join(machine.scratch, 'nm2'), ['--model', 'stand-in'], { FAKE_AGENT_NO_MODEL: '1' });
+  assert.equal(named.exit, 0, named.stdout + named.stderr);
+  assert.ok((await jsonLines(path.join(machine.scratch, 'nm2', 'records.jsonl'))).every((row) => row.model === 'stand-in'));
+});
