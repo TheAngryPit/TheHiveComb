@@ -45,6 +45,7 @@ export async function fakeClaudeMain(): Promise<void> {
 
   const [group, verb, ...rest] = argv;
   if (argv.length === 1 && group === '--version') { out('2.1.334 (Claude Code)\n'); return; }
+  if (group === 'mcp' && verb !== undefined && (process.env.FAKE_CLAUDE_FAIL ?? '').split(',').includes(verb)) fail('fake claude: injected failure');
 
   if (group === 'mcp' && verb === 'add') {
     const flags: Record<string, string[]> = { '--scope': [], '--transport': [], '--header': [] };
