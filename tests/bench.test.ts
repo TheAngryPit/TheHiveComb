@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { skillrouterInstruction } from '../src/bench/arms.js';
 import { loadSuite, shippedSuiteDir, suiteProblems } from '../src/bench/suite.js';
 import { formatRate, median, rate, separated } from '../src/bench/stats.js';
 import { detectLoads, parseTranscript } from '../src/bench/transcript.js';
@@ -587,4 +588,21 @@ test('the copied Codex auth file never lands in the run directory and is gone wh
   const walk = async (dir: string) => { for (const entry of await fs.readdir(dir, { withFileTypes: true })) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await walk(full); else if (entry.name === 'auth.json') found.push(full); } };
   await walk(out);
   assert.deepEqual(found, []);
+});
+
+test('SkillRouter runs with its own line, the report quotes it with its scope, and no comb arm is said to beat it', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'router');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb-hook,skillrouter', '--trials', '2', '--out', out, ...flagsFor(machine, ['--skillrouter-bin', path.join(machine.bin, 'skill-router')])]);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const body = reportJson(machine, out);
+  const differences = Array.isArray(body.differences) ? body.differences.map(String) : [];
+  assert.ok(differences.some((line) => line.startsWith('native beats skillrouter')), differences.join('\n'));
+  assert.deepEqual(differences.filter((line) => /skillrouter/.test(line) && /comb/.test(line)), []);
+  const notes = Array.isArray(body.notes) ? body.notes.map(String) : [];
+  const note = notes.find((line) => line.includes(skillrouterInstruction));
+  assert.ok(note, notes.join('\n'));
+  assert.match(note, /design, copy, SEO, accessibility, performance or motion/);
+  assert.match(note, /developer work/);
+  assert.match(await fs.readFile(path.join(out, 'report.md'), 'utf8'), /route_skill/);
 });
