@@ -52,6 +52,11 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (command === "init") {
+    const { runInit } = await import("./init.js");
+    return runInit(rest);
+  }
+
   if (command === "v2") {
     if (rest[0] === "gateway") {
       const { runGatewayCommand } = await import("./gateway/cli.js");

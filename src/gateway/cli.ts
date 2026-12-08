@@ -24,7 +24,7 @@ function out(status: string, reason: string, extra: object = {}): number {
 const valueFlags = ["--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
 
 /** What every target's installer may read: each takes the options of its own and ignores the rest. */
-type TargetOptions = InstallOptions & CodexInstallOptions & OpenclawInstallOptions & HermesInstallOptions;
+export type TargetOptions = InstallOptions & CodexInstallOptions & OpenclawInstallOptions & HermesInstallOptions;
 type Installer = { install: (options: TargetOptions, apply: boolean) => Promise<InstallResult>; uninstall: (options: TargetOptions) => Promise<InstallResult> };
 
 /** The install targets, each with the one flag that names its home (no other target takes it) and where its installer lives. */

@@ -6,7 +6,7 @@
     "src/gateway/assign-command.ts": 11,
     "src/gateway/autostart.ts": 13,
     "src/gateway/classify-command.ts": 4,
-    "src/gateway/cli.ts": 10,
+    "src/gateway/cli.ts": 9,
     "src/gateway/hint.ts": 3,
     "src/gateway/install-codex.ts": 27,
     "src/gateway/install-common.ts": 17,

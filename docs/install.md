@@ -17,6 +17,10 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
   Expect `v26.x.x`, the absolute path to the Node you intend to use, and Apple Clang version output. After switching Node versions, repeat the first two checks in the install terminal; if the old version or path persists, open a fresh terminal and recheck.
 - Install at least one host: Claude Code, Codex, OpenClaw, or Hermes. The `command -v` in that host’s install block must resolve to an absolute executable path, not an alias. Sign in or configure a model in your host before the live prompt test; that’s separate from registering the local vault.
 
+## Fast path: one command
+
+After step 1, `./bin/thehivecomb init` does steps 2, 4 and 5 for Claude Code and Codex in one go. It starts the gateway (at login through launchd, or in the background if launchd refuses), makes the sample vault below if you have no vault yet, connects every Claude Code and Codex it finds, then searches for and loads a skill through the gateway to prove the path works. It only reports OpenClaw and Hermes, with the command to connect each. Run it with `--dry-run` first to see the plan, and with `--json` for a machine-readable report. Running it again changes nothing that already works. Use `--vault-root <dir>` for your own vault. The sections below are the same steps done by hand.
+
 ## Choose vault only or add hints
 
 - **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. Follow the OpenClaw section to turn its hint off; without that step the plugin can still use OpenClaw’s decision model. Hermes only supports vault access.
