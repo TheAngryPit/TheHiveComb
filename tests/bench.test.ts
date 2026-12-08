@@ -222,6 +222,24 @@ test('a stopped run continues without repeating a trial', async (t) => {
   assert.match(different.stderr, /different trials/);
 });
 
+test('resuming never turns an arm that already has trials into not_run, and the report still shows it', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'resume-blind');
+  const args = ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '2', '--out', out, ...flagsFor(machine)];
+  assert.equal(bench(machine, [...args, '--max-trials', '5']).exit, 0);
+  const before = (await jsonLines(path.join(out, 'records.jsonl'))).filter((row) => row.arm === 'comb').length;
+  assert.ok(before > 0);
+  const second = bench(machine, args, { FAKE_AGENT_BLIND: '/comb/home' });
+  assert.equal(second.exit, 0, second.stdout + second.stderr);
+  const manifest: unknown = JSON.parse(await fs.readFile(path.join(out, 'run.json'), 'utf8'));
+  assert.ok(isRecord(manifest) && Array.isArray(manifest.arms));
+  assert.equal(manifest.arms.filter(isRecord).find((arm) => arm.id === 'comb')?.status, 'run');
+  const comb = armRow(reportJson(machine, out), 'comb');
+  assert.equal(comb.status, 'run');
+  assert.ok(isRecord(comb.right_skill_loaded) && Number(comb.right_skill_loaded.n) > 0);
+  assert.doesNotMatch(await fs.readFile(path.join(out, 'report.md'), 'utf8'), /\| comb \| not_run/);
+});
+
 test('a host that fails is recorded as an error and left out of the rates', async (t) => {
   const machine = await machineFor(t);
   const out = path.join(machine.scratch, 'fail');
