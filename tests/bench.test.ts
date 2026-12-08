@@ -457,3 +457,50 @@ test('a Codex run with no turn.completed is an infrastructure error', async (t) 
   const rows = await jsonLines(path.join(out, 'records.jsonl'));
   assert.equal(rows[0]?.error_class, 'infrastructure');
 });
+
+test('an arm whose loads cannot be observed is not_run before any trial', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'blind');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '1', '--tasks', 't1,t2', '--out', out, ...flagsFor(machine)], { FAKE_AGENT_BLIND: '/comb/home' });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const manifest: unknown = JSON.parse(await fs.readFile(path.join(out, 'run.json'), 'utf8'));
+  assert.ok(isRecord(manifest) && Array.isArray(manifest.arms));
+  const comb = manifest.arms.filter(isRecord).find((arm) => arm.id === 'comb');
+  assert.equal(comb?.status, 'not_run');
+  assert.match(String(comb?.reason), /^load not observable on this host/);
+  assert.equal(manifest.arms.filter(isRecord).find((arm) => arm.id === 'native')?.status, 'run');
+  const records = await jsonLines(path.join(out, 'records.jsonl'));
+  assert.deepEqual(new Set(records.map((row) => row.arm)), new Set(['native']));
+  const calls = (await fs.readFile(machine.claudeLog, 'utf8')).split('\n').filter((line) => line.includes('"-p"'));
+  assert.equal(calls.length, 2 + 2);
+  assert.equal(calls.filter((line) => /skill named/.test(line)).length, 2);
+  assert.ok(await exists(path.join(out, 'transcripts', 'native', 'canary.jsonl')));
+});
+
+test('an MCP server the host reports as failed makes the trial an infrastructure error', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'mcp');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '1', '--tasks', 't1,t2', '--out', out, ...flagsFor(machine)], { FAKE_AGENT_MCP_STATUS: 'failed' });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const records = await jsonLines(path.join(out, 'records.jsonl'));
+  const comb = records.filter((row) => row.arm === 'comb');
+  assert.equal(comb.length, 2);
+  for (const row of comb) { assert.equal(row.error_class, 'infrastructure'); assert.match(String(row.error), /theangry-skills.*failed/); }
+  assert.ok(records.filter((row) => row.arm === 'native').every((row) => row.error === null));
+  const body = reportJson(machine, out);
+  assert.equal(armRow(body, 'comb').infrastructure_errors, 2);
+  assert.deepEqual(rateOf(armRow(body, 'comb'), 'right_skill_loaded'), [0, 0]);
+});
+
+test('loads are seen through grep -n and rg -n output and across two pages of one read', () => {
+  const skills: Skill[] = skillDefs.map(([name, description]) => ({ name, description, body: `# ${name}\n\n1. First step for ${name}.\n2. Second step for ${name}.`, dir: '/x' }));
+  const lines = skills[0]!.body.split('\n');
+  const grep = lines.map((line, index) => `${index + 1}:${line}`).join('\n');
+  assert.deepEqual(detectLoads([grep], skills), ['tide-chart']);
+  const withFile = lines.map((line, index) => `skills/tide-chart/SKILL.md:${index + 1}:${line}`).join('\n');
+  assert.deepEqual(detectLoads([withFile], skills), ['tide-chart']);
+  const numbered = (from: number, part: string[]) => part.map((line, index) => `${String(from + index).padStart(6)}→${line}`).join('\n');
+  assert.deepEqual(detectLoads([numbered(1, lines.slice(0, 2)), numbered(3, lines.slice(2))], skills), ['tide-chart']);
+  assert.deepEqual(detectLoads([numbered(1, lines.slice(0, 2)), 'unrelated', numbered(3, lines.slice(2))], skills), []);
+  assert.deepEqual(detectLoads([numbered(1, lines.slice(0, 2))], skills), []);
+});
