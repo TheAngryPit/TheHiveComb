@@ -7,7 +7,7 @@ export const backgroundPidFile = "init-gateway.pid";
 
 type Background = { state: "stopped" | "not_running" | "not_ours" | "did_not_stop" | "unverifiable"; pid?: number };
 
-const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const servedFolder = /v2 gateway serve --gateway-dir (.+?) --port \d/;
 
 function alive(pid: number): boolean {
   try {
@@ -18,13 +18,23 @@ function alive(pid: number): boolean {
   }
 }
 
-function runsOurGateway(pid: number, gatewayDir: string): Promise<boolean | null> {
+const realPath = (folder: string) => fs.realpath(folder).catch(() => path.resolve(folder));
+
+function gatewayCommandLine(pid: number): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile("pgrep", ["-f", `v2 gateway serve --gateway-dir ${escapeRegex(gatewayDir)} --port `], { encoding: "utf8", timeout: 5000 }, (error, stdout) => {
-      if (error === null) resolve(stdout.split("\n").map(Number).includes(pid));
-      else resolve(error.code === 1 ? false : null);
+    execFile("pgrep", ["-fl", "v2 gateway serve --gateway-dir "], { encoding: "utf8", timeout: 5000 }, (error, stdout) => {
+      if (error !== null) resolve(error.code === 1 ? "" : null);
+      else resolve(stdout.split("\n").find((line) => line.startsWith(`${pid} `)) ?? "");
     });
   });
+}
+
+async function whoseGateway(pid: number, gatewayDir: string): Promise<"ours" | "other_gateway" | "not_a_gateway" | null> {
+  const command = await gatewayCommandLine(pid);
+  if (command === null) return null;
+  const served = servedFolder.exec(command)?.[1];
+  if (served === undefined) return "not_a_gateway";
+  return await realPath(served) === await realPath(gatewayDir) ? "ours" : "other_gateway";
 }
 
 async function stopBackground(gatewayDir: string): Promise<Background> {
@@ -37,12 +47,13 @@ async function stopBackground(gatewayDir: string): Promise<Background> {
     await forget();
     return { state: "not_running" };
   }
-  const ours = await runsOurGateway(pid, gatewayDir);
-  if (ours === null) return { state: "unverifiable", pid };
-  if (!ours) {
+  const whose = await whoseGateway(pid, gatewayDir);
+  if (whose === null) return { state: "unverifiable", pid };
+  if (whose === "not_a_gateway") {
     await forget();
     return { state: "not_ours", pid };
   }
+  if (whose === "other_gateway") return { state: "not_ours", pid };
   try { process.kill(pid, "SIGTERM"); } catch { }
   for (let i = 0; i < 100 && alive(pid); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
   if (alive(pid)) return { state: "did_not_stop", pid };
