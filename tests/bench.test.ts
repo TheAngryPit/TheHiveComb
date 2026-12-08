@@ -358,6 +358,8 @@ test('--retry-errors redoes infrastructure errors and leaves outcome-bearing end
   const callsBefore = await callsOf();
   const redo = quickRun(machine, broken, ['--retry-errors']);
   assert.equal(redo.exit, 0, redo.stdout + redo.stderr);
+  assert.match(redo.stdout, /2 of 2 trials recorded\./);
+  assert.doesNotMatch(redo.stdout, /infrastructure error/);
   assert.equal(await callsOf() - callsBefore, 2);
   const latest = new Map((await jsonLines(path.join(broken, 'records.jsonl'))).map((row) => [`${row.task}`, row]));
   assert.ok([...latest.values()].every((row) => row.error === null && row.error_class === null));
