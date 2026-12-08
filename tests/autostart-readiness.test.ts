@@ -69,3 +69,37 @@ test('autostart fails when the installed job is running but the gateway is not l
   assert.deepEqual(body, { schema_version: 'theangryskills.gateway.v1', status: 'unavailable',
     reason: 'autostart_not_ready_check_gateway_log', listening: false, plist, label, port, log });
 });
+
+const refusingLaunchctl = `#!/bin/sh
+if [ "$1" = print ]; then exit 113; fi
+if [ "$1" = bootstrap ]; then
+  printf 'Bootstrap failed: 5: Input/output error\\n' >&2
+  exit 5
+fi
+exit 2
+`;
+
+test('a refused launchd bootstrap names launchctl exit code and stderr and the command to serve meanwhile', { skip: process.platform !== 'darwin' }, async (t) => {
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'autostart-refused-'));
+  t.after(() => fs.rm(scratch, { recursive: true, force: true }));
+  const home = path.join(scratch, 'home');
+  const bin = path.join(scratch, 'bin');
+  await Promise.all([home, bin].map((dir) => fs.mkdir(dir)));
+  await fs.writeFile(path.join(bin, 'launchctl'), refusingLaunchctl, { mode: 0o700 });
+  const label = `com.theangryskills.gateway.${path.basename(scratch)}`;
+  const gateway = path.join(scratch, 'gateway');
+  const agents = path.join(home, 'Library', 'LaunchAgents');
+  const port = await unusedPort();
+  const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'v2', 'gateway', 'autostart',
+    '--gateway-dir', gateway, '--launch-agents-dir', agents, '--label', label, '--port', String(port), '--apply', '--json'], {
+    cwd: scratch, encoding: 'utf8', timeout: 20_000, env: { HOME: home, PATH: bin },
+  });
+  assert.equal(child.status, 1, child.stdout);
+  const body: unknown = JSON.parse(child.stdout);
+  assert.ok(body !== null && typeof body === 'object' && 'reason' in body && body.reason === 'launchctl_bootstrap_failed', child.stdout);
+  assert.ok('launchctl_exit' in body && body.launchctl_exit === 5);
+  assert.ok('launchctl_stderr' in body && body.launchctl_stderr === 'Bootstrap failed: 5: Input/output error');
+  assert.ok('next' in body && typeof body.next === 'string' && body.next.includes(`v2 gateway serve --gateway-dir ${gateway} --port ${port} --json`), String('next' in body && body.next));
+  assert.equal('log' in body, false, 'no log is named: launchd never ran the job, so it never wrote one');
+  assert.equal(await fs.stat(path.join(agents, `${label}.plist`)).then(() => true, () => false), false, 'the agent file is rolled back');
+});
