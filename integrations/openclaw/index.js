@@ -258,11 +258,13 @@ const sessionMemoryTtlMs = 6 * 60 * 60 * 1000;
 const maxSessions = 500;
 const sessions = new Map();
 
+const talkConsultTool = "openclaw_agent_consult";
+
 function triggerOf(ctx) {
   const named = typeof ctx?.trigger === "string" && /^[a-z]{1,16}$/.test(ctx.trigger) ? ctx.trigger : undefined;
   if (named && named !== "user") return named;
   if (ctx?.inputProvenance?.kind === "inter_session") return "agent";
-  if (ctx?.inputProvenance?.kind === "internal_system") return "system";
+  if (ctx?.inputProvenance?.kind === "internal_system" && ctx.inputProvenance.sourceTool !== talkConsultTool) return "system";
   if (typeof ctx?.jobId === "string" && ctx.jobId) return "cron";
   return named;
 }

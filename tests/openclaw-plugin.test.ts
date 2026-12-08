@@ -867,11 +867,13 @@ test('only a turn a person started is judged; a turn from another agent, the sys
     const hinted = await ask({ trigger: 'user', inputProvenance: { kind: 'external_user' } });
     assert.match(JSON.stringify(hinted), /alpha-design/, 'a person\'s turn is still judged');
     const spoken = await ask({ messageProvider: 'talk', senderIsOwner: true });
-    assert.match(JSON.stringify(spoken), /alpha-design/, 'a voice request through Talk carries no trigger or provenance and is judged like any person\'s turn');
+    const browserSpoken = await ask({ trigger: 'user', inputProvenance: { kind: 'internal_system', sourceTool: 'openclaw_agent_consult' } });
+    assert.match(JSON.stringify(browserSpoken), /alpha-design/, 'a voice request from Talk in the browser arrives as a consult handoff and is still a person\'s turn');
+    assert.match(JSON.stringify(spoken), /alpha-design/, 'a direct Talk consult carries no trigger or provenance and is judged like any person\'s turn');
 
-    const rows = await awaitDecisionRows(gatewayDir, 5);
-    assert.deepEqual(rows.map((r) => [r.action, r.why]), [['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['hint', rows[3]!.why], ['hint', rows[4]!.why]]);
+    const rows = await awaitDecisionRows(gatewayDir, 6);
+    assert.deepEqual(rows.map((r) => [r.action, r.why]), [['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['hint', rows[3]!.why], ['hint', rows[4]!.why], ['hint', rows[5]!.why]]);
     const stats = cli(['hint', '--gateway-dir', gatewayDir, '--action', 'stats']);
-    assert.deepEqual(stats.body.triggers, { agent: 1, system: 1, cron: 1, user: 1, none: 1 }, 'each turn keeps who started it');
+    assert.deepEqual(stats.body.triggers, { agent: 1, system: 1, cron: 1, user: 2, none: 1 }, 'each turn keeps who started it');
   });
 });
