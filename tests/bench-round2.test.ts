@@ -111,8 +111,11 @@ test('the report reports median tokens only when the host stream carries usage, 
 
   const claude = path.join(machine.scratch, 'claude-usage');
   assert.equal(bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1,t6', '--out', claude, ...flagsFor(machine)], { FAKE_AGENT_USAGE: '1' }).exit, 0);
-  assert.equal(armRow(reportJson(machine, claude), 'native').median_tokens, 120);
-  assert.match(await fs.readFile(path.join(claude, 'report.md'), 'utf8'), /\| native \|.*\| 120 \|/);
+  assert.equal(armRow(reportJson(machine, claude), 'native').median_tokens, 9120);
+  const claudeMarkdown = await fs.readFile(path.join(claude, 'report.md'), 'utf8');
+  assert.match(claudeMarkdown, /\| native \|.*\| 9120 \|/);
+  assert.match(claudeMarkdown, /Median tokens \(total incl\. cache\)/);
+  assert.match(claudeMarkdown, /Tokens are shown only as the host's own total tokens incl\. cache/);
 
   const codex = path.join(machine.scratch, 'codex-usage');
   const codexRun = bench(machine, ['run', '--host', 'codex', '--model', 'stand-in', '--arms', 'native', '--trials', '1', '--tasks', 't1,t6', '--out', codex, ...flagsFor(machine)], { FAKE_AGENT_USAGE: '1' });
