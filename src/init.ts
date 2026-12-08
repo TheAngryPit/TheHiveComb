@@ -8,6 +8,7 @@ import { interactiveSearchDirs, resolveHostBinary } from "./gateway/host-binary.
 import { chosenHome, type InstallResult } from "./gateway/install-common.js";
 import { enrollHarness, prepareGatewayDir, readRegistry, revokeHarness } from "./gateway/registry.js";
 import { commandLine, serveArgs } from "./gateway/serve-command.js";
+import { backgroundPidFile } from "./gateway/stop.js";
 import { hostHome } from "./home.js";
 
 const schema = "thehivecomb.init.v1";
@@ -108,7 +109,7 @@ async function startGateway(options: Options): Promise<Gateway> {
   const child = spawn(node!, args, { detached: true, stdio: ["ignore", log.fd, log.fd] });
   child.unref();
   await log.close();
-  if (child.pid) await fs.writeFile(path.join(dir, "init-gateway.pid"), `${child.pid}\n`, { mode: 0o600 });
+  if (child.pid) await fs.writeFile(path.join(dir, backgroundPidFile), `${child.pid}\n`, { mode: 0o600 });
   if (!(await waitForPort(options.port))) return { mode: "failed", url, note: `the gateway did not start; see ${path.join(dir, "gateway.log")}`, autostart };
   return {
     mode: "background", url, ...(child.pid ? { pid: child.pid } : {}), autostart,
