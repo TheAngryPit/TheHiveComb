@@ -92,3 +92,30 @@ test('the report states the trials per task and, with more than one, how many ta
   assert.equal(armRow(single, 'native').agreement, null);
   assert.match(await fs.readFile(path.join(once, 'report.md'), 'utf8'), /one trial per task, so run-to-run noise is not measured/);
 });
+
+test('the report reports median tokens only when the host stream carries usage, and always lists what it does not measure', async (t) => {
+  const machine = await machineFor(t);
+  const plain = path.join(machine.scratch, 'plain');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,executor', '--trials', '1', '--tasks', 't1,t6', '--out', plain, ...flagsFor(machine)]);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const body = reportJson(machine, plain);
+  assert.equal(armRow(body, 'native').median_tokens, null);
+  const markdown = await fs.readFile(path.join(plain, 'report.md'), 'utf8');
+  assert.match(markdown, /\| native \|.*\| not reported by host \|/);
+  assert.match(markdown, /## What this does not measure/);
+  assert.match(markdown, /Task success: a load is not a correct answer/);
+  assert.match(markdown, /Token cost: no price/);
+  assert.match(markdown, /Hosts other than claude 2\.1\.334/);
+  assert.match(markdown, /executor did not run: skills-tool path not built/);
+  assert.ok(Array.isArray(body.does_not_measure) && body.does_not_measure.length === 4);
+
+  const claude = path.join(machine.scratch, 'claude-usage');
+  assert.equal(bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1,t6', '--out', claude, ...flagsFor(machine)], { FAKE_AGENT_USAGE: '1' }).exit, 0);
+  assert.equal(armRow(reportJson(machine, claude), 'native').median_tokens, 120);
+  assert.match(await fs.readFile(path.join(claude, 'report.md'), 'utf8'), /\| native \|.*\| 120 \|/);
+
+  const codex = path.join(machine.scratch, 'codex-usage');
+  const codexRun = bench(machine, ['run', '--host', 'codex', '--model', 'stand-in', '--arms', 'native', '--trials', '1', '--tasks', 't1,t6', '--out', codex, ...flagsFor(machine)], { FAKE_AGENT_USAGE: '1' });
+  assert.equal(codexRun.exit, 0, codexRun.stdout + codexRun.stderr);
+  assert.equal(armRow(reportJson(machine, codex), 'native').median_tokens, 120);
+});

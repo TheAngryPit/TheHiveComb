@@ -177,7 +177,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     if (mode === 'no-result') return;
     if (mode === 'max-turns') { emit({ type: 'result', subtype: 'error_max_turns', is_error: true, num_turns: 9 }); process.exit(1); }
     if (mode === 'tool-error') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'tool crashed' }); process.exit(1); }
-    emit({ type: 'result', subtype: 'success', is_error: false, result: answer, num_turns: steps.length + 1 });
+    emit({ type: 'result', subtype: 'success', is_error: false, result: answer, num_turns: steps.length + 1, ...(process.env.FAKE_AGENT_USAGE ? { usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 9000 } } : {}) });
     return;
   }
   emit({ type: 'thread.started', thread_id: 'stand-in' });
@@ -188,5 +188,5 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   });
   emit({ type: 'item.completed', item: { id: 'last', type: 'agent_message', text: answer } });
   if (mode === 'no-result') return;
-  emit({ type: 'turn.completed', usage: {} });
+  emit({ type: 'turn.completed', usage: process.env.FAKE_AGENT_USAGE ? { input_tokens: 100, cached_input_tokens: 50, output_tokens: 20 } : {} });
 }
