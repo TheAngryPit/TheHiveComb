@@ -71,3 +71,24 @@ test('a trial faster than any real model turn, or with no host turn, is an infra
   assert.equal(standard.exit, 1);
   assert.match(standard.stderr, /below the 1000 ms floor/);
 });
+
+test('the report states the trials per task and, with more than one, how many tasks every trial agrees on', async (t) => {
+  const machine = await machineFor(t);
+  const noisy = path.join(machine.scratch, 'noisy');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '3', '--tasks', 't1,t6', '--out', noisy, ...flagsFor(machine)], { FAKE_AGENT_MODE: 'every-third-misses' });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const body = reportJson(machine, noisy);
+  assert.equal(body.trials_per_task, 3);
+  const native = armRow(body, 'native');
+  assert.deepEqual(native.agreement, { agreeing: 1, tasks: 2 });
+  const markdown = await fs.readFile(path.join(noisy, 'report.md'), 'utf8');
+  assert.match(markdown, /Trials per task: 3/);
+  assert.match(markdown, /native: every trial agrees on 1 of 2 tasks \(50%\)/);
+
+  const once = path.join(machine.scratch, 'once');
+  assert.equal(runArm(machine, once, 'native').exit, 0);
+  const single = reportJson(machine, once);
+  assert.equal(single.trials_per_task, 1);
+  assert.equal(armRow(single, 'native').agreement, null);
+  assert.match(await fs.readFile(path.join(once, 'report.md'), 'utf8'), /one trial per task, so run-to-run noise is not measured/);
+});

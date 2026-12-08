@@ -98,6 +98,13 @@ const lineNumbered = (text: string) => text.split('\n').map((line, index) => `${
 
 type Step = { call: string; input: Record<string, unknown>; output: string[] };
 
+function everyThird(): boolean {
+  const file = path.join(process.env.HOME ?? os.tmpdir(), 'fake-agent-count');
+  const count = (fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0) + 1;
+  fs.writeFileSync(file, String(count));
+  return count % 3 === 0;
+}
+
 async function plan(host: Host, prompt: string, configDir: string): Promise<Step[]> {
   const skillsDir = path.join(configDir, 'skills');
   const own = natives(skillsDir, host);
@@ -107,7 +114,8 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   const canary = /skill named "([^"]+)"/.exec(prompt)?.[1] ?? null;
   if (canary && process.env.FAKE_AGENT_BLIND && configDir.includes(process.env.FAKE_AGENT_BLIND)) return [];
   const pick = own.length > 0 ? (canary ? own.find((entry) => entry.name === canary) ?? null : best(prompt, own)) : null;
-  const mode = canary ? '' : process.env.FAKE_AGENT_MODE ?? '';
+  const asked = canary ? '' : process.env.FAKE_AGENT_MODE ?? '';
+  const mode = asked === 'every-third-misses' && !canary ? (everyThird() ? 'no-load' : '') : asked;
   if (pick && mode === 'no-load') return [];
   if (pick) {
     const text = fs.readFileSync(pick.file, 'utf8');
