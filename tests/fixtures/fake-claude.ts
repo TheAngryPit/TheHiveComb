@@ -6,6 +6,7 @@ export async function fakeClaudeMain(): Promise<void> {
   const os = process.getBuiltinModule('node:os');
   const argv = process.argv.slice(2);
   if (process.env.FAKE_CLAUDE_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_LOG, JSON.stringify(argv) + '\n');
+  if (process.env.FAKE_CLAUDE_HOME_LOG) fs.appendFileSync(process.env.FAKE_CLAUDE_HOME_LOG, JSON.stringify({ argv, home: process.env.HOME }) + '\n');
   const out = (text: string) => process.stdout.write(text);
   const err = (text: string) => process.stderr.write(text + '\n');
   const fail = (text: string): never => { err(text); return process.exit(1); };

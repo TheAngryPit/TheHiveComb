@@ -20,7 +20,7 @@ const skillDefs: Array<[string, string, string]> = [
   ['bee-inspection', 'Inspect beehive frames for brood health and queen activity.', 'Inspect the beehive frames and check brood health and queen activity.'],
 ];
 
-type Machine = { scratch: string; bin: string; suite: string; env: NodeJS.ProcessEnv; hostFlags: string[]; claudeLog: string; envLog: string };
+type Machine = { scratch: string; bin: string; suite: string; env: NodeJS.ProcessEnv; hostFlags: string[]; claudeLog: string; envLog: string; homeLog: string };
 
 async function writeSuite(dir: string): Promise<void> {
   for (const [name, description] of skillDefs) {
@@ -48,10 +48,11 @@ async function machineFor(t: TestContext): Promise<Machine> {
   await writeSuite(suite);
   const claudeLog = path.join(scratch, 'claude.log');
   const envLog = path.join(scratch, 'env.log');
+  const homeLog = path.join(scratch, 'home.log');
   t.after(() => fs.rm(scratch, { recursive: true, force: true }));
   return {
-    scratch, bin, suite, claudeLog, envLog,
-    env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CODE_OAUTH_TOKEN: 'stand-in', OPENAI_API_KEY: 'stand-in', SECRET_SENTINEL: 'must-not-reach-the-host', FAKE_CLAUDE_LOG: claudeLog, FAKE_AGENT_ENV_LOG: envLog, THEHIVECOMB_BENCH_ENV: 'FAKE_CLAUDE_LOG,FAKE_AGENT_ENV_LOG' },
+    scratch, bin, suite, claudeLog, envLog, homeLog,
+    env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CODE_OAUTH_TOKEN: 'stand-in', OPENAI_API_KEY: 'stand-in', SECRET_SENTINEL: 'must-not-reach-the-host', FAKE_CLAUDE_LOG: claudeLog, FAKE_AGENT_ENV_LOG: envLog, FAKE_CLAUDE_HOME_LOG: homeLog, THEHIVECOMB_BENCH_ENV: 'FAKE_CLAUDE_LOG,FAKE_AGENT_ENV_LOG,FAKE_CLAUDE_HOME_LOG,FAKE_AGENT_MODE,FAKE_AGENT_FAIL,FAKE_AGENT_SLEEP_MS,FAKE_AGENT_MCP_STATUS,FAKE_AGENT_BLIND,FAKE_AGENT_NO_MODEL' },
     hostFlags: ['--claude-bin', path.join(bin, 'claude'), '--codex-bin', path.join(bin, 'codex'), '--skillrouter-bin', '/nonexistent/skill-router', '--executor-bin', '/nonexistent/executor'],
   };
 }
@@ -325,4 +326,133 @@ test('a host that is missing, or signed out, stops the run before any host call'
   const notARun = bench(machine, ['report', machine.scratch]);
   assert.equal(notARun.exit, 1);
   assert.match(notARun.stderr, /not a bench run directory/);
+});
+
+const reportJson = (machine: Machine, out: string): Record<string, unknown> => {
+  const report = bench(machine, ['report', out, '--json']);
+  assert.equal(report.exit, 0, report.stderr);
+  const body: unknown = JSON.parse(report.stdout);
+  assert.ok(isRecord(body) && Array.isArray(body.arms));
+  return body;
+};
+
+const armRow = (body: Record<string, unknown>, id: string): Record<string, unknown> => {
+  const arms = Array.isArray(body.arms) ? body.arms.filter(isRecord) : [];
+  const row = arms.find((arm) => arm.id === id);
+  assert.ok(row, `no ${id} in the report`);
+  return row;
+};
+
+const rateOf = (row: Record<string, unknown>, name: string): unknown[] => {
+  const value = row[name];
+  assert.ok(isRecord(value), `no ${name}`);
+  return [value.k, value.n];
+};
+
+const quickRun = (machine: Machine, out: string, extra: string[], env: NodeJS.ProcessEnv = {}) =>
+  bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1,t6', '--out', out, ...flagsFor(machine), ...extra], env);
+
+test('a trial that ends after real work stays in the rates with what it loaded', async (t) => {
+  const machine = await machineFor(t);
+  for (const mode of ['max-turns', 'tool-error']) {
+    const out = path.join(machine.scratch, mode);
+    const run = quickRun(machine, out, [], { FAKE_AGENT_MODE: mode });
+    assert.equal(run.exit, 0, run.stdout + run.stderr);
+    const rows = await jsonLines(path.join(out, 'records.jsonl'));
+    const first = rows.find((row) => row.task === 't1');
+    assert.equal(first?.error_class, 'outcome', mode);
+    assert.deepEqual(first?.loaded, ['tide-chart'], mode);
+    const native = armRow(reportJson(machine, out), 'native');
+    assert.deepEqual(rateOf(native, 'right_skill_loaded'), [1, 1], mode);
+    assert.equal(native.infrastructure_errors, 0, mode);
+  }
+  const timeout = path.join(machine.scratch, 'timeout');
+  const slow = quickRun(machine, timeout, ['--timeout-s', '1'], { FAKE_AGENT_SLEEP_MS: '4000' });
+  assert.equal(slow.exit, 0, slow.stdout + slow.stderr);
+  const timed = await jsonLines(path.join(timeout, 'records.jsonl'));
+  assert.ok(timed.length === 2 && timed.every((row) => row.error_class === 'outcome' && /timeout/.test(String(row.error))));
+  const native = armRow(reportJson(machine, timeout), 'native');
+  assert.deepEqual(rateOf(native, 'clean_miss'), [1, 1]);
+  assert.equal(native.outcome_endings, 2);
+});
+
+test('spawn failures, rate limits and a missing result event are infrastructure errors that no rate counts', async (t) => {
+  const machine = await machineFor(t);
+  const cases: Array<[string, NodeJS.ProcessEnv]> = [
+    ['forced', { FAKE_AGENT_FAIL: '1' }],
+    ['rate-limit', { FAKE_AGENT_MODE: 'rate-limit' }],
+    ['no-result', { FAKE_AGENT_MODE: 'no-result' }],
+  ];
+  for (const [name, env] of cases) {
+    const out = path.join(machine.scratch, name);
+    const run = quickRun(machine, out, [], env);
+    assert.equal(run.exit, 0, run.stdout + run.stderr);
+    const rows = await jsonLines(path.join(out, 'records.jsonl'));
+    assert.ok(rows.length === 2 && rows.every((row) => row.error_class === 'infrastructure'), name);
+    const native = armRow(reportJson(machine, out), 'native');
+    assert.deepEqual(rateOf(native, 'right_skill_loaded'), [0, 0], name);
+    assert.equal(native.infrastructure_errors, 2, name);
+    assert.match(run.stdout, /infrastructure/, name);
+  }
+});
+
+test('--retry-errors redoes infrastructure errors and leaves outcome-bearing endings alone', async (t) => {
+  const machine = await machineFor(t);
+  const callsOf = async () => (await fs.readFile(machine.claudeLog, 'utf8')).split('\n').filter((line) => line.includes('"-p"')).length;
+  const broken = path.join(machine.scratch, 'broken');
+  const first = quickRun(machine, broken, [], { FAKE_AGENT_MODE: 'rate-limit' });
+  assert.equal(first.exit, 0, first.stdout + first.stderr);
+  const unfinished: unknown = JSON.parse(await fs.readFile(path.join(broken, 'run.json'), 'utf8'));
+  assert.ok(isRecord(unfinished) && unfinished.finished_at === null);
+  const callsBefore = await callsOf();
+  const redo = quickRun(machine, broken, ['--retry-errors']);
+  assert.equal(redo.exit, 0, redo.stdout + redo.stderr);
+  assert.equal(await callsOf() - callsBefore, 2);
+  const latest = new Map((await jsonLines(path.join(broken, 'records.jsonl'))).map((row) => [`${row.task}`, row]));
+  assert.ok([...latest.values()].every((row) => row.error === null && row.error_class === null));
+  const finished: unknown = JSON.parse(await fs.readFile(path.join(broken, 'run.json'), 'utf8'));
+  assert.ok(isRecord(finished) && finished.finished_at !== null);
+  assert.deepEqual(rateOf(armRow(reportJson(machine, broken), 'native'), 'right_skill_loaded'), [1, 1]);
+
+  const ended = path.join(machine.scratch, 'ended');
+  assert.equal(quickRun(machine, ended, [], { FAKE_AGENT_MODE: 'max-turns' }).exit, 0);
+  const callsAfterOutcome = await callsOf();
+  const again = quickRun(machine, ended, ['--retry-errors']);
+  assert.equal(again.exit, 0, again.stdout + again.stderr);
+  assert.equal(await callsOf(), callsAfterOutcome);
+  assert.ok((await jsonLines(path.join(ended, 'records.jsonl'))).every((row) => row.error_class === 'outcome'));
+});
+
+test('the report calls no difference while an arm has infrastructure errors or the arms differ in n', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'compare');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '2', '--tasks', 't1,t2,t3,t4,t5', '--out', out, ...flagsFor(machine)]);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const lines = (await fs.readFile(path.join(out, 'records.jsonl'), 'utf8')).split('\n').filter(Boolean);
+  const differences = (body: Record<string, unknown>) => (Array.isArray(body.differences) ? body.differences.map(String) : []);
+  assert.ok(differences(reportJson(machine, out)).some((line) => line.startsWith('native beats comb')));
+
+  const broken: unknown = JSON.parse(lines.find((line) => line.includes('"arm":"comb"')) ?? '{}');
+  assert.ok(isRecord(broken));
+  const withError = [...lines, JSON.stringify({ ...broken, loaded: [], first_load: null, error: 'API Error: 429', error_class: 'infrastructure' })];
+  await fs.writeFile(path.join(out, 'records.jsonl'), withError.join('\n') + '\n');
+  const refused = reportJson(machine, out);
+  assert.deepEqual(differences(refused), []);
+  assert.equal(armRow(refused, 'comb').infrastructure_errors, 1);
+  assert.ok(Array.isArray(refused.notes) && refused.notes.some((note) => /No difference is called/.test(String(note)) && /infrastructure/.test(String(note))));
+
+  const short = lines.filter((line) => !(line.includes('"arm":"native"') && line.includes('"task":"t1"') && line.includes('"trial":1')));
+  await fs.writeFile(path.join(out, 'records.jsonl'), short.join('\n') + '\n');
+  const unequal = reportJson(machine, out);
+  assert.deepEqual(differences(unequal), []);
+  assert.ok(Array.isArray(unequal.notes) && unequal.notes.some((note) => /No difference is called/.test(String(note)) && /same number/.test(String(note))));
+});
+
+test('a Codex run with no turn.completed is an infrastructure error', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'codex-open');
+  const run = bench(machine, ['run', '--host', 'codex', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine)], { FAKE_AGENT_MODE: 'no-result' });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const rows = await jsonLines(path.join(out, 'records.jsonl'));
+  assert.equal(rows[0]?.error_class, 'infrastructure');
 });

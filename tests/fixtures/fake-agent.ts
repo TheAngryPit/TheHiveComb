@@ -58,6 +58,30 @@ function servers(host: Host, configDir: string): Server[] {
   } catch { return []; }
 }
 
+type Stdio = { name: string; dir: string };
+
+function stdioVaults(host: Host, configDir: string): Stdio[] {
+  const fromArgs = (name: string, args: unknown): Stdio[] => {
+    const list = Array.isArray(args) ? args.map(String) : [];
+    const at = list.indexOf('--skills');
+    return at >= 0 && list[at + 1] ? [{ name, dir: list[at + 1]! }] : [];
+  };
+  try {
+    if (host === 'claude') {
+      const config: unknown = JSON.parse(fs.readFileSync(path.join(configDir, '.claude.json'), 'utf8'));
+      const table = isRecord(config) && isRecord(config.stdioServers) ? config.stdioServers : {};
+      return Object.entries(table).flatMap(([name, row]) => (isRecord(row) ? fromArgs(name, row.args) : []));
+    }
+    const root = parseToml(fs.readFileSync(path.join(configDir, 'config.toml'), 'utf8'));
+    const table = isRecord(root.mcp_servers) ? root.mcp_servers : {};
+    return Object.entries(table).flatMap(([name, row]) => (isRecord(row) ? fromArgs(name, row.args) : []));
+  } catch { return []; }
+}
+
+function registered(host: Host, configDir: string): string[] {
+  return [...servers(host, configDir).map((entry) => entry.name), ...stdioVaults(host, configDir).map((entry) => entry.name)];
+}
+
 function rpc(server: Server, name: string, args: Record<string, unknown>): Promise<unknown> {
   return new Promise((resolve) => {
     const request = http.request(new URL(server.url), { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...server.headers } }, (reply) => {
@@ -80,16 +104,23 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   const index = path.join(configDir, host === 'claude' ? 'CLAUDE.md' : 'AGENTS.md');
   const hooked = host === 'claude' && fs.existsSync(skillsDir) && fs.readdirSync(skillsDir).some((entry) => fs.existsSync(path.join(skillsDir, entry, 'hooks', 'hooks.json')));
   const indexed = fs.existsSync(index) && /^- [a-z0-9-]+: /m.test(fs.readFileSync(index, 'utf8'));
-  const pick = own.length > 0 ? best(prompt, own) : null;
+  const canary = /skill named "([^"]+)"/.exec(prompt)?.[1] ?? null;
+  if (canary && process.env.FAKE_AGENT_BLIND && configDir.includes(process.env.FAKE_AGENT_BLIND)) return [];
+  const pick = own.length > 0 ? (canary ? own.find((entry) => entry.name === canary) ?? null : best(prompt, own)) : null;
   if (pick) {
     const text = fs.readFileSync(pick.file, 'utf8');
     if (host === 'codex') return [{ call: 'command_execution', input: { command: `cat ${pick.file}` }, output: [text] }];
     if (indexed) return [{ call: 'Read', input: { file_path: pick.file }, output: [lineNumbered(text)] }];
     return [{ call: 'Skill', input: { skill: pick.name }, output: ['Launching skill: ' + pick.name, text.replace(/^---[\s\S]*?---\n/, '')] }];
   }
+  const vault = canary ? stdioVaults(host, configDir)[0] : undefined;
+  if (canary && vault) {
+    const file = path.join(vault.dir, canary, 'SKILL.md');
+    return fs.existsSync(file) ? [{ call: `mcp__${vault.name}__get_skill`, input: { name: canary }, output: [fs.readFileSync(file, 'utf8')] }] : [];
+  }
   const server = servers(host, configDir).find((entry) => entry.name === 'theangry-skills');
-  if (!server || !hooked) return [];
-  const found = await rpc(server, 'search', { query: prompt, limit: 5 });
+  if (!server || !(hooked || canary)) return [];
+  const found = await rpc(server, 'search', { query: canary ?? prompt, limit: 5 });
   const candidates = isRecord(found) && Array.isArray(found.candidates) ? found.candidates.filter(isRecord) : [];
   const top = candidates[0];
   const prefix = host === 'claude' ? 'mcp__theangry-skills__' : '';
@@ -105,10 +136,18 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   const steps = await plan(host, prompt, configDir);
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
-  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, keys: Object.keys(process.env) }) + '\n');
+  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env) }) + '\n');
   if (process.env.FAKE_AGENT_FAIL === '1') { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
+  const mode = process.env.FAKE_AGENT_MODE ?? '';
+  if (process.env.FAKE_AGENT_SLEEP_MS) {
+    process.on('SIGTERM', () => setTimeout(() => { fs.mkdirSync(path.join(process.env.HOME ?? os.tmpdir(), 'late'), { recursive: true }); process.exit(143); }, 300));
+    await new Promise((resolve) => setTimeout(resolve, Number(process.env.FAKE_AGENT_SLEEP_MS)));
+  }
   if (host === 'claude') {
-    emit({ type: 'system', subtype: 'init', model });
+    const canary = /skill named "/.test(prompt);
+    const status = process.env.FAKE_AGENT_MCP_STATUS && !canary ? process.env.FAKE_AGENT_MCP_STATUS : 'connected';
+    emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status })) });
+    if (mode === 'rate-limit') { emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 429 rate limit exceeded' }); process.exit(1); }
     steps.forEach((step, index) => {
       emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: step.call, input: step.input }] } });
       const [result, ...extra] = step.output;
@@ -116,6 +155,9 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
       for (const text of extra) emit({ type: 'user', message: { content: [{ type: 'text', text }] } });
     });
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: answer }] } });
+    if (mode === 'no-result') return;
+    if (mode === 'max-turns') { emit({ type: 'result', subtype: 'error_max_turns', is_error: true, num_turns: 9 }); process.exit(1); }
+    if (mode === 'tool-error') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'tool crashed' }); process.exit(1); }
     emit({ type: 'result', subtype: 'success', is_error: false, result: answer, num_turns: steps.length + 1 });
     return;
   }
@@ -125,5 +167,6 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     else emit({ type: 'item.completed', item: { id: `i${index}`, type: 'mcp_tool_call', server: 'theangry-skills', tool: step.call, result: { content: [{ type: 'text', text: step.output[0] }] }, status: 'completed' } });
   });
   emit({ type: 'item.completed', item: { id: 'last', type: 'agent_message', text: answer } });
+  if (mode === 'no-result') return;
   emit({ type: 'turn.completed', usage: {} });
 }
