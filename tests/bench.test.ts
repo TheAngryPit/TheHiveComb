@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -503,4 +503,88 @@ test('loads are seen through grep -n and rg -n output and across two pages of on
   assert.deepEqual(detectLoads([numbered(1, lines.slice(0, 2)), numbered(3, lines.slice(2))], skills), ['tide-chart']);
   assert.deepEqual(detectLoads([numbered(1, lines.slice(0, 2)), 'unrelated', numbered(3, lines.slice(2))], skills), []);
   assert.deepEqual(detectLoads([numbered(1, lines.slice(0, 2))], skills), []);
+});
+
+const inside = (child: string, parent: string) => child === parent || child.startsWith(parent + path.sep);
+
+test('each trial runs in a fresh temp directory outside the run directory and the arm home, with only user settings', async (t) => {
+  const machine = await machineFor(t);
+  const out = path.join(machine.scratch, 'iso');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '1', '--tasks', 't1,t6', '--out', out, ...flagsFor(machine)]);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const log = await jsonLines(machine.envLog);
+  assert.ok(log.length >= 4);
+  const temp = await fs.realpath(os.tmpdir());
+  for (const row of log) {
+    const cwd = await fs.realpath(String(row.cwd)).catch(() => String(row.cwd));
+    const home = String(row.home);
+    const armsRoot = path.dirname(path.dirname(home));
+    assert.ok(inside(cwd, temp) && !inside(cwd, out) && !inside(cwd, armsRoot), `cwd ${cwd}`);
+    assert.ok(inside(home, temp) && !inside(home, out), `home ${home}`);
+    assert.notEqual(path.dirname(cwd), path.dirname(home));
+    const argv = Array.isArray(row.argv) ? row.argv.map(String) : [];
+    assert.equal(argv[argv.indexOf('--setting-sources') + 1], 'user');
+    assert.equal(await exists(cwd), false);
+    assert.equal(await exists(home), false);
+  }
+});
+
+test('the work directory preflight refuses a parent that carries instructions, config or a repository', async (t) => {
+  const machine = await machineFor(t);
+  for (const marker of ['CLAUDE.md', 'AGENTS.md', '.claude', '.codex', '.mcp.json', '.git']) {
+    const base = path.join(machine.scratch, `poisoned-${marker}`);
+    await fs.mkdir(path.join(base, 'tmp'), { recursive: true });
+    if (marker.includes('.') && !marker.startsWith('.') ) await fs.writeFile(path.join(base, marker), 'x');
+    else if (marker === '.mcp.json') await fs.writeFile(path.join(base, marker), '{}');
+    else await fs.mkdir(path.join(base, marker));
+    const out = path.join(machine.scratch, `out-${marker}`);
+    const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine)], { TMPDIR: path.join(base, 'tmp') });
+    assert.equal(run.exit, 1, `${marker}: ${run.stdout}${run.stderr}`);
+    assert.ok(run.stderr.includes(marker), `${marker}: ${run.stderr}`);
+    assert.equal((await fs.readFile(machine.claudeLog, 'utf8').catch(() => '')).split('\n').filter((line) => line.includes('"-p"')).length, 0);
+    assert.deepEqual(await fs.readdir(path.join(base, 'tmp')), [], marker);
+  }
+});
+
+const waitFor = async (check: () => Promise<boolean>) => {
+  for (let attempt = 0; attempt < 400; attempt += 1) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 50)); }
+  assert.fail('timed out waiting');
+};
+
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  test(`${signal} stops the host, waits for it, and removes the arm homes and work directories`, async (t) => {
+    const machine = await machineFor(t);
+    const out = path.join(machine.scratch, `signal-${signal}`);
+    const child = spawn(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'bench', 'run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine)], {
+      cwd: machine.scratch, env: { ...machine.env, FAKE_AGENT_SLEEP_MS: '30000' }, stdio: 'ignore',
+    });
+    const closed = new Promise<number | null>((resolve) => child.once('close', (code) => resolve(code)));
+    await waitFor(async () => (await jsonLines(machine.envLog)).some((row) => String(row.argv).includes('t1') || String(row.argv).includes('tide')));
+    const rows = await jsonLines(machine.envLog);
+    const row = rows[rows.length - 1]!;
+    const home = String(row.home);
+    assert.equal(await exists(home), true);
+    child.kill(signal);
+    const code = await closed;
+    assert.equal(code, signal === 'SIGINT' ? 130 : 143);
+    assert.throws(() => process.kill(Number(row.pid), 0));
+    assert.equal(await exists(home), false);
+    assert.equal(await exists(String(row.cwd)), false);
+  });
+}
+
+test('the copied Codex auth file never lands in the run directory and is gone when the run ends', async (t) => {
+  const machine = await machineFor(t);
+  const auth = path.join(machine.scratch, 'auth.json');
+  await fs.writeFile(auth, '{"token":"stand-in"}');
+  const out = path.join(machine.scratch, 'codex-auth');
+  const run = bench(machine, ['run', '--host', 'codex', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--model', 'stand-in', '--out', out, ...flagsFor(machine, ['--codex-auth-file', auth])], { OPENAI_API_KEY: '' });
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const row = (await jsonLines(machine.envLog))[0]!;
+  assert.equal(inside(String(row.config), out), false);
+  assert.equal(await exists(path.join(String(row.config), 'auth.json')), false);
+  const found: string[] = [];
+  const walk = async (dir: string) => { for (const entry of await fs.readdir(dir, { withFileTypes: true })) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await walk(full); else if (entry.name === 'auth.json') found.push(full); } };
+  await walk(out);
+  assert.deepEqual(found, []);
 });
