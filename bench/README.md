@@ -1,0 +1,80 @@
+# thehivecomb bench
+
+A reproducible benchmark for one question: when you ask a coding agent for something and never mention skills, does it find and load the right skill, and does it leave skills alone when none fits?
+
+The contract, fixed before any result, is `bench/SPEC.md`. This file says how to run it and read it.
+
+## Run it
+
+```
+thehivecomb bench doctor
+thehivecomb bench run --host claude --arms all --trials 3 --dry-run
+thehivecomb bench run --host claude --arms all --trials 3 --out ./bench-run
+thehivecomb bench report ./bench-run
+thehivecomb bench suite
+```
+
+- `doctor` lists which hosts and arms can run here and why the others cannot. It prints the vendor's own install command for a missing product and installs nothing.
+- `--dry-run` prints the plan and the number of host calls. It writes nothing.
+- A stopped run resumes: run the same command again with the same `--out`. Finished trials are not repeated. A changed `--trials`, `--arms`, `--host` or suite against an existing run is refused (exit 2).
+- `--max-trials <n>` stops after n trials, which is the quickest way to try a small slice.
+- `--retry-errors` runs again the trials that ended in an error.
+- `--split` defaults to `test`, the only split that counts in a published table. `dev` exists for building the harness.
+
+## Sign-in
+
+Each arm runs in a fresh config directory, so the host cannot reuse your normal login. Give it one on purpose:
+
+- Claude Code: set `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in the environment of the command.
+- Codex: pass `--codex-auth-file <path>`. The file is copied read-only into each arm's own `CODEX_HOME`. `OPENAI_API_KEY` or `CODEX_API_KEY` also works.
+- Another sign-in method: `THEHIVECOMB_BENCH_ENV=NAME1,NAME2` forwards those environment variables, and `--skip-auth-check` skips the sign-in check.
+
+## What it costs
+
+TheHiveComb calls nothing paid itself. Every trial is one short, planning-only agent turn on your own host account, so the cost is your host usage. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks, so three trials of six arms is 720 calls.
+
+## What is isolated
+
+- Each arm gets its own `HOME`, host config dir and skills dir under the run directory. `~/.claude`, `~/.codex`, `~/.openclaw`, `~/.theangryskills` and port 4791 are not read or written.
+- Gateway arms start their own daemon on a free port, with a copy of the suite as the vault, and stop it afterwards.
+- The host runs with edits and shell disabled where it allows (Claude: `Bash,Edit,Write,...` are disallowed, `--max-turns 8`; Codex: read-only sandbox, no approvals).
+- Setup folders under `arms/` are removed when the run ends. Records and transcripts stay.
+- Nothing is installed from the network. No launchd jobs.
+
+## The arms
+
+| Arm | What the agent gets |
+| --- | --- |
+| native | the skills in the host's own skills folder |
+| native-index | native plus a CLAUDE.md or AGENTS.md index of name and description |
+| comb | the TheHiveComb gateway over MCP and the router skill, no prompt hook |
+| comb-hook | comb plus the prompt hook installed by `thehivecomb init` |
+| executor | Executor serving the skills, only with `--executor-bin`, `--executor-app` and `--executor-host` |
+| skillrouter | SkillRouter over stdio, with the vendor's own instruction line |
+
+An arm that cannot run is reported `not_run` with the reason, never dropped. comb-hook on Codex is `not_run`: Codex runs a prompt hook only after you trust it in `/hooks`, which a headless run cannot do.
+
+## What is in a run directory
+
+- `manifest.json`: suite, host, arms, trials, versions, the command.
+- `tasks.jsonl`: the task copy used.
+- `records.jsonl`: one line per trial, `{suite, task, split, host, host_version, model, arm, trial, loaded, first_load, answer_chars, duration_ms, tool_calls, exit, error}`.
+- `transcripts/`: the raw host output per trial.
+- `report.md` and `report.json`, written by `bench report`.
+
+## Reading the report
+
+A skill counts as loaded only when its SKILL.md body shows up in a tool result in the transcript. Naming a skill, or seeing its description in an index, is not a load.
+
+Per arm, test split only:
+
+1. Right skill loaded: tasks with a target where the target was loaded.
+2. Clean miss: tasks with no target where nothing was loaded.
+3. Wrong load: a non-target skill loaded on a task with a target.
+4. Median duration and tool calls.
+
+Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one arm better than another only when the intervals do not overlap. Trials that errored (the host failed or timed out) are left out of the rates and counted per arm, so check that column before trusting a gap. Every number is recomputed from `records.jsonl`, so you can check it by hand.
+
+## What is not verified
+
+The test suite drives the whole CLI against scripted stand-ins for Claude Code and Codex. Nothing here has been run against a real host yet, so the real stream formats, the `claude mcp add` flag order, MCP approval under `codex exec`, and the Executor setup are written from documentation and need a first real run. Treat the first published table as a shakedown.

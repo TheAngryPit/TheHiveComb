@@ -15,6 +15,7 @@ export function fakeCodexMain(parse: (text: string) => Record<string, unknown>):
   };
 
   if (argv.length === 1 && argv[0] === '--version') { process.stdout.write('codex-cli 0.173.0\n'); return; }
+  if (argv[0] === 'exec') { void import('./fake-agent.js').then((agent) => agent.runFakeAgent('codex', argv)); return; }
   if (!(argv[0] === 'mcp' && argv[1] === 'list' && argv[2] === '--json' && argv.length === 3)) {
     err('fake codex: not part of what the installers call: ' + argv.join(' '));
     process.exit(2);

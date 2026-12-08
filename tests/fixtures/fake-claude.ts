@@ -45,6 +45,22 @@ export async function fakeClaudeMain(): Promise<void> {
 
   const [group, verb, ...rest] = argv;
   if (argv.length === 1 && group === '--version') { out('2.1.334 (Claude Code)\n'); return; }
+  if (argv.includes('-p')) { await (await import('./fake-agent.js')).runFakeAgent('claude', argv); return; }
+
+  if (group === 'mcp' && verb === 'add' && rest.includes('--')) {
+    const split = rest.indexOf('--');
+    const head = rest.slice(0, split);
+    const name = head.filter((word, at) => !word.startsWith('-') && !['user', 'stdio'].includes(word) && !/=/.test(word) && head[at - 1] !== '--scope').pop();
+    const [command, ...commandArgs] = rest.slice(split + 1);
+    if (!name || !command) fail('fake claude: mcp add needs a name and a command');
+    const env: Record<string, string> = {};
+    head.forEach((word, at) => { if (head[at - 1] === '--env') env[word.slice(0, word.indexOf('='))] = word.slice(word.indexOf('=') + 1); });
+    const config = read();
+    const stdio = { ...(isRecord(config.stdioServers) ? config.stdioServers : {}), [name!]: { command, args: commandArgs, env } };
+    write({ ...config, stdioServers: stdio });
+    out(`Added stdio MCP server ${name}\n`);
+    return;
+  }
 
   if (group === 'mcp' && verb === 'add') {
     const flags: Record<string, string[]> = { '--scope': [], '--transport': [], '--header': [] };
