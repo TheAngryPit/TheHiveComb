@@ -1,0 +1,77 @@
+import path from "node:path";
+import { armIds, hostIds, isArmId, isHostId, type ArmId, type HostId, type Split } from "./types.js";
+
+export type BenchOptions = {
+  host: HostId | null;
+  arms: ArmId[];
+  trials: number;
+  split: Split | "all";
+  tasks: string[] | null;
+  model: string | null;
+  out: string | null;
+  suite: string | null;
+  dryRun: boolean;
+  json: boolean;
+  maxTrials: number | null;
+  timeoutSeconds: number;
+  retryErrors: boolean;
+  skipAuthCheck: boolean;
+  bins: { claude?: string; codex?: string; executor?: string; skillrouter?: string };
+  executorApp: string | null;
+  executorHost: string | null;
+  codexAuthFile: string | null;
+  reportPath: string | null;
+  positional: string[];
+};
+
+const valueFlags = [
+  "--host", "--arms", "--trials", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--claude-bin", "--codex-bin",
+  "--executor-bin", "--skillrouter-bin", "--executor-app", "--executor-host", "--codex-auth-file", "--report",
+];
+const booleanFlags = ["--dry-run", "--json", "--retry-errors", "--skip-auth-check"];
+
+const positiveInteger = (flag: string, value: string): number | string => {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 1 ? number : `${flag} needs a whole number of 1 or more`;
+};
+
+/** Reads the flags shared by every bench subcommand; a string result is the message to show. */
+export function parseBenchArgs(argv: string[]): BenchOptions | string {
+  const values = new Map<string, string>();
+  const booleans = new Set<string>();
+  const positional: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]!;
+    if (booleanFlags.includes(arg)) { booleans.add(arg); continue; }
+    if (!arg.startsWith("--")) { positional.push(arg); continue; }
+    if (!valueFlags.includes(arg)) return `Unknown bench option: ${arg}`;
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith("--")) return `${arg} needs a value`;
+    values.set(arg, value);
+    index += 1;
+  }
+  const host = values.get("--host") ?? null;
+  if (host !== null && !isHostId(host)) return `--host takes ${hostIds.join(" or ")}`;
+  const armText = values.get("--arms") ?? "all";
+  const names = armText === "all" ? [...armIds] : armText.split(",").map((name) => name.trim()).filter(Boolean);
+  const arms = names.filter(isArmId);
+  if (arms.length !== names.length || arms.length === 0) return `--arms takes all or a comma-separated list of ${armIds.join(", ")}`;
+  const trials = positiveInteger("--trials", values.get("--trials") ?? "3");
+  if (typeof trials === "string") return trials;
+  const split = values.get("--split") ?? "test";
+  if (split !== "test" && split !== "dev" && split !== "all") return "--split takes test, dev or all";
+  const maxTrials = values.has("--max-trials") ? positiveInteger("--max-trials", values.get("--max-trials")!) : null;
+  if (typeof maxTrials === "string") return maxTrials;
+  const timeout = positiveInteger("--timeout-s", values.get("--timeout-s") ?? "240");
+  if (typeof timeout === "string") return timeout;
+  const absolute = (flag: string) => (values.has(flag) ? path.resolve(values.get(flag)!) : undefined);
+  const bins = { claude: absolute("--claude-bin"), codex: absolute("--codex-bin"), executor: absolute("--executor-bin"), skillrouter: absolute("--skillrouter-bin") };
+  return {
+    host, arms: [...new Set(arms)], trials, split, tasks: values.has("--tasks") ? values.get("--tasks")!.split(",").map((id) => id.trim()).filter(Boolean) : null,
+    model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: absolute("--suite") ?? null, dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
+    maxTrials, timeoutSeconds: timeout, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
+    bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    executorApp: values.get("--executor-app") ?? null, executorHost: values.get("--executor-host") ?? null, codexAuthFile: absolute("--codex-auth-file") ?? null,
+    reportPath: absolute("--report") ?? null, positional,
+  };
+}

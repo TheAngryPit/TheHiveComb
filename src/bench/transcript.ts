@@ -1,0 +1,117 @@
+import { isRecord, type HostId, type Skill } from "./types.js";
+
+export type Parsed = {
+  outputs: string[];
+  toolCalls: number;
+  answer: string;
+  model: string | null;
+  failed: string | null;
+};
+
+const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("{")) return [];
+  try { return [JSON.parse(trimmed)]; } catch { return []; }
+});
+
+function blockText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(blockText).filter((text) => text !== "").join("\n");
+  if (isRecord(value)) return typeof value.text === "string" ? value.text : "";
+  return "";
+}
+
+function parseClaude(events: unknown[]): Parsed {
+  const parsed: Parsed = { outputs: [], toolCalls: 0, answer: "", model: null, failed: null };
+  let lastAssistant = "";
+  for (const event of events) {
+    if (!isRecord(event)) continue;
+    if (event.type === "system" && typeof event.model === "string") parsed.model = event.model;
+    const message = isRecord(event.message) ? event.message : null;
+    const content = message && Array.isArray(message.content) ? message.content : [];
+    if (event.type === "assistant") {
+      const text = content.filter(isRecord).filter((block) => block.type === "text").map((block) => blockText(block)).join("");
+      if (text !== "") lastAssistant = text;
+      parsed.toolCalls += content.filter(isRecord).filter((block) => block.type === "tool_use").length;
+    }
+    if (event.type === "user") {
+      if (typeof message?.content === "string") parsed.outputs.push(message.content);
+      for (const block of content.filter(isRecord)) {
+        if (block.type === "tool_result") parsed.outputs.push(blockText(block.content));
+        else if (block.type === "text") parsed.outputs.push(blockText(block));
+      }
+    }
+    if (event.type === "result") {
+      if (typeof event.result === "string") parsed.answer = event.result;
+      if (event.is_error === true) parsed.failed = typeof event.result === "string" && event.result !== "" ? event.result.slice(0, 300) : "host reported an error";
+    }
+  }
+  if (parsed.answer === "") parsed.answer = lastAssistant;
+  return parsed;
+}
+
+const codexTools = new Set(["command_execution", "mcp_tool_call", "file_change", "web_search", "collab_tool_call"]);
+
+function parseCodex(events: unknown[]): Parsed {
+  const parsed: Parsed = { outputs: [], toolCalls: 0, answer: "", model: null, failed: null };
+  for (const event of events) {
+    if (!isRecord(event)) continue;
+    if (typeof event.model === "string") parsed.model = event.model;
+    if (event.type === "turn.failed" || event.type === "error") {
+      const detail = isRecord(event.error) && typeof event.error.message === "string" ? event.error.message : typeof event.message === "string" ? event.message : "host reported an error";
+      parsed.failed = detail.slice(0, 300);
+    }
+    if (event.type !== "item.completed" || !isRecord(event.item)) continue;
+    const item = event.item;
+    if (item.type === "agent_message" && typeof item.text === "string") parsed.answer = item.text;
+    if (typeof item.type === "string" && codexTools.has(item.type)) {
+      parsed.toolCalls += 1;
+      if (typeof item.aggregated_output === "string") parsed.outputs.push(item.aggregated_output);
+      if (isRecord(item.result)) {
+        parsed.outputs.push(blockText(item.result.content));
+        if (item.result.structured_content !== undefined && item.result.structured_content !== null) parsed.outputs.push(JSON.stringify(item.result.structured_content));
+      }
+    }
+  }
+  return parsed;
+}
+
+export function parseTranscript(host: HostId, text: string): Parsed {
+  const events = lines(text);
+  return host === "claude" ? parseClaude(events) : parseCodex(events);
+}
+
+const collapse = (text: string) => text.replace(/^\s*\d+[→\t|]\s?/gm, "").replace(/\s+/g, " ").trim();
+
+function jsonStrings(text: string, depth = 0): string[] {
+  const trimmed = text.trim();
+  if (depth > 3 || !(trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith('"'))) return [];
+  try {
+    const found: string[] = [];
+    const walk = (value: unknown) => {
+      if (typeof value === "string") { found.push(value); found.push(...jsonStrings(value, depth + 1)); }
+      else if (Array.isArray(value)) value.forEach(walk);
+      else if (isRecord(value)) Object.values(value).forEach(walk);
+    };
+    walk(JSON.parse(trimmed));
+    return found;
+  } catch { return []; }
+}
+
+/**
+ * The skills whose SKILL.md body appears whole in something a tool returned, in the order they first appeared. Reading the body through the host's
+ * Skill tool, a file read, a shell command or an MCP load all count; naming a skill, or reading only its description, does not.
+ */
+export function detectLoads(outputs: string[], skills: Skill[]): string[] {
+  const loaded: string[] = [];
+  const bodies = skills.map((skill) => ({ name: skill.name, body: collapse(skill.body) }));
+  for (const output of outputs) {
+    const variants = [output, ...jsonStrings(output)].map(collapse);
+    const hits = bodies
+      .map(({ name, body }) => ({ name, at: Math.min(...variants.map((variant) => { const index = variant.indexOf(body); return index < 0 ? Infinity : index; })) }))
+      .filter((hit) => Number.isFinite(hit.at))
+      .sort((a, b) => a.at - b.at);
+    for (const hit of hits) if (!loaded.includes(hit.name)) loaded.push(hit.name);
+  }
+  return loaded;
+}

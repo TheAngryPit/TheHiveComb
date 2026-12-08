@@ -1,0 +1,131 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { median, formatRate, rate, separated, type Rate } from "./stats.js";
+import { readManifest, readRecords, trialKey } from "./records.js";
+import { readTasks } from "./suite.js";
+import type { ArmId, ArmStatus, RunManifest, Task, TrialRecord } from "./types.js";
+
+export type ArmReport = {
+  id: ArmId;
+  status: "run" | "not_run";
+  reason?: string;
+  trials: number;
+  errors: number;
+  right_skill_loaded: Rate;
+  clean_miss: Rate;
+  wrong_load: Rate;
+  median_duration_ms: number | null;
+  median_tool_calls: number | null;
+};
+
+export type Report = {
+  schema: "thehivecomb.bench.report.v1";
+  suite: string;
+  host: string;
+  host_version: string;
+  models: string[];
+  date: string;
+  command: string;
+  finished: boolean;
+  counted_split: "test";
+  arms: ArmReport[];
+  differences: string[];
+  notes: string[];
+};
+
+const lastWins = (records: TrialRecord[]): TrialRecord[] => {
+  const byKey = new Map<string, TrialRecord>();
+  for (const record of records) byKey.set(trialKey(record.arm, record.task, record.trial), record);
+  return [...byKey.values()];
+};
+
+function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>): ArmReport {
+  const mine = records.filter((record) => record.arm === status.id && targets.get(record.task)?.split === "test");
+  const clean = mine.filter((record) => record.error === null);
+  const withTarget = clean.filter((record) => targets.get(record.task)?.target != null);
+  const noTarget = clean.filter((record) => targets.get(record.task)?.target === null);
+  const right = withTarget.filter((record) => record.loaded.includes(targets.get(record.task)?.target ?? ""));
+  const wrong = withTarget.filter((record) => record.loaded.some((name) => name !== targets.get(record.task)?.target));
+  const missed = noTarget.filter((record) => record.loaded.length === 0);
+  return {
+    id: status.id, status: status.status, ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, errors: mine.length - clean.length,
+    right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
+    median_duration_ms: median(clean.map((record) => record.duration_ms)), median_tool_calls: median(clean.map((record) => record.tool_calls)),
+  };
+}
+
+const metrics: Array<{ key: "right_skill_loaded" | "clean_miss" | "wrong_load"; label: string; higherIsBetter: boolean }> = [
+  { key: "right_skill_loaded", label: "right skill loaded", higherIsBetter: true },
+  { key: "clean_miss", label: "clean miss", higherIsBetter: true },
+  { key: "wrong_load", label: "wrong load", higherIsBetter: false },
+];
+
+/** Everything here is computed from the raw records and the task file in the run directory, and nothing else. */
+export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], tasks: Task[]): Report {
+  const records = lastWins(allRecords);
+  const targets = new Map(tasks.map((task) => [task.id, task]));
+  const arms = manifest.arms.map((status) => armReport(status, records, targets));
+  const ran = arms.filter((arm) => arm.status === "run");
+  const differences: string[] = [];
+  for (const metric of metrics) {
+    for (const a of ran) for (const b of ran) {
+      if (a.id === b.id || !separated(a[metric.key], b[metric.key])) continue;
+      const aValue = a[metric.key].p ?? 0;
+      const bValue = b[metric.key].p ?? 0;
+      if (metric.higherIsBetter ? aValue > bValue : aValue < bValue) differences.push(`${a.id} beats ${b.id} on ${metric.label}: ${formatRate(a[metric.key])} against ${formatRate(b[metric.key])}`);
+    }
+  }
+  const notes: string[] = [];
+  const testRecords = records.filter((record) => targets.get(record.task)?.split === "test");
+  if (testRecords.length === 0) notes.push("There are no test-split trials in this run, so none of these numbers is publishable. Only the test split counts.");
+  const planned = manifest.tasks.length * manifest.trials * ran.length;
+  if (manifest.finished_at === null) notes.push(`The run is not finished: ${records.length} of ${planned} trials are recorded, so the numbers cover only those.`);
+  const sizes = new Set(ran.map((arm) => arm.right_skill_loaded.n + arm.clean_miss.n));
+  if (sizes.size > 1) notes.push("The arms were not measured on the same number of trials, because trials that ended in an error are left out of the rates. Compare with care and read the error column.");
+  if (ran.some((arm) => arm.errors > 0)) notes.push("Trials that ended in an error (host exit, timeout, host-reported failure) are counted in the error column and left out of every rate.");
+  for (const arm of arms) if (arm.status === "not_run") notes.push(`${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`);
+  if (differences.length === 0 && ran.length > 1) notes.push("No difference between arms is called: no two intervals are fully apart on any metric.");
+  const models = [...new Set(records.map((record) => record.model))].sort();
+  if (models.length > 1) notes.push(`More than one model name appears in the records (${models.join(", ")}); the arms may not have used the same model.`);
+  return {
+    schema: "thehivecomb.bench.report.v1", suite: manifest.suite, host: manifest.host, host_version: manifest.host_version, models, date: manifest.created_at, command: manifest.command,
+    finished: manifest.finished_at !== null, counted_split: "test", arms, differences, notes,
+  };
+}
+
+const seconds = (ms: number | null) => (ms === null ? "n/a" : `${Math.round(ms / 100) / 10}s`);
+
+export function reportMarkdown(report: Report): string {
+  const lines = [
+    `# TheHiveComb bench report: suite ${report.suite}`,
+    "",
+    `- Host: ${report.host} ${report.host_version}`,
+    `- Model: ${report.models.length > 0 ? report.models.join(", ") : "none recorded"}`,
+    `- Date: ${report.date}`,
+    `- Counted: test split only. Rates are k/n (percent) with a Wilson 95% interval.`,
+    `- Command: \`${report.command}\``,
+    "",
+    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Errors |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+  ];
+  for (const arm of report.arms) {
+    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | |`); continue; }
+    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${arm.errors} |`);
+  }
+  lines.push("", "## Differences called", "", ...(report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
+  lines.push("", "## Notes", "", ...(report.notes.length > 0 ? report.notes.map((line) => `- ${line}`) : ["- none"]), "");
+  return lines.join("\n");
+}
+
+/** Reads a run directory, recomputes the report from its records, and writes report.md and report.json beside them. */
+export async function reportRun(runDir: string): Promise<{ report: Report; markdown: string } | string> {
+  const manifest = await readManifest(runDir);
+  if (!manifest) return `${runDir} is not a bench run directory (no readable run.json).`;
+  const tasks = await readTasks(path.join(runDir, "tasks.jsonl")).catch(() => null);
+  if (!tasks) return `${runDir} has no readable tasks.jsonl, so the targets are unknown.`;
+  const report = buildReport(manifest, await readRecords(runDir), tasks);
+  const markdown = reportMarkdown(report);
+  await fs.writeFile(path.join(runDir, "report.md"), markdown);
+  await fs.writeFile(path.join(runDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  return { report, markdown };
+}

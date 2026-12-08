@@ -57,6 +57,11 @@ async function main(argv: string[]): Promise<number> {
     return runInit(rest);
   }
 
+  if (command === "bench") {
+    const { runBench } = await import("./bench/cli.js");
+    return runBench(rest);
+  }
+
   if (command === "v2") {
     if (rest[0] === "gateway") {
       const { runGatewayCommand } = await import("./gateway/cli.js");
@@ -388,6 +393,8 @@ function parseHandoffArgs(argv: string[]): ParsedHandoffArgs {
 const usage = [
   "Usage: thehivecomb init [--dry-run] [--json] [--vault-root <dir>] [--gateway-dir <dir>] [--port <n>]",
   "         Start the gateway, make a sample vault if you have none, connect Claude Code and Codex, and prove a skill loads.",
+  "       thehivecomb bench doctor | run | report <run-dir> | suite",
+  "         Measure whether an agent finds and loads the right skill, across ways of serving the same skills: run `thehivecomb bench --help`.",
   "       thehivecomb v2 gateway <operation> --gateway-dir <dir> --json [flags]",
   "         serve, autostart, install, uninstall, enroll and more: run `thehivecomb v2 gateway --help`.",
   "       thehivecomb inventory --json [--no-default-roots] [--source-manifest [provider-id=]<path>] [--native-security-evidence <path>] [--provenance-ledger <path>] [--codex-root <path>] [--agents-root <path>] [--claude-root <path>] [--project-root <path>] [--plugin-root <path>] [--custom-root [label=]<path>]",

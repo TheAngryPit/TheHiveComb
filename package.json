@@ -18,6 +18,7 @@
   },
   "files": [
     "bin/",
+    "bench/",
     "dist/src/",
     "integrations/openclaw/",
     "scripts/set-typesafe-key.sh",
