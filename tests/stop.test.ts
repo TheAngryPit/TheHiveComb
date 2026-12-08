@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { plistText } from '../src/gateway/autostart.js';
+import { isRecord } from './fixtures/is-record.js';
+
+const refusingLaunchctl = `#!/bin/sh
+if [ "$1" = print ]; then exit 113; fi
+if [ "$1" = bootstrap ]; then exit 5; fi
+exit 2
+`;
+
+const loadedLaunchctl = `#!/bin/sh
+case "$1" in
+  print) [ -f "$FIXTURE_LOADED" ] || exit 113; printf 'path = %s\\nstate = running\\n' "$FIXTURE_PLIST"; exit 0 ;;
+  bootout) rm -f "$FIXTURE_LOADED"; exit 0 ;;
+esac
+exit 2
+`;
+
+type Machine = { scratch: string; home: string; gateway: string; agents: string; port: number; label: string; env: NodeJS.ProcessEnv; bin: string };
+
+function unusedPort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      const port = address !== null && typeof address === 'object' ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function answers(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    const done = (value: boolean) => { socket.destroy(); resolve(value); };
+    socket.setTimeout(500, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+const exists = (file: string) => fs.lstat(file).then(() => true, () => false);
+
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+async function cleanMachine(t: TestContext, launchctl = refusingLaunchctl): Promise<Machine> {
+  const scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stop-')));
+  const home = path.join(scratch, 'home');
+  const bin = path.join(scratch, 'bin');
+  await fs.mkdir(bin, { recursive: true });
+  await fs.mkdir(home, { recursive: true });
+  await fs.writeFile(path.join(bin, 'launchctl'), launchctl, { mode: 0o700 });
+  const machine: Machine = {
+    scratch, home, bin,
+    gateway: path.join(home, '.theangryskills', 'gateway'),
+    agents: path.join(home, 'Library', 'LaunchAgents'),
+    port: await unusedPort(),
+    label: `com.theangryskills.gateway.${path.basename(scratch)}`,
+    env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, FIXTURE_LOADED: path.join(scratch, 'loaded'), FIXTURE_PLIST: path.join(home, 'Library', 'LaunchAgents', `com.theangryskills.gateway.${path.basename(scratch)}.plist`) },
+  };
+  t.after(async () => {
+    const pid = Number(await fs.readFile(path.join(machine.gateway, 'init-gateway.pid'), 'utf8').catch(() => ''));
+    if (Number.isInteger(pid) && pid > 0) { try { process.kill(pid); } catch { } }
+    await fs.rm(scratch, { recursive: true, force: true });
+  });
+  return machine;
+}
+
+function cli(machine: Machine, args: string[]) {
+  const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), ...args], { cwd: machine.scratch, encoding: 'utf8', timeout: 60_000, env: machine.env });
+  const body: unknown = child.stdout.trim() === '' ? null : JSON.parse(child.stdout.trim().split('\n')[0] ?? '');
+  assert.ok(isRecord(body), child.stdout + child.stderr);
+  return { exit: child.status, body };
+}
+
+const startedInBackground = (machine: Machine) => cli(machine, ['init', '--hosts', 'none', '--gateway-dir', machine.gateway, '--port', String(machine.port),
+  '--label', machine.label, '--launch-agents-dir', machine.agents, '--json']);
+const stop = (machine: Machine) => cli(machine, ['v2', 'gateway', 'stop', '--gateway-dir', machine.gateway, '--label', machine.label, '--launch-agents-dir', machine.agents, '--json']);
+
+test('stop ends a gateway that init started in the background, and a second stop finds nothing to do', async (t) => {
+  const machine = await cleanMachine(t);
+  const started = startedInBackground(machine);
+  assert.equal(isRecord(started.body.gateway) ? started.body.gateway.mode : null, 'background', JSON.stringify(started.body));
+  assert.equal(await answers(machine.port), true);
+  const pid = Number((await fs.readFile(path.join(machine.gateway, 'init-gateway.pid'), 'utf8')).trim());
+
+  const first = stop(machine);
+  assert.equal(first.exit, 0, JSON.stringify(first.body));
+  assert.equal(first.body.reason, 'gateway_stopped');
+  assert.deepEqual(first.body.background, { state: 'stopped', pid });
+  assert.equal(await answers(machine.port), false, 'the port is free again');
+  assert.equal(alive(pid), false);
+  assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
+
+  const second = stop(machine);
+  assert.equal(second.exit, 0, JSON.stringify(second.body));
+  assert.equal(second.body.reason, 'nothing_to_stop');
+});
+
+test('stop never signals a process that is not our gateway, even if the pid file names it', async (t) => {
+  const machine = await cleanMachine(t);
+  await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
+  const stranger = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  t.after(() => { stranger.kill(); });
+  const pid = stranger.pid;
+  assert.ok(pid !== undefined);
+  await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
+
+  const result = stop(machine);
+  assert.equal(result.exit, 0, JSON.stringify(result.body));
+  assert.equal(result.body.reason, 'nothing_to_stop');
+  assert.deepEqual(result.body.background, { state: 'not_ours', pid });
+  assert.equal(alive(pid), true, 'the other program is still running');
+  assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false, 'the stale pid file is gone');
+});
+
+test('stop also unloads the login agent when launchd has it', { skip: process.platform !== 'darwin' }, async (t) => {
+  const machine = await cleanMachine(t, loadedLaunchctl);
+  const plist = path.join(machine.agents, `${machine.label}.plist`);
+  await fs.mkdir(machine.agents, { recursive: true });
+  await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
+  await fs.writeFile(plist, plistText({ label: machine.label, args: [process.execPath, 'cli.js', 'v2', 'gateway', 'serve'], gatewayDir: machine.gateway }));
+  await fs.writeFile(path.join(machine.scratch, 'loaded'), '');
+
+  const result = stop(machine);
+  assert.equal(result.exit, 0, JSON.stringify(result.body));
+  assert.equal(result.body.reason, 'gateway_stopped');
+  assert.equal(isRecord(result.body.autostart) ? result.body.autostart.reason : null, 'autostart_disabled');
+  assert.equal(await exists(plist), false, 'the login agent file is gone');
+  assert.equal(await exists(path.join(machine.scratch, 'loaded')), false, 'launchd no longer has the job');
+});
