@@ -21,6 +21,8 @@ export type ArmReport = {
   agreement: { agreeing: number; tasks: number } | null;
   median_duration_ms: number | null;
   median_tool_calls: number | null;
+  median_tokens: number | null;
+  tokens_reported: number;
 };
 
 export type Report = {
@@ -38,6 +40,7 @@ export type Report = {
   arms: ArmReport[];
   differences: string[];
   notes: string[];
+  does_not_measure: string[];
 };
 
 const lastWins = (records: TrialRecord[]): TrialRecord[] => {
@@ -66,6 +69,7 @@ const agreementOf = (clean: TrialRecord[], targets: Map<string, Task>, trials: n
 function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>, trials: number): ArmReport {
   const mine = records.filter((record) => record.arm === status.id && targets.get(record.task)?.split === "test");
   const clean = mine.filter((record) => record.error_class !== "infrastructure");
+  const tokenValues = clean.flatMap((record) => (record.tokens === null ? [] : [record.tokens]));
   const withTarget = clean.filter((record) => targets.get(record.task)?.target != null);
   const noTarget = clean.filter((record) => targets.get(record.task)?.target === null);
   const right = withTarget.filter((record) => record.loaded.includes(targets.get(record.task)?.target ?? ""));
@@ -76,6 +80,7 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
     miss_causes: countCauses(withTarget), agreement: agreementOf(clean, targets, trials),
     right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
     median_duration_ms: median(clean.map((record) => record.duration_ms)), median_tool_calls: median(clean.map((record) => record.tool_calls)),
+    median_tokens: median(tokenValues), tokens_reported: tokenValues.length,
   };
 }
 
@@ -125,9 +130,18 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (models.length > 1) notes.push(`More than one model name appears in the records (${models.join(", ")}); the arms may not have used the same model.`);
   return {
     schema: "thehivecomb.bench.report.v1", suite: manifest.suite, host: manifest.host, host_version: manifest.host_version, models, date: manifest.created_at, command: manifest.command,
-    finished: manifest.finished_at !== null, counted_split: "test", trials_per_task: manifest.trials, min_turn_ms: manifest.min_turn_ms, arms, differences, notes,
+    does_not_measure: doesNotMeasure(manifest, arms), finished: manifest.finished_at !== null, counted_split: "test", trials_per_task: manifest.trials, min_turn_ms: manifest.min_turn_ms, arms, differences, notes,
   };
 }
+
+const doesNotMeasure = (manifest: RunManifest, arms: ArmReport[]): string[] => [
+  "Task success: a load is not a correct answer, and every trial is a planning-only turn, so nothing here says the work would have been done well.",
+  "Token cost: no price or spend is measured. Tokens are shown only as the host's own input plus output count, when its stream reports one.",
+  `Hosts other than ${manifest.host} ${manifest.host_version}: one host and one model were run, and the numbers do not carry over to another host or model.`,
+  ...arms.filter((arm) => arm.status === "not_run").map((arm) => `${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`),
+];
+
+const tokensText = (arm: ArmReport) => (arm.median_tokens === null ? "not reported by host" : `${arm.median_tokens}${arm.tokens_reported < arm.trials ? ` (from ${arm.tokens_reported} of ${arm.trials} trials)` : ""}`);
 
 const seconds = (ms: number | null) => (ms === null ? "n/a" : `${Math.round(ms / 100) / 10}s`);
 
@@ -143,12 +157,12 @@ export function reportMarkdown(report: Report): string {
     `- Limits: a trial that took under ${report.min_turn_ms} ms or made no host turn is an infrastructure error, never a result.`,
     `- Command: \`${report.command}\``,
     "",
-    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Infrastructure errors | Outcome endings |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Arm | Right skill loaded | Clean miss | Wrong load | Median time | Median tool calls | Median tokens (input+output) | Infrastructure errors | Outcome endings |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const arm of report.arms) {
-    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | | |`); continue; }
-    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${arm.infrastructure_errors} | ${arm.outcome_endings} |`);
+    if (arm.status === "not_run") { lines.push(`| ${arm.id} | not_run | not_run | not_run | | | | | |`); continue; }
+    lines.push(`| ${arm.id} | ${formatRate(arm.right_skill_loaded)} | ${formatRate(arm.clean_miss)} | ${formatRate(arm.wrong_load)} | ${seconds(arm.median_duration_ms)} | ${arm.median_tool_calls ?? "n/a"} | ${tokensText(arm)} | ${arm.infrastructure_errors} | ${arm.outcome_endings} |`);
   }
   lines.push(
     "", "## Why the target was not loaded", "",
@@ -163,6 +177,7 @@ export function reportMarkdown(report: Report): string {
     lines.push(arm.agreement === null ? `- ${arm.id}: no task has two counted trials` : `- ${arm.id}: every trial agrees on ${arm.agreement.agreeing} of ${arm.agreement.tasks} tasks (${percent(arm.agreement.agreeing / arm.agreement.tasks)}); a trial agrees when it either loads the target or, on a no-target task, loads nothing`);
   }
   lines.push("", "## Differences called", "", ...(report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
+  lines.push("", "## What this does not measure", "", ...report.does_not_measure.map((line) => `- ${line}`));
   lines.push("", "## Notes", "", ...(report.notes.length > 0 ? report.notes.map((line) => `- ${line}`) : ["- none"]), "");
   return lines.join("\n");
 }

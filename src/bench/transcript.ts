@@ -10,10 +10,17 @@ export type Parsed = {
   ended: boolean;
   maxTurns: boolean;
   turns: number;
+  tokens: number | null;
   mcpServers: Array<{ name: string; status: string }> | null;
 };
 
-const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, mcpServers: null });
+const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null });
+
+const usageTokens = (usage: unknown): number | null => {
+  if (!isRecord(usage)) return null;
+  const { input_tokens: input, output_tokens: output } = usage;
+  return typeof input === "number" && typeof output === "number" && Number.isFinite(input) && Number.isFinite(output) ? input + output : null;
+};
 
 const lines = (text: string): unknown[] => text.split("\n").flatMap((line) => {
   const trimmed = line.trim();
@@ -54,6 +61,7 @@ function parseClaude(events: unknown[]): Parsed {
     }
     if (event.type === "result") {
       parsed.ended = true;
+      parsed.tokens = usageTokens(event.usage);
       if (event.subtype === "error_max_turns") parsed.maxTurns = true;
       if (typeof event.result === "string") parsed.answer = event.result;
       if (event.is_error === true) parsed.failed = typeof event.result === "string" && event.result !== "" ? event.result.slice(0, 300) : "host reported an error";
@@ -70,7 +78,11 @@ function parseCodex(events: unknown[]): Parsed {
   for (const event of events) {
     if (!isRecord(event)) continue;
     if (typeof event.model === "string") parsed.model = event.model;
-    if (event.type === "turn.completed") parsed.ended = true;
+    if (event.type === "turn.completed") {
+      parsed.ended = true;
+      const used = usageTokens(event.usage);
+      if (used !== null) parsed.tokens = (parsed.tokens ?? 0) + used;
+    }
     if (event.type === "turn.failed" || event.type === "error") {
       const detail = isRecord(event.error) && typeof event.error.message === "string" ? event.error.message : typeof event.message === "string" ? event.message : "host reported an error";
       parsed.failed = detail.slice(0, 300);
