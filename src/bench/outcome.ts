@@ -26,6 +26,7 @@ export function classifyEnding({ timedOut, timeoutSeconds, durationMs, minTurnMs
     return !server ? [`MCP server ${name} was not reported by the host`] : server.status === "connected" ? [] : [`MCP server ${name} ${server.status}`];
   });
   if (parsed.mcpServers !== null && lost.length > 0) return infrastructure(lost.join("; "));
+  if (timedOut && parsed.turns === 0) return infrastructure(`the host made no host turn before the ${timeoutSeconds}s timeout: it hung or never started`);
   if (timedOut) return outcome(`timeout after ${timeoutSeconds}s`);
   const detail = parsed.failed ?? lastLine(stderr);
   if (exit === null) return infrastructure(detail || "the host could not be started");
