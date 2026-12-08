@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { skillrouterInstruction } from "./arms.js";
 import { minPlausibleTurnMs } from "./outcome.js";
-import { median, formatRate, rate, separated, type Rate } from "./stats.js";
+import { median, formatRate, percent, rate, separated, type Rate } from "./stats.js";
 import { readManifest, readRecords, trialKey } from "./records.js";
 import { readTasks } from "./suite.js";
 import { type ArmId, type ArmStatus, type MissCause, type RunManifest, type Task, type TrialRecord } from "./types.js";
@@ -18,6 +18,7 @@ export type ArmReport = {
   clean_miss: Rate;
   wrong_load: Rate;
   miss_causes: Record<MissCause, number>;
+  agreement: { agreeing: number; tasks: number } | null;
   median_duration_ms: number | null;
   median_tool_calls: number | null;
 };
@@ -32,6 +33,7 @@ export type Report = {
   command: string;
   finished: boolean;
   counted_split: "test";
+  trials_per_task: number;
   min_turn_ms: number;
   arms: ArmReport[];
   differences: string[];
@@ -49,7 +51,19 @@ const countCauses = (records: TrialRecord[]): Record<MissCause, number> => {
   return { no_search: count("no_search"), not_surfaced: count("not_surfaced"), surfaced_not_loaded: count("surfaced_not_loaded"), wrong_load: count("wrong_load") };
 };
 
-function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>): ArmReport {
+const agreementOf = (clean: TrialRecord[], targets: Map<string, Task>, trials: number): { agreeing: number; tasks: number } | null => {
+  if (trials < 2) return null;
+  const byTask = new Map<string, boolean[]>();
+  for (const record of clean) {
+    const target = targets.get(record.task)?.target ?? null;
+    const hit = target === null ? record.loaded.length === 0 : record.loaded.includes(target);
+    byTask.set(record.task, [...(byTask.get(record.task) ?? []), hit]);
+  }
+  const repeated = [...byTask.values()].filter((hits) => hits.length >= 2);
+  return repeated.length === 0 ? null : { agreeing: repeated.filter((hits) => hits.every((hit) => hit === hits[0])).length, tasks: repeated.length };
+};
+
+function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>, trials: number): ArmReport {
   const mine = records.filter((record) => record.arm === status.id && targets.get(record.task)?.split === "test");
   const clean = mine.filter((record) => record.error_class !== "infrastructure");
   const withTarget = clean.filter((record) => targets.get(record.task)?.target != null);
@@ -59,7 +73,7 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
   const missed = noTarget.filter((record) => record.loaded.length === 0);
   return {
     id: status.id, status: status.status, ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
-    miss_causes: countCauses(withTarget),
+    miss_causes: countCauses(withTarget), agreement: agreementOf(clean, targets, trials),
     right_skill_loaded: rate(right.length, withTarget.length), clean_miss: rate(missed.length, noTarget.length), wrong_load: rate(wrong.length, withTarget.length),
     median_duration_ms: median(clean.map((record) => record.duration_ms)), median_tool_calls: median(clean.map((record) => record.tool_calls)),
   };
@@ -78,7 +92,7 @@ const metrics: Array<{ key: "right_skill_loaded" | "clean_miss" | "wrong_load"; 
 export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], tasks: Task[]): Report {
   const records = lastWins(allRecords);
   const targets = new Map(tasks.map((task) => [task.id, task]));
-  const arms = manifest.arms.map((status) => armReport(status, records, targets));
+  const arms = manifest.arms.map((status) => armReport(status, records, targets, manifest.trials));
   const ran = arms.filter((arm) => arm.status === "run");
   const differences: string[] = [];
   const blockers = [
@@ -111,7 +125,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (models.length > 1) notes.push(`More than one model name appears in the records (${models.join(", ")}); the arms may not have used the same model.`);
   return {
     schema: "thehivecomb.bench.report.v1", suite: manifest.suite, host: manifest.host, host_version: manifest.host_version, models, date: manifest.created_at, command: manifest.command,
-    finished: manifest.finished_at !== null, counted_split: "test", min_turn_ms: manifest.min_turn_ms, arms, differences, notes,
+    finished: manifest.finished_at !== null, counted_split: "test", trials_per_task: manifest.trials, min_turn_ms: manifest.min_turn_ms, arms, differences, notes,
   };
 }
 
@@ -125,6 +139,7 @@ export function reportMarkdown(report: Report): string {
     `- Model: ${report.models.length > 0 ? report.models.join(", ") : "none recorded"}`,
     `- Date: ${report.date}`,
     `- Counted: test split only. Rates are k/n (percent) with a Wilson 95% interval.`,
+    `- Trials per task: ${report.trials_per_task}`,
     `- Limits: a trial that took under ${report.min_turn_ms} ms or made no host turn is an infrastructure error, never a result.`,
     `- Command: \`${report.command}\``,
     "",
@@ -141,6 +156,12 @@ export function reportMarkdown(report: Report): string {
     "| Arm | no_search | not_surfaced | surfaced_not_loaded | wrong_load |", "| --- | --- | --- | --- | --- |",
   );
   for (const arm of report.arms) if (arm.status === "run") lines.push(`| ${arm.id} | ${arm.miss_causes.no_search} | ${arm.miss_causes.not_surfaced} | ${arm.miss_causes.surfaced_not_loaded} | ${arm.miss_causes.wrong_load} |`);
+  lines.push("", "## Run-to-run agreement", "");
+  if (report.trials_per_task < 2) lines.push("- one trial per task, so run-to-run noise is not measured: a rate from one trial per task cannot show how much a rerun would move it.");
+  for (const arm of report.arms) {
+    if (arm.status !== "run" || report.trials_per_task < 2) continue;
+    lines.push(arm.agreement === null ? `- ${arm.id}: no task has two counted trials` : `- ${arm.id}: every trial agrees on ${arm.agreement.agreeing} of ${arm.agreement.tasks} tasks (${percent(arm.agreement.agreeing / arm.agreement.tasks)}); a trial agrees when it either loads the target or, on a no-target task, loads nothing`);
+  }
   lines.push("", "## Differences called", "", ...(report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
   lines.push("", "## Notes", "", ...(report.notes.length > 0 ? report.notes.map((line) => `- ${line}`) : ["- none"]), "");
   return lines.join("\n");
