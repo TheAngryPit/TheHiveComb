@@ -8,6 +8,11 @@ export function hostSearchDirs(home: string | null = trustedAccountHome()): stri
   return [...homeDirs, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
 }
 
+/** The folders on PATH first, then the usual install folders: what a person typing the command would run. */
+export function interactiveSearchDirs(pathValue: string = process.env.PATH ?? ""): string[] {
+  return [...pathValue.split(path.delimiter).filter((dir) => path.isAbsolute(dir)), ...hostSearchDirs()];
+}
+
 export async function resolveHostBinary(name: string, dirs: string[] = hostSearchDirs()): Promise<string | null> {
   for (const dir of dirs) {
     if (!path.isAbsolute(dir)) continue;

@@ -4,7 +4,7 @@ import net from "node:net";
 import path from "node:path";
 import { defaultLabel, defaultLaunchAgentsDir, enableAutostart, type AutostartResult } from "./gateway/autostart.js";
 import type { TargetOptions } from "./gateway/cli.js";
-import { resolveHostBinary } from "./gateway/host-binary.js";
+import { interactiveSearchDirs, resolveHostBinary } from "./gateway/host-binary.js";
 import type { InstallResult } from "./gateway/install-common.js";
 import { enrollHarness, prepareGatewayDir, readRegistry, revokeHarness } from "./gateway/registry.js";
 import { commandLine, serveArgs } from "./gateway/serve-command.js";
@@ -116,8 +116,14 @@ async function startGateway(options: Options): Promise<Gateway> {
   };
 }
 
+async function installedVault(gatewayDir: string, target: Connectable): Promise<string | null> {
+  const receipt: unknown = JSON.parse(await fs.readFile(path.join(gatewayDir, "installs", `${target}.json`), "utf8").catch(() => "null"));
+  const id = isRecord(receipt) && typeof receipt.harness_id === "string" ? receipt.harness_id : null;
+  return (await readRegistry(gatewayDir)).find((entry) => entry.id === id)?.vault_root ?? null;
+}
+
 async function connect(target: Connectable, options: Options, vault: Vault): Promise<Host> {
-  const bin = target === "claude" ? options.claudeBin ?? await resolveHostBinary("claude") : options.codexBin ?? await resolveHostBinary("codex");
+  const bin = target === "claude" ? options.claudeBin ?? await resolveHostBinary("claude", interactiveSearchDirs()) : options.codexBin ?? await resolveHostBinary("codex", interactiveSearchDirs());
   if (!bin) return { status: "not_found", next: `install ${hostNames[target]} and run init again` };
   const receipt = path.join(options.gatewayDir, "installs", `${target}.json`);
   if (options.dryRun) return { status: (await fs.stat(receipt).then(() => true, () => false)) ? "already_connected" : "would_connect", bin };
@@ -132,14 +138,20 @@ async function connect(target: Connectable, options: Options, vault: Vault): Pro
     : (await import("./gateway/install-codex.js")).installCodex;
   const result = await run(install, true);
   if (result.status === "ok") return { status: "connected", bin };
-  if (result.reason === "already_installed") return { status: "already_connected", bin };
-  return { status: "failed", reason: result.reason, bin, next: typeof result.next === "string" ? result.next : `run: thehivecomb v2 gateway install --target ${target} --gateway-dir ${options.gatewayDir} --vault-root ${vault.root} --json` };
+  if (result.reason === "already_installed") {
+    const connectedTo = await installedVault(options.gatewayDir, target);
+    if (connectedTo && connectedTo !== await fs.realpath(vault.root)) {
+      return { status: "failed", reason: "connected_to_another_vault", bin, next: `${hostNames[target]} still reads ${connectedTo}. To switch it: ${commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", target, "--gateway-dir", options.gatewayDir, "--json"])}, then run thehivecomb init again` };
+    }
+    return { status: "already_connected", bin };
+  }
+  return { status: "failed", reason: result.reason, bin, next: typeof result.next === "string" ? result.next : `run: ${commandLine(["thehivecomb", "v2", "gateway", "install", "--target", target, "--gateway-dir", options.gatewayDir, "--vault-root", vault.root, "--port", String(options.port), "--json", "--apply"])}` };
 }
 
 async function report(target: (typeof reportOnly)[number], options: Options, vault: Vault): Promise<Host | null> {
-  const bin = await resolveHostBinary(target);
+  const bin = await resolveHostBinary(target, interactiveSearchDirs());
   if (!bin) return null;
-  return { status: "found_not_changed", bin, next: `thehivecomb v2 gateway install --target ${target} --gateway-dir ${options.gatewayDir} --vault-root ${vault.root} --port ${options.port} --json --apply` };
+  return { status: "found_not_changed", bin, next: commandLine(["thehivecomb", "v2", "gateway", "install", "--target", target, "--gateway-dir", options.gatewayDir, "--vault-root", vault.root, "--port", String(options.port), "--json", "--apply"]) };
 }
 
 async function firstSkill(root: string): Promise<string | null> {

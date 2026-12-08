@@ -291,3 +291,16 @@ test('a receipt cannot point the token file anywhere but where this gateway keep
     assert.equal(uninstall(env).exit, 0);
   });
 });
+
+test('when Claude Code cannot reach the gateway, the start command the install suggests is one the CLI accepts', async () => {
+  await withEnv({ serve: false }, async (env) => {
+    assert.equal(uninstall(env).exit, 0);
+    const result = install(env);
+    assert.equal(result.body.reason, 'installed_gateway_unreachable');
+    const suggested = /`thehivecomb (v2 gateway autostart[^`]*)`/.exec(text(result.body.next));
+    assert.ok(suggested?.[1], text(result.body.next));
+    const command = suggested[1].replace(/ --apply$/, '');
+    const preview = spawnSync('/bin/sh', ['-c', `'${process.execPath}' dist/src/cli.js ${command}`], { encoding: 'utf8' });
+    assert.equal(preview.status, 0, command + preview.stdout + preview.stderr);
+  });
+});

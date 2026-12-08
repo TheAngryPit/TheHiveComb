@@ -2,6 +2,7 @@ import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { hostHome } from "../home.js";
 import { resolveHostBinary } from "./host-binary.js";
+import { commandLine } from "./serve-command.js";
 import { chosenHome, createFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, plainDirectory, readReceipt, receiptPath, removeFiles, removeTokenFile, resolveLanding, runHost, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
 import { exists } from "./owned-file.js";
 import { hashToken, revokeHarness } from "./registry.js";
@@ -145,7 +146,7 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
           ...common, status: "degraded", reason: "installed_gateway_unreachable",
           next: options.remote
             ? `Installed, but Claude Code cannot reach the gateway at ${plan.url}. Start the SSH tunnel to it (${options.serveCommand}), then check that \`claude mcp list\` shows ${plan.mcpName} as connected.`
-            : `Installed, but Claude Code cannot reach the gateway at ${plan.url}. Start it (\`thehivecomb v2 gateway autostart --apply\`, or in a terminal: ${options.serveCommand}), then check that \`claude mcp list\` shows ${plan.mcpName} as connected.`,
+            : `Installed, but Claude Code cannot reach the gateway at ${plan.url}. Start it (\`${commandLine(["thehivecomb", "v2", "gateway", "autostart", "--gateway-dir", options.gatewayDir, "--port", String(options.port), "--json", "--apply"])}\`, or in a terminal: ${options.serveCommand}), then check that \`claude mcp list\` shows ${plan.mcpName} as connected.`,
         };
       }
       return { ...common, note: `Start a new Claude Code session. If the MCP server shows as failed, the gateway is not running: ${options.serveCommand}` };

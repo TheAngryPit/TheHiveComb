@@ -169,3 +169,28 @@ test('init uses the vault it is given, and without a host to connect it says so 
   assert.equal(await exists(path.join(machine.home, '.theangryskills', 'sample-vault')), false);
   assert.deepEqual(await fs.readdir(machine.claudeConfig), [], 'Claude Code is untouched');
 });
+
+test('init finds Codex anywhere on PATH, not only in the usual install folders', async (t) => {
+  const machine = await cleanMachine(t);
+  machine.hostFlags = machine.hostFlags.filter((flag, i, all) => flag !== '--codex-bin' && all[i - 1] !== '--codex-bin');
+  const run = init(machine, ['--hosts', 'codex']);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const body = report(run.stdout);
+  assert.equal(field(body, 'hosts', 'codex', 'status'), 'connected', run.stdout);
+  assert.equal(field(body, 'hosts', 'codex', 'bin'), path.join(machine.scratch, 'bin', 'codex'));
+});
+
+test('init with a different vault does not claim a host already connected to the old vault is ready', async (t) => {
+  const machine = await cleanMachine(t);
+  assert.equal(init(machine, ['--hosts', 'codex']).exit, 0);
+  const vault = path.join(machine.scratch, 'other vault');
+  await fs.mkdir(path.join(vault, 'alpha-design'), { recursive: true });
+  await fs.writeFile(path.join(vault, 'alpha-design', 'SKILL.md'), '---\nname: alpha-design\ndescription: Polish landing page typography and layout\n---\n# alpha-design\n');
+  const run = init(machine, ['--hosts', 'codex', '--vault-root', vault]);
+  assert.equal(run.exit, 1, run.stdout + run.stderr);
+  const body = report(run.stdout);
+  assert.equal(field(body, 'hosts', 'codex', 'status'), 'failed', run.stdout);
+  assert.equal(field(body, 'hosts', 'codex', 'reason'), 'connected_to_another_vault');
+  assert.match(String(field(body, 'hosts', 'codex', 'next')), /uninstall --target codex/);
+  assert.equal(await loadWithInstalledToken(machine, 'codex', 'meeting checklist'), 'meeting-checklist', 'Codex still reads the vault it was connected to');
+});
