@@ -17,8 +17,6 @@ export type BenchOptions = {
   retryErrors: boolean;
   skipAuthCheck: boolean;
   bins: { claude?: string; codex?: string; executor?: string; skillrouter?: string };
-  executorApp: string | null;
-  executorHost: string | null;
   codexAuthFile: string | null;
   reportPath: string | null;
   positional: string[];
@@ -26,7 +24,7 @@ export type BenchOptions = {
 
 const valueFlags = [
   "--host", "--arms", "--trials", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--claude-bin", "--codex-bin",
-  "--executor-bin", "--skillrouter-bin", "--executor-app", "--executor-host", "--codex-auth-file", "--report",
+  "--executor-bin", "--skillrouter-bin", "--codex-auth-file", "--report",
 ];
 const booleanFlags = ["--dry-run", "--json", "--retry-errors", "--skip-auth-check"];
 
@@ -71,7 +69,7 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
     model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: absolute("--suite") ?? null, dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
     maxTrials, timeoutSeconds: timeout, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
     bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-    executorApp: values.get("--executor-app") ?? null, executorHost: values.get("--executor-host") ?? null, codexAuthFile: absolute("--codex-auth-file") ?? null,
+    codexAuthFile: absolute("--codex-auth-file") ?? null,
     reportPath: absolute("--report") ?? null, positional,
   };
 }

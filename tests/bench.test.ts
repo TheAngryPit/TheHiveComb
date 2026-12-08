@@ -145,7 +145,7 @@ test('doctor says which arms can run here and why the others cannot', async (t) 
   const arms = new Map(host.arms.filter(isRecord).map((arm) => [String(arm.id), arm]));
   for (const id of ['native', 'native-index', 'comb', 'comb-hook']) assert.equal(arms.get(id)?.ok, true, id);
   assert.equal(arms.get('executor')?.ok, false);
-  assert.match(String(arms.get('executor')?.reason), /not installed/);
+  assert.match(String(arms.get('executor')?.reason), /skills-tool path not built/);
   assert.equal(arms.get('skillrouter')?.ok, false);
   assert.equal(arms.get('skillrouter')?.install, 'npm i -g @originkit/skillrouter');
   assert.deepEqual(isRecord(host.auth) ? host.auth.ok : null, true);
@@ -158,7 +158,7 @@ test('doctor says which arms can run here and why the others cannot', async (t) 
   assert.equal(codexHook?.ok, false);
   assert.match(String(codexHook?.reason), /\/hooks/);
   const text = bench(machine, ['doctor', '--host', 'claude', ...machine.hostFlags]);
-  assert.match(text.stdout, /executor\s+not_run: executor is not installed/);
+  assert.match(text.stdout, /executor\s+not_run: skills-tool path not built/);
 });
 
 test('a dry run prints the plan and the number of host calls and writes nothing', async (t) => {
@@ -168,7 +168,7 @@ test('a dry run prints the plan and the number of host calls and writes nothing'
   assert.equal(run.exit, 0, run.stderr);
   assert.match(run.stdout, /dry run: nothing was run and nothing was written/);
   assert.match(run.stdout, /Host calls   63 \(7 tasks x 3 arms x 3 trials\)/);
-  assert.match(run.stdout, /executor \(not_run: executor is not installed\)/);
+  assert.match(run.stdout, /executor \(not_run: skills-tool path not built\)/);
   assert.equal(await exists(out), false);
   assert.deepEqual(await fs.readdir(machine.scratch).then((names) => names.filter((name) => name === 'bench-runs')), []);
   const json = bench(machine, ['run', '--host', 'claude', '--trials', '2', '--split', 'all', '--dry-run', '--json', '--out', out, ...flagsFor(machine)]);
@@ -210,7 +210,7 @@ test('a run produces records, transcripts and a report recomputed from them, in 
   assert.ok(isRecord(manifest) && Array.isArray(manifest.arms));
   const executor = manifest.arms.filter(isRecord).find((arm) => arm.id === 'executor');
   assert.equal(executor?.status, 'not_run');
-  assert.match(String(executor?.reason), /executor is not installed/);
+  assert.match(String(executor?.reason), /skills-tool path not built/);
   assert.match(String(manifest.command), /^thehivecomb bench run /);
   assert.notEqual(manifest.finished_at, null);
 
@@ -241,7 +241,7 @@ test('a run produces records, transcripts and a report recomputed from them, in 
   const markdown = await fs.readFile(path.join(out, 'report.md'), 'utf8');
   assert.match(markdown, /\| native \| 10\/10 \(100%\)/);
   assert.match(markdown, /\| executor \| not_run/);
-  assert.match(markdown, /executor did not run: executor is not installed/);
+  assert.match(markdown, /executor did not run: skills-tool path not built/);
   assert.match(markdown, /Host: claude 2\.1\.334/);
 
   const log = await jsonLines(machine.envLog);

@@ -16,8 +16,6 @@ export type ArmOptions = {
   env: NodeJS.ProcessEnv;
   extraEnvNames: string[];
   codexAuthFile: string | null;
-  executorApp: string | null;
-  executorHost: string | null;
 };
 
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; workRoot: string; options: ArmOptions };
@@ -144,15 +142,6 @@ async function setupSkillrouter(context: ArmContext): Promise<ArmRuntime> {
   return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["skill-router"], stop: nothingToStop };
 }
 
-async function setupExecutor(context: ArmContext): Promise<ArmRuntime> {
-  const prepared = await prepare(context);
-  const bin = context.bins.executor;
-  const { executorApp, executorHost } = context.options;
-  if (!bin || !executorApp || !executorHost) throw new Error("executor_not_configured");
-  await registerStdio(context, prepared, "executor", bin, ["mcp", "--host", executorHost], { HOME: prepared.home, EXECUTOR_HOST: executorHost });
-  return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["executor"], stop: nothingToStop };
-}
-
 const always = (): Availability => ({ ok: true });
 
 export const adapters: ArmAdapter[] = [
@@ -167,13 +156,9 @@ export const adapters: ArmAdapter[] = [
     setup: (context) => setupComb(context, true),
   },
   {
-    id: "executor", summary: "Executor over MCP, serving the suite through an Executor app",
-    availability: (_host, bins, options) => {
-      if (!bins.executor) return { ok: false, reason: "executor is not installed", install: "install Executor with its own installer (npm package `executor`), then run doctor again" };
-      if (!options.executorApp || !options.executorHost) return { ok: false, reason: "Executor serves skills that an Executor app ships, and the bench does not publish apps to your Executor or touch its background service. Publish the suite skills as an app yourself, then pass --executor-app <slug> and --executor-host <origin>." };
-      return { ok: true };
-    },
-    setup: setupExecutor,
+    id: "executor", summary: "Executor over MCP through its skills tool",
+    availability: () => ({ ok: false, reason: "skills-tool path not built" }),
+    setup: async () => { throw new Error("skills-tool path not built"); },
   },
   {
     id: "skillrouter", summary: "SkillRouter (@originkit/skillrouter) over stdio with the vendor's own instruction line",
