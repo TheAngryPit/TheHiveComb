@@ -115,6 +115,9 @@ keeps its lock, its updates and its checks. The manager does not move the skill 
   version, content hash and owning agents to the gateway, which keeps them for 180 days. That covers ClawHub installs from the Control
   UI or the `skills.install` method, and skills the Workshop writes. The CLI's `openclaw skills install` loads no plugins, so it raises
   no event. A library import stages the skill in a temporary folder that no agent owns, so the plugin does not send it.
+- **`after_tool_call`.** When an agent reads a skill's instructions through OpenClaw's own `skills_read` and the read succeeds, the plugin sends the
+  skill's name to the gateway. If the vault has a skill by that name, the gateway records it as a native read, and a pending hint
+  counts it the same as a `vault_load`. Reading a companion file (`relativePath`) is not reported. Nothing else about the call is sent.
 
 ## When something is wrong
 

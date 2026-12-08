@@ -121,6 +121,12 @@ const triggerOf = (params: unknown): HintTrigger | null => {
 /** A harness's plugin reports a change to the harness's own skills (OpenClaw's skill_changed): observed, never acted on. */
 export const skillChangedMethod = "theangryskills/skill_changed";
 const isSkillChanged = (message: unknown) => typeof message === "object" && message !== null && (message as { method?: unknown }).method === skillChangedMethod;
+export const skillReadMethod = "theangryskills/skill_read";
+const skillReadName = (message: unknown): { id: unknown; name: unknown } | null => {
+  if (typeof message !== "object" || message === null || !("method" in message) || message.method !== skillReadMethod) return null;
+  const params = "params" in message ? message.params : null;
+  return { id: "id" in message ? message.id : null, name: typeof params === "object" && params !== null && "name" in params ? params.name : null };
+};
 
 export type Gateway = { server: Server; port: number; close(): Promise<void> };
 
@@ -192,9 +198,19 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         usage.recordHint({
           host: current.host, harness: current.id, agent, rubric: typeof row.rubric_version === "string" ? row.rubric_version : "unknown", model: typeof row.model === "string" ? row.model : null,
           action, folder: folderOf(row.skill), leads: [...(Array.isArray(row.leads) ? row.leads : []), row.rival].map(folderOf).filter((f): f is string => Boolean(f)),
-          why: typeof row.why === "string" ? row.why : null, signals: row.signals, calls: typeof row.calls === "number" ? row.calls : undefined, trigger,
+          why: typeof row.why === "string" ? row.why : null, signals: row.signals, calls: typeof row.calls === "number" ? row.calls : undefined,
+          ms: typeof row.ms === "number" ? row.ms : undefined, trigger,
         });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok" } };
+      }
+      const skillRead = skillReadName(message);
+      if (skillRead) {
+        const { id, name } = skillRead;
+        await vault.refresh();
+        const found = typeof name === "string" ? vault.byName(name, allow) : null;
+        if (!found || !("skill" in found)) return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: false } };
+        usage.record({ host: current.host, harness: current.id, agent, folder: found.skill.folder, hash: found.skill.hash, op: "native_read" });
+        return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: true } };
       }
       if (isSkillChanged(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };

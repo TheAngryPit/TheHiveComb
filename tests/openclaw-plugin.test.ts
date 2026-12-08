@@ -785,3 +785,70 @@ test('a skill change hook never throws, even with the gateway gone', async () =>
     await hooks.skill_changed!.handler({ action: 'created', source: 'workshop', occurredAt: '', after: { name: 'learned', skillKey: 'learned', revision: {} } }, { workspaceDir: '/oc/workspace' });
   });
 });
+
+test('a native skills_read settles the hint like a vault load, and every decision records how long it took', async () => {
+  await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir }) => {
+    pluginConfig.hintSource = 'native';
+    assert.equal(typeof hooks.after_tool_call?.handler, 'function', 'the plugin observes tool calls');
+    const read = (name: string, extra: Record<string, unknown> = {}) => hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name }, ...extra }, { agentId: 'agent-gamma' });
+    const until = async (sql: string, ready: (rows: Array<Record<string, unknown>>) => boolean) => {
+      const { DatabaseSync } = await import('node:sqlite');
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        try {
+          const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+          const found = db.prepare(sql).all();
+          db.close();
+          if (ready(found)) return found;
+        } catch (error) {
+          if (!(error instanceof Error && /no such table|unable to open database/.test(error.message))) throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      throw new Error(`the usage store never reached the expected state: ${sql}`);
+    };
+    const decisions = (ready: (rows: Array<Record<string, unknown>>) => boolean) => until('SELECT action, ms, outcome, loaded_folder FROM hint_decision ORDER BY id', ready);
+    const nativeReads = (count: number) => until("SELECT folder FROM skill_use WHERE op = 'native_read' ORDER BY at", (rows) => rows.length >= count);
+
+    decide.set(answering({ pick: 'alpha-design' }));
+    await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma' });
+    await decisions((rows) => rows.length === 1);
+    await read('beta-security', { error: 'refused' });
+    await hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'beta-security', relativePath: 'notes.md' } }, { agentId: 'agent-gamma' });
+    await read('not-in-the-vault');
+    await read('alpha-design');
+    const [hinted] = await decisions((rows) => rows[0]?.outcome !== null);
+    assert.equal(hinted.action, 'hint');
+    assert.equal(hinted.outcome, 'followed', 'the agent read the hinted skill natively');
+    assert.equal(hinted.loaded_folder, 'folder-alpha');
+    assert.ok(typeof hinted.ms === 'number' && Number.isInteger(hinted.ms) && hinted.ms >= 0, 'a native decision records its time');
+
+    decide.set(answering({ isTask: 0.05 }));
+    await hooks.before_prompt_build!.handler(turn('thanks!'), { agentId: 'agent-gamma' });
+    await decisions((rows) => rows.length === 2);
+    await read('beta-security');
+    const [, quiet] = await decisions((rows) => rows[1]?.outcome !== null);
+    assert.equal(quiet.action, 'quiet');
+    assert.equal(quiet.outcome, 'loaded_after_quiet', 'a native read after a quiet turn counts as a miss');
+    assert.ok(typeof quiet.ms === 'number' && Number.isInteger(quiet.ms), 'a quiet decision records its time too');
+    assert.deepEqual((await nativeReads(2)).map((row) => row.folder), ['folder-alpha', 'beta-security'], 'a failed read, a companion file and an unknown name are not recorded as reading the skill');
+  });
+});
+
+test('the first native read after the gateway starts is recorded, before any hint has loaded the vault', async () => {
+  await withPlugin(async ({ hooks, gatewayDir }) => {
+    await hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'alpha-design' } }, { agentId: 'agent-gamma' });
+    const { DatabaseSync } = await import('node:sqlite');
+    let folders: unknown[] = [];
+    for (let attempt = 0; attempt < 100 && folders.length === 0; attempt += 1) {
+      try {
+        const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+        folders = db.prepare("SELECT folder FROM skill_use WHERE op = 'native_read'").all().map((row) => row.folder);
+        db.close();
+      } catch (error) {
+        if (!(error instanceof Error && /no such table|unable to open database/.test(error.message))) throw error;
+      }
+      if (folders.length === 0) await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    assert.deepEqual(folders, ['folder-alpha']);
+  });
+});
