@@ -178,7 +178,8 @@ async function reportSkillChange(api, event, ctx) {
 
 function reportSkillRead(api, event, ctx) {
   const name = event?.params?.name;
-  if (event?.toolName !== "skills_read" || event.error || typeof name !== "string") return;
+  const companion = event?.params?.relativePath ?? event?.params?.relative_path;
+  if (event?.toolName !== "skills_read" || event.error || typeof name !== "string" || companion !== undefined) return;
   try {
     const config = readConfig(api.pluginConfig);
     rpcCall(config, skillReadMethod, { name }, AbortSignal.timeout(2_000), viewFor(currentConfig(api), ctx?.agentId)).catch(() => {});

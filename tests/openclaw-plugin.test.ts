@@ -813,6 +813,7 @@ test('a native skills_read settles the hint like a vault load, and every decisio
     await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma' });
     await decisions((rows) => rows.length === 1);
     await read('beta-security', { error: 'refused' });
+    await hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'beta-security', relativePath: 'notes.md' } }, { agentId: 'agent-gamma' });
     await read('not-in-the-vault');
     await read('alpha-design');
     const [hinted] = await decisions((rows) => rows[0]?.outcome !== null);
@@ -829,6 +830,25 @@ test('a native skills_read settles the hint like a vault load, and every decisio
     assert.equal(quiet.action, 'quiet');
     assert.equal(quiet.outcome, 'loaded_after_quiet', 'a native read after a quiet turn counts as a miss');
     assert.ok(typeof quiet.ms === 'number' && Number.isInteger(quiet.ms), 'a quiet decision records its time too');
-    assert.deepEqual((await nativeReads(2)).map((row) => row.folder), ['folder-alpha', 'beta-security'], 'a failed read and an unknown name are not recorded');
+    assert.deepEqual((await nativeReads(2)).map((row) => row.folder), ['folder-alpha', 'beta-security'], 'a failed read, a companion file and an unknown name are not recorded as reading the skill');
+  });
+});
+
+test('the first native read after the gateway starts is recorded, before any hint has loaded the vault', async () => {
+  await withPlugin(async ({ hooks, gatewayDir }) => {
+    await hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'alpha-design' } }, { agentId: 'agent-gamma' });
+    const { DatabaseSync } = await import('node:sqlite');
+    let folders: unknown[] = [];
+    for (let attempt = 0; attempt < 100 && folders.length === 0; attempt += 1) {
+      try {
+        const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true });
+        folders = db.prepare("SELECT folder FROM skill_use WHERE op = 'native_read'").all().map((row) => row.folder);
+        db.close();
+      } catch (error) {
+        if (!(error instanceof Error && /no such table|unable to open database/.test(error.message))) throw error;
+      }
+      if (folders.length === 0) await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    assert.deepEqual(folders, ['folder-alpha']);
   });
 });

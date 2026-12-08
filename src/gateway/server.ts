@@ -206,6 +206,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const skillRead = skillReadName(message);
       if (skillRead) {
         const { id, name } = skillRead;
+        await vault.refresh();
         const found = typeof name === "string" ? vault.byName(name, allow) : null;
         if (!found || !("skill" in found)) return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: false } };
         usage.record({ host: current.host, harness: current.id, agent, folder: found.skill.folder, hash: found.skill.hash, op: "native_read" });
