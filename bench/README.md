@@ -18,7 +18,7 @@ thehivecomb bench suite
 - `--dry-run` prints the plan and the number of host calls. It writes nothing.
 - A stopped run resumes: run the same command again with the same `--out`. Finished trials are not repeated. A changed `--trials`, `--arms`, `--host` or suite against an existing run is refused (exit 2).
 - `--max-trials <n>` stops after n trials, which is the quickest way to try a small slice.
-- `--retry-errors` runs again the trials that ended in an error.
+- `--retry-errors` runs again the trials that ended in an infrastructure error (host would not start, signed out, rate limited, MCP server lost, no result). Timeouts, max turns and host errors after real work stay in the rates and are not retried.
 - `--split` defaults to `test`, the only split that counts in a published table. `dev` exists for building the harness.
 
 ## Sign-in
@@ -38,7 +38,7 @@ TheHiveComb calls nothing paid itself. Every trial is one short, planning-only a
 - Each arm gets its own `HOME`, host config dir and skills dir under the run directory. `~/.claude`, `~/.codex`, `~/.openclaw`, `~/.theangryskills` and port 4791 are not read or written.
 - Gateway arms start their own daemon on a free port, with a copy of the suite as the vault, and stop it afterwards.
 - The host runs with edits and shell disabled where it allows (Claude: `Bash,Edit,Write,...` are disallowed, `--max-turns 8`; Codex: read-only sandbox, no approvals).
-- Setup folders under `arms/` are removed when the run ends. Records and transcripts stay.
+- Arm homes and work folders are made under the system temp folder, never under `--out`, and removed when the run ends or on Ctrl-C. Records and transcripts stay. `--out` must be new or empty. Each arm first runs a canary that names one skill, and an arm whose load cannot be seen is `not_run`. Codex needs `--model`.
 - Nothing is installed from the network. No launchd jobs.
 
 ## The arms
@@ -49,7 +49,7 @@ TheHiveComb calls nothing paid itself. Every trial is one short, planning-only a
 | native-index | native plus a CLAUDE.md or AGENTS.md index of name and description |
 | comb | the TheHiveComb gateway over MCP and the router skill, no prompt hook |
 | comb-hook | comb plus the prompt hook installed by `thehivecomb init` |
-| executor | Executor serving the skills, only with `--executor-bin`, `--executor-app` and `--executor-host` |
+| executor | not_run: the skills-tool path is not built |
 | skillrouter | SkillRouter over stdio, with the vendor's own instruction line |
 
 An arm that cannot run is reported `not_run` with the reason, never dropped. comb-hook on Codex is `not_run`: Codex runs a prompt hook only after you trust it in `/hooks`, which a headless run cannot do.

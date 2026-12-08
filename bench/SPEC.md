@@ -61,3 +61,14 @@ An arm that cannot run is reported as `not_run` with the reason, never silently 
 ## Not in v1
 
 OpenClaw and Hermes hosts, the TypeSafe model hint (paid, opt-in), task success beyond the load, Composio and other tool gateways (they serve tools, not skills; a labelled "skills wrapped as tools" arm can come later).
+
+## Amendment 1 (8 Dec 2026, before any published result)
+
+A non-author review found the harness could publish a wrong or unfair number. These rules replace the matching text above; no result existed when they were written.
+
+- **Errors.** A trial ends in an `outcome` (timeout, max turns, a host error after the agent used a tool) or an `infrastructure` error (host would not start, signed out, rate limited, an MCP server not connected, no result event). Records carry `error_class`. Outcome trials stay in n with what they loaded. Infrastructure trials are never counted and `--retry-errors` redoes only them. A run with an infrastructure error is not finished. The report calls no difference while any arm has infrastructure errors or the arms have unequal n.
+- **Positive control.** Before trials each arm runs one canary that names a suite skill and asks for its first step. If the load is not seen, the arm is `not_run` with `load not observable on this host`. Per trial, the host's reported MCP server status is read, and a server that is not connected is an infrastructure error. Loads are also detected in `grep -n` / `rg -n` output and in a body read across two adjacent pages.
+- **Isolation.** Each arm's work directory is made with mkdtemp under the system temp folder, outside `--out` and the arm home. Claude runs with `--setting-sources user`. A preflight walks from the work directory to `/` and refuses on CLAUDE.md, AGENTS.md, .claude, .codex, .mcp.json or .git. Arm homes, with any copied Codex auth file, live outside `--out` and are removed on exit, SIGINT and SIGTERM after the host process has exited. `--out` must be new or empty.
+- **SkillRouter.** It runs with the vendor's own instruction line, as built. That line scopes routing to design, copy, SEO, accessibility, performance and motion work, which is narrower than this suite, so the report quotes the line and never calls a difference between a comb arm and SkillRouter.
+- **Executor.** `not_run`, reason `skills-tool path not built`. The `--executor-app` and `--executor-host` flags are removed.
+- **Version and model.** A run needs a readable host version and a known model. Codex needs `--model`. If Claude Code reports no model and none is given, the run stops before trials.
