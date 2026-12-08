@@ -84,8 +84,7 @@ function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<strin
   };
 }
 
-const isComb = (id: ArmId) => id === "comb" || id === "comb-hook";
-const withheld = (a: ArmId, b: ArmId) => (isComb(a) && b === "skillrouter") || (a === "skillrouter" && isComb(b));
+const withheld = (a: ArmId, b: ArmId) => a === "skillrouter" || b === "skillrouter";
 
 const metrics: Array<{ key: "right_skill_loaded" | "clean_miss" | "wrong_load"; label: string; higherIsBetter: boolean }> = [
   { key: "right_skill_loaded", label: "right skill loaded", higherIsBetter: true },
@@ -122,7 +121,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (manifest.min_turn_ms !== minPlausibleTurnMs) notes.push(`The turn-time floor was lowered to ${manifest.min_turn_ms} ms from the standard ${minPlausibleTurnMs} ms, so this run is not publishable.`);
   if (blockers.length > 0) notes.push(`No difference is called: ${blockers.join("; ")}.`);
   if (ran.some((arm) => arm.id === "skillrouter")) {
-    notes.push(`skillrouter ran with the vendor's own instruction line, unchanged: "${skillrouterInstruction}" That line scopes routing to design, copy, SEO, accessibility, performance and motion work, and this suite is general developer work, so the arm is not a like-for-like comparison and no difference is called between it and the comb arms.`);
+    notes.push(`skillrouter ran with the vendor's own instruction line, unchanged: "${skillrouterInstruction}" That line scopes routing to design, copy, SEO, accessibility, performance and motion work, and this suite is general developer work, so the arm is not a like-for-like comparison and no difference is called between it and any other arm.`);
   }
   for (const arm of arms) if (arm.status === "not_run") notes.push(`${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`);
   if (differences.length === 0 && ran.length > 1) notes.push("No difference between arms is called: no two intervals are fully apart on any metric.");
