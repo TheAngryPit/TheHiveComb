@@ -21,6 +21,7 @@ export type InstallOptions = {
   claudeConfigDir: string | null;
   claudeBin?: string | null;
   serveCommand: string;
+  hostEnv?: NodeJS.ProcessEnv | null;
   /** Set when the gateway is on another machine (reached through an SSH tunnel) and the token was made there. */
   remote?: RemoteInstall | null;
 };
@@ -42,7 +43,7 @@ function pluginDirFor(effective: string | null): string {
 const tokenFileFor = (gatewayDir: string) => path.join(gatewayDir, "installs", tokenFileName);
 
 /** Claude Code's default config lives elsewhere than CLAUDE_CONFIG_DIR/.claude.json, so for the default the variable must be absent. */
-const runClaude = (bin: string, args: string[], effective: string | null) => runHost(bin, args, { CLAUDE_CONFIG_DIR: effective }, 60_000);
+const runClaude = (bin: string, args: string[], effective: string | null, env?: NodeJS.ProcessEnv | null) => runHost(bin, args, { CLAUDE_CONFIG_DIR: effective }, 60_000, env ?? process.env);
 
 /** Strict: a receipt is data from disk, and what uninstall deletes is decided from it. */
 function parseReceipt(text: string): Receipt {
@@ -111,7 +112,7 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
     done.push("write_plugin");
     await createFile(plan.tokenFile, `${token}\n`, 0o600);
     done.push("write_token_file");
-    const added = runClaude(bin, ["mcp", "add", "--scope", "user", "--transport", "http", plan.mcpName, plan.url, "--header", `Authorization: Bearer ${token}`], plan.effective);
+    const added = runClaude(bin, ["mcp", "add", "--scope", "user", "--transport", "http", plan.mcpName, plan.url, "--header", `Authorization: Bearer ${token}`], plan.effective, options.hostEnv);
     if (!added.ok) throw new Error("mcp_add_failed");
     mcpAdded = true;
     done.push("run_command");
@@ -119,10 +120,10 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
   const rollback = async ({ bin, receipt }: InstallRun<Receipt>, attempt: Attempt) => {
     // An `mcp add` that failed or timed out may still have stored the registration: if what is there is ours, it is ours to remove.
     if (!mcpAdded) {
-      const there = runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective);
+      const there = runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective, options.hostEnv);
       if (there.ok && registrationUnchanged(there.text, receipt)) mcpAdded = true;
     }
-    if (mcpAdded) await attempt("mcp_server", () => { if (!runClaude(bin, ["mcp", "remove", plan.mcpName, "--scope", "user"], plan.effective).ok) throw new Error("x"); });
+    if (mcpAdded) await attempt("mcp_server", () => { if (!runClaude(bin, ["mcp", "remove", plan.mcpName, "--scope", "user"], plan.effective, options.hostEnv).ok) throw new Error("x"); });
     await attempt("token_file", async () => { if ((await removeTokenFile(plan.tokenFile, receipt.token_sha256)) === "kept") throw new Error("token_file_changed"); });
     if (pluginReal) await attempt("plugin_files", () => removeFiles(written, pluginReal!));
   };
@@ -135,7 +136,7 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
     },
     fields: () => ({ plugin_dir: plan.pluginDir, files: plan.files.map((file) => ({ path: file.path, sha256: hashToken(file.content) })), claude_config_dir: plan.effective, token_file: plan.tokenFile }),
     installed: ({ bin }) => {
-      const health = runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective).text;
+      const health = runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective, options.hostEnv).text;
       const mcpStatus = /Status:\s*(.+)/.exec(health)?.[1]?.trim() ?? "unknown";
       const common = {
         plugin_dir: plan.pluginDir, token_file: plan.tokenFile, mcp_name: plan.mcpName, url: plan.url,

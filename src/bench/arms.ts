@@ -101,7 +101,7 @@ async function setupComb(context: ArmContext, hook: boolean): Promise<ArmRuntime
   const stop = async () => { gateway.child.kill(); };
   try {
     const serveCommand = commandLine([process.execPath, context.options.cliPath, "v2", "gateway", "serve", "--gateway-dir", gateway.gatewayDir, "--port", String(gateway.port), "--json"]);
-    const shared = { gatewayDir: gateway.gatewayDir, vaultRoot: gateway.vault, port: gateway.port, serveCommand };
+    const shared = { gatewayDir: gateway.gatewayDir, vaultRoot: gateway.vault, port: gateway.port, serveCommand, hostEnv: prepared.env };
     const result = context.host === "claude"
       ? await installClaude({ ...shared, claudeConfigDir: prepared.configDir, claudeBin: bin }, true)
       : await installCodex({ ...shared, codexHome: prepared.configDir, codexBin: bin }, true);

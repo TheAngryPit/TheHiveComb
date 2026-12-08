@@ -29,6 +29,7 @@ export type CodexInstallOptions = {
   codexHome: string | null;
   codexBin?: string | null;
   serveCommand: string;
+  hostEnv?: NodeJS.ProcessEnv | null;
   /** Set when the gateway is on another machine (reached through an SSH tunnel) and the token was made there. */
   remote?: RemoteInstall | null;
 };
@@ -53,13 +54,13 @@ const homeDirOf = (effective: string | null) => effective ?? path.join(hostHome(
 const skillDirFor = (effective: string | null) => path.join(homeDirOf(effective), "skills", pluginName);
 const configPathFor = (effective: string | null) => path.join(homeDirOf(effective), "config.toml");
 
-const runCodex = (bin: string, args: string[], effective: string | null) => runHost(bin, args, { CODEX_HOME: effective }, 60_000);
+const runCodex = (bin: string, args: string[], effective: string | null, env?: NodeJS.ProcessEnv | null) => runHost(bin, args, { CODEX_HOME: effective }, 60_000, env ?? process.env);
 
 type Server = { name: string; transport?: { url?: string; http_headers?: Record<string, string> | null } };
 
 /** Codex's own reading of the configuration: null if it will not even load it. */
-function listServers(bin: string, effective: string | null): Server[] | null {
-  const run = runCodex(bin, ["mcp", "list", "--json"], effective);
+function listServers(bin: string, effective: string | null, env?: NodeJS.ProcessEnv | null): Server[] | null {
+  const run = runCodex(bin, ["mcp", "list", "--json"], effective, env);
   if (!run.ok) return null;
   try {
     const rows = JSON.parse(run.stdout) as unknown;
@@ -241,7 +242,7 @@ export async function planCodexInstall(options: CodexInstallOptions) {
   const eol = eolOf(config.text);
   const leading = leadingFor(config.text, eol);
   // No config file means nothing for Codex to be unable to read (and a home that does not exist yet cannot be asked at all).
-  const servers = bin && !configProblem ? (config.digest === null ? [] : listServers(bin, effective)) : null;
+  const servers = bin && !configProblem ? (config.digest === null ? [] : listServers(bin, effective, options.hostEnv)) : null;
   let state = existing === "invalid" ? "receipt_invalid"
     : existing?.state === "installed" ? "already_installed"
     : existing?.state === "installing" ? "incomplete_install"
@@ -294,7 +295,7 @@ export async function installCodex(options: CodexInstallOptions, apply: boolean)
     configChanged = true; // from here on a failure may have left the table behind
     await replaceConfig(plan.configPath, plan.config.digest, plan.config.text + appended);
     // Codex itself must read the result and see exactly this server with exactly this header.
-    const servers = listServers(bin, plan.effective);
+    const servers = listServers(bin, plan.effective, options.hostEnv);
     const mine = servers?.find((server) => server.name === plan.mcpName);
     if (!mine || mine.transport?.url !== plan.url || mine.transport?.http_headers?.Authorization !== `Bearer ${token}`) throw new Error("codex_did_not_accept_the_entry");
     done.push("append_config");

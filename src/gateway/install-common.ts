@@ -87,8 +87,8 @@ export function chosenHome(explicit: string | null, fromEnv: string | null | und
  * Runs the host's own command. `locations` are the environment variables that tell it where its files are: a chosen location is
  * passed on, and the default location means the variable is not set at all.
  */
-export function runHost(bin: string, args: string[], locations: Record<string, string | null>, timeout: number) {
-  const env = { ...process.env };
+export function runHost(bin: string, args: string[], locations: Record<string, string | null>, timeout: number, baseEnv: NodeJS.ProcessEnv = process.env) {
+  const env = { ...baseEnv };
   for (const [name, value] of Object.entries(locations)) if (value) env[name] = value; else delete env[name];
   const child = spawnSync(bin, args, { encoding: "utf8", timeout, env });
   const stdout = child.stdout ?? "";
