@@ -120,7 +120,7 @@ async function setupComb(context: ArmContext, hook: boolean): Promise<ArmRuntime
 async function registerStdio(context: ArmContext, prepared: Prepared, name: string, command: string, args: string[], env: Record<string, string>): Promise<void> {
   if (context.host === "claude") {
     const flags = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
-    const run = spawnSync(hostBin(context), ["mcp", "add", "--scope", "user", ...flags, name, "--", command, ...args], { encoding: "utf8", env: prepared.env, timeout: 60_000 });
+    const run = spawnSync(hostBin(context), ["mcp", "add", "--scope", "user", name, ...flags, "--", command, ...args], { encoding: "utf8", env: prepared.env, timeout: 60_000 });
     if (run.status !== 0) throw new Error(`mcp_add_failed: ${(run.stderr ?? "").trim().slice(0, 200)}`);
     return;
   }
