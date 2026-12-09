@@ -1,9 +1,10 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { promises as fs, statSync, type Stats } from "node:fs";
 import path from "node:path";
 import { hostHome } from "../home.js";
 import { isolationProblem } from "./isolation.js";
 import { installClaude } from "../gateway/install.js";
+import { writeHintConfig } from "../gateway/hint.js";
 import { installCodex } from "../gateway/install-codex.js";
 import { commandLine } from "../gateway/serve-command.js";
 import { defaultMcpName, pluginName } from "../gateway/router-skill.js";
@@ -19,12 +20,14 @@ export type ArmOptions = {
   codexAuthFile: string | null;
   executorApp: string;
   executorHome: string | null;
+  typesafeKeyFile: string | null;
+  typesafeBaseUrl: string | null;
 };
 
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; options: ArmOptions };
 
 /** What one arm leaves ready: the environment its host runs in, the folder that holds a fresh work folder for each trial, which MCP servers it registered, and how to shut down what it started. */
-export type ArmRuntime = { env: Record<string, string>; workRoot: string; mcpServers: string[]; blockedMcpTools?: string[]; listsSkills: boolean; stop: () => Promise<void> };
+export type ArmRuntime = { env: Record<string, string>; workRoot: string; mcpServers: string[]; blockedMcpTools?: string[]; privateFiles?: string[]; listsSkills: boolean; stop: () => Promise<void> };
 
 export type ArmAdapter = {
   id: ArmId;
@@ -112,12 +115,14 @@ async function startGateway(context: ArmContext, prepared: Prepared): Promise<Ga
   return { child, port: row.port, gatewayDir, vault };
 }
 
-async function setupComb(context: ArmContext, hook: boolean): Promise<ArmRuntime> {
+async function setupComb(context: ArmContext, hook: boolean, configure?: (gateway: Gateway) => Promise<string[]>): Promise<ArmRuntime> {
   const prepared = await prepare(context);
   const bin = hostBin(context);
   const gateway = await startGateway(context, prepared);
   const stop = async () => { gateway.child.kill(); };
+  let privateFiles: string[] = [];
   try {
+    if (configure) privateFiles = await configure(gateway);
     const serveCommand = commandLine([process.execPath, context.options.cliPath, "v2", "gateway", "serve", "--gateway-dir", gateway.gatewayDir, "--port", String(gateway.port), "--json"]);
     const shared = { gatewayDir: gateway.gatewayDir, vaultRoot: gateway.vault, port: gateway.port, serveCommand, hostEnv: prepared.env };
     const result = context.host === "claude"
@@ -132,7 +137,35 @@ async function setupComb(context: ArmContext, hook: boolean): Promise<ArmRuntime
     await stop();
     throw error;
   }
-  return { env: prepared.env, workRoot: prepared.workRoot, mcpServers: [defaultMcpName], listsSkills: false, stop };
+  return { env: prepared.env, workRoot: prepared.workRoot, mcpServers: [defaultMcpName], privateFiles, listsSkills: false, stop };
+}
+
+const hintKeyName = "typesafe.key";
+const maxHintKeyBytes = 4096;
+const jevModel = "jev-latest";
+
+async function configureJev(context: ArmContext, gateway: Gateway): Promise<string[]> {
+  const source = context.options.typesafeKeyFile;
+  if (source === null) throw new Error("typesafe_key_file_missing");
+  const copy = path.join(gateway.gatewayDir, hintKeyName);
+  await fs.writeFile(copy, await fs.readFile(source), { mode: 0o600, flag: "wx" });
+  await writeHintConfig(gateway.gatewayDir, { model: jevModel, keyFile: copy, ...(context.options.typesafeBaseUrl === null ? {} : { baseUrl: context.options.typesafeBaseUrl }) });
+  return [copy];
+}
+
+const combHookAvailability = (host: HostId): Availability => host === "codex"
+  ? { ok: false, reason: "Codex runs a prompt hook only after you review and trust it in Codex /hooks, and the bench cannot do that for you. Run comb-hook on Claude Code, or trust the hook by hand in a Codex session that uses the same CODEX_HOME." }
+  : { ok: true };
+
+function jevAvailability(host: HostId, _bins: HostBins, options: ArmOptions): Availability {
+  const hook = combHookAvailability(host);
+  if (!hook.ok) return hook;
+  const file = options.typesafeKeyFile;
+  if (file === null) return { ok: false, reason: "comb-jev needs --typesafe-key-file <path>: a file that holds your TypeSafe API key on one line. The bench copies it into the arm's own folder with mode 0600 and never prints it." };
+  const found = ((): Stats | null => { try { return statSync(file); } catch { return null; } })();
+  if (found === null || !found.isFile()) return { ok: false, reason: `the TypeSafe key file ${file} does not exist or is not a regular file` };
+  if (found.size > maxHintKeyBytes) return { ok: false, reason: `the TypeSafe key file ${file} is larger than ${maxHintKeyBytes} bytes, so it is not a key file` };
+  return { ok: true };
 }
 
 async function registerStdio(context: ArmContext, prepared: Prepared, name: string, command: string, args: string[], env: Record<string, string>): Promise<void> {
@@ -255,10 +288,13 @@ export const adapters: ArmAdapter[] = [
   { id: "comb", summary: "TheHiveComb gateway over MCP with the router skill, no prompt hook", availability: always, setup: (context) => setupComb(context, false) },
   {
     id: "comb-hook", summary: "comb plus the prompt hook TheHiveComb installs by default",
-    availability: (host) => host === "codex"
-      ? { ok: false, reason: "Codex runs a prompt hook only after you review and trust it in Codex /hooks, and the bench cannot do that for you. Run comb-hook on Claude Code, or trust the hook by hand in a Codex session that uses the same CODEX_HOME." }
-      : { ok: true },
+    availability: combHookAvailability,
     setup: (context) => setupComb(context, true),
+  },
+  {
+    id: "comb-jev", summary: "comb-hook with the gateway hint answered by TypeSafe Jev (needs --typesafe-key-file)",
+    availability: jevAvailability,
+    setup: (context) => setupComb(context, true, (gateway) => configureJev(context, gateway)),
   },
   {
     id: "executor", summary: "Executor over MCP through its skills tool, with Executor's own server instructions",

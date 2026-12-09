@@ -23,13 +23,15 @@ export type BenchOptions = {
   codexAuthFile: string | null;
   executorApp: string;
   executorHome: string | null;
+  typesafeKeyFile: string | null;
+  typesafeBaseUrl: string | null;
   reportPath: string | null;
   positional: string[];
 };
 
 const valueFlags = [
   "--host", "--arms", "--trials", "--concurrency", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--min-turn-ms", "--claude-bin", "--codex-bin",
-  "--executor-bin", "--executor-app", "--executor-home", "--skillrouter-bin", "--codex-auth-file", "--report",
+  "--executor-bin", "--executor-app", "--executor-home", "--skillrouter-bin", "--codex-auth-file", "--typesafe-key-file", "--typesafe-base-url", "--report",
 ];
 export const defaultExecutorApp = "theangryskills-vault";
 const maxConcurrency = 16;
@@ -84,6 +86,7 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
     maxTrials, timeoutSeconds: timeout, minTurnMs, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
     bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     codexAuthFile: absolute("--codex-auth-file") ?? null, executorApp, executorHome: absolute("--executor-home") ?? null,
+    typesafeKeyFile: absolute("--typesafe-key-file") ?? null, typesafeBaseUrl: values.get("--typesafe-base-url") ?? null,
     reportPath: absolute("--report") ?? null, positional,
   };
 }

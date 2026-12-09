@@ -1,7 +1,7 @@
 export const hostIds = ["claude", "codex"] as const;
 export type HostId = (typeof hostIds)[number];
 
-export const armIds = ["native", "native-index", "comb", "comb-hook", "executor", "skillrouter"] as const;
+export const armIds = ["native", "native-index", "comb", "comb-hook", "comb-jev", "executor", "skillrouter"] as const;
 export type ArmId = (typeof armIds)[number];
 
 export type Split = "dev" | "test";

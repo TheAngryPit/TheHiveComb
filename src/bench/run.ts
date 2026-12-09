@@ -53,7 +53,7 @@ function execute(bin: string, args: string[], runtime: ArmRuntime, workDir: stri
 
 const gatewayHintsInFlight = 4;
 
-const inFlightLimit = (arm: ArmId): number => (arm === "comb-hook" ? gatewayHintsInFlight : Infinity);
+const inFlightLimit = (arm: ArmId): number => (arm === "comb-hook" || arm === "comb-jev" ? gatewayHintsInFlight : Infinity);
 
 async function inParallel(trials: Trial[], concurrency: number, run: (trial: Trial) => Promise<void>): Promise<void> {
   const inFlight = new Map<ArmId, number>();
@@ -244,7 +244,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       }
     }
     const starting = manifest.arms.filter((status) => status.status === "run" || runtimes.has(status.id)).map((status) => status.id);
-    for (const id of runtimes.keys()) await writeArmSettings(planned.host, armDirOf(id), denyOtherArms(starting.filter((other) => other !== id).map(armDirOf)));
+    for (const id of runtimes.keys()) await writeArmSettings(planned.host, armDirOf(id), [...denyOtherArms(starting.filter((other) => other !== id).map(armDirOf)), ...(runtimes.get(id)?.privateFiles ?? []).map((file) => `Read(/${file})`)]);
     const canarySkill = planned.suite.skills[0]!;
     const canaryModels: string[] = [];
     for (const status of manifest.arms) {
