@@ -186,13 +186,20 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
 }
 
 export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
+  const runningDir = process.env.FAKE_AGENT_RUNNING_DIR;
+  if (runningDir) {
+    fs.mkdirSync(runningDir, { recursive: true });
+    const marker = path.join(runningDir, String(process.pid));
+    fs.writeFileSync(marker, '');
+    process.on('exit', () => fs.rmSync(marker, { force: true }));
+  }
   const prompt = host === 'claude' ? argv[argv.indexOf('-p') + 1] ?? '' : argv[argv.length - 1] ?? '';
   const configDir = (host === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME) ?? path.join(os.homedir(), host === 'claude' ? '.claude' : '.codex');
   const model = argv.includes('--model') ? argv[argv.indexOf('--model') + 1] ?? 'stand-in-model' : 'stand-in-model';
   const steps = await plan(host, prompt, configDir);
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
-  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null, settings: fs.existsSync(path.join(configDir, 'settings.json')) ? fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8') : null, cwdEntries: fs.readdirSync(process.cwd()), siblings: fs.readdirSync(path.dirname(process.cwd())) }) + '\n');
+  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null, settings: fs.existsSync(path.join(configDir, 'settings.json')) ? fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8') : null, cwdEntries: fs.readdirSync(process.cwd()), siblings: fs.readdirSync(path.dirname(process.cwd())), running: runningDir ? fs.readdirSync(runningDir).length : null }) + '\n');
   const isCanary = /skill named "/.test(prompt);
   if (process.env.FAKE_AGENT_FAIL === '1' && !isCanary) { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
   const mode = isCanary ? '' : process.env.FAKE_AGENT_MODE ?? '';
