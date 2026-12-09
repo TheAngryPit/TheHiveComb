@@ -52,6 +52,7 @@ export type RunManifest = {
   requested_arms: ArmId[];
   min_turn_ms: number;
   trials: number;
+  concurrency?: number;
   split: Split | "all";
   tasks: string[];
   command: string;

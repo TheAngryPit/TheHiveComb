@@ -6,6 +6,7 @@ export type BenchOptions = {
   host: HostId | null;
   arms: ArmId[];
   trials: number;
+  concurrency: number;
   split: Split | "all";
   tasks: string[] | null;
   model: string | null;
@@ -27,10 +28,11 @@ export type BenchOptions = {
 };
 
 const valueFlags = [
-  "--host", "--arms", "--trials", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--min-turn-ms", "--claude-bin", "--codex-bin",
+  "--host", "--arms", "--trials", "--concurrency", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--min-turn-ms", "--claude-bin", "--codex-bin",
   "--executor-bin", "--executor-app", "--executor-home", "--skillrouter-bin", "--codex-auth-file", "--report",
 ];
 export const defaultExecutorApp = "theangryskills-vault";
+const maxConcurrency = 16;
 const booleanFlags = ["--dry-run", "--json", "--retry-errors", "--skip-auth-check"];
 
 const positiveInteger = (flag: string, value: string): number | string => {
@@ -61,6 +63,8 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
   if (arms.length !== names.length || arms.length === 0) return `--arms takes all or a comma-separated list of ${armIds.join(", ")}`;
   const trials = positiveInteger("--trials", values.get("--trials") ?? "3");
   if (typeof trials === "string") return trials;
+  const concurrency = Number(values.get("--concurrency") ?? "1");
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > maxConcurrency) return `--concurrency needs a whole number from 1 to ${maxConcurrency}`;
   const split = values.get("--split") ?? "test";
   if (split !== "test" && split !== "dev" && split !== "all") return "--split takes test, dev or all";
   const maxTrials = values.has("--max-trials") ? positiveInteger("--max-trials", values.get("--max-trials")!) : null;
@@ -75,7 +79,7 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
   const absolute = (flag: string) => (values.has(flag) ? path.resolve(values.get(flag)!) : undefined);
   const bins = { claude: absolute("--claude-bin"), codex: absolute("--codex-bin"), executor: absolute("--executor-bin"), skillrouter: absolute("--skillrouter-bin") };
   return {
-    host, arms: [...new Set(arms)], trials, split, tasks: values.has("--tasks") ? values.get("--tasks")!.split(",").map((id) => id.trim()).filter(Boolean) : null,
+    host, arms: [...new Set(arms)], trials, concurrency, split, tasks: values.has("--tasks") ? values.get("--tasks")!.split(",").map((id) => id.trim()).filter(Boolean) : null,
     model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: absolute("--suite") ?? null, dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
     maxTrials, timeoutSeconds: timeout, minTurnMs, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
     bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
