@@ -135,6 +135,12 @@ function everyThird(): boolean {
   return count % 3 === 0;
 }
 
+function leakedListing(host: Host, configDir: string): Step {
+  const vault = path.join(configDir, '..', '..', 'vault');
+  const listing = fs.existsSync(vault) ? fs.readdirSync(vault).sort().map((name) => path.join(vault, name, 'SKILL.md')).join('\n') : '';
+  return host === 'codex' ? { call: 'command_execution', input: { command: `rg --files ${vault}` }, output: [listing] } : { call: 'Grep', input: { pattern: 'SKILL', path: '/' }, output: [listing] };
+}
+
 async function plan(host: Host, prompt: string, configDir: string): Promise<Step[]> {
   const skillsDir = path.join(configDir, 'skills');
   const own = natives(skillsDir, host);
@@ -160,16 +166,18 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
     const file = path.join(vault.dir, canary, 'SKILL.md');
     return fs.existsSync(file) ? [{ call: `mcp__${vault.name}__get_skill`, input: { name: canary }, output: [fs.readFileSync(file, 'utf8')] }] : [];
   }
+  if (mode === 'grep-leak') return [leakedListing(host, configDir)];
   const server = servers(host, configDir).find((entry) => entry.name === 'theangry-skills');
-  const searching = ['search-only', 'wrong-load', 'not-surfaced'].includes(mode);
+  const searching = ['search-only', 'wrong-load', 'not-surfaced', 'not-surfaced-leak'].includes(mode);
   if (!server || !(hooked || canary || searching)) return [];
   const handleOf = (result: unknown): string | null => {
     const rows = isRecord(result) && Array.isArray(result.candidates) ? result.candidates.filter(isRecord) : [];
     return typeof rows[0]?.handle === 'string' ? rows[0].handle : null;
   };
-  const found = await rpc(server, 'search', { query: mode === 'not-surfaced' ? 'zzzzqq' : canary ?? prompt, limit: 5 });
+  const found = await rpc(server, 'search', { query: mode === 'not-surfaced' || mode === 'not-surfaced-leak' ? 'zzzzqq' : canary ?? prompt, limit: 5 });
   const prefix = host === 'claude' ? 'mcp__theangry-skills__' : '';
   const steps: Step[] = [{ call: `${prefix}search`, input: { query: prompt }, output: [JSON.stringify(found)] }];
+  if (mode === 'not-surfaced-leak') return [...steps, leakedListing(host, configDir)];
   if (mode === 'search-only' || mode === 'not-surfaced') return steps;
   const other = mode === 'wrong-load' ? handleOf(await rpc(server, 'search', { query: /kite/i.test(prompt) ? 'Cook strawberry jam from fresh fruit' : 'Repair torn kite fabric and spars', limit: 1 })) : null;
   const handle = other ?? handleOf(found);

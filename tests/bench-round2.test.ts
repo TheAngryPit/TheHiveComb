@@ -39,6 +39,27 @@ test('every miss on a task with a target carries one cause, derived the same way
   assert.ok(hitRows.every((row) => row.miss_cause === null));
 });
 
+test('a file listing from Grep, Glob or the shell that names the target does not count as the arm showing it', async (t) => {
+  const machine = await machineFor(t);
+  const cases: Array<[string, string, string, string]> = [
+    ['claude', 'grep-leak', 'leak-silent', 'no_search'],
+    ['claude', 'not-surfaced-leak', 'leak-empty', 'not_surfaced'],
+    ['codex', 'grep-leak', 'leak-codex-silent', 'no_search'],
+    ['codex', 'not-surfaced-leak', 'leak-codex-empty', 'not_surfaced'],
+  ];
+  for (const [host, mode, name, cause] of cases) {
+    const out = path.join(machine.scratch, name);
+    const run = bench(machine, ['run', '--host', host, ...(host === 'codex' ? ['--model', 'stand-in'] : []), '--arms', 'comb', '--trials', '1', '--tasks', 't1,t6', '--out', out, ...flagsFor(machine)], { FAKE_AGENT_MODE: mode });
+    assert.equal(run.exit, 0, run.stdout + run.stderr);
+    const rows = await jsonLines(path.join(out, 'records.jsonl'));
+    const first = rows.find((row) => row.task === 't1');
+    assert.deepEqual(first?.loaded, [], name);
+    assert.equal(first?.miss_cause, cause, name);
+    const transcript = await fs.readFile(path.join(out, 'transcripts', 'comb', 't1.1.jsonl'), 'utf8');
+    assert.match(transcript, /tide-chart/, `${name}: the listing really did name the target`);
+  }
+});
+
 const slow = { FAKE_AGENT_LATENCY_MS: '500' };
 
 test('a trial faster than any real model turn, or with no host turn, is an infrastructure error, and the floor is stated', async (t) => {
