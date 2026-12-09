@@ -184,7 +184,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   const steps = await plan(host, prompt, configDir);
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
-  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null }) + '\n');
+  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null, settings: fs.existsSync(path.join(configDir, 'settings.json')) ? fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8') : null }) + '\n');
   const isCanary = /skill named "/.test(prompt);
   if (process.env.FAKE_AGENT_FAIL === '1' && !isCanary) { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
   const mode = isCanary ? '' : process.env.FAKE_AGENT_MODE ?? '';

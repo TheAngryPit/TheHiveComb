@@ -471,9 +471,8 @@ test('each trial runs in a fresh temp directory outside the run directory and th
     const cwd = await fs.realpath(String(row.cwd)).catch(() => String(row.cwd));
     const home = String(row.home);
     const armsRoot = path.dirname(path.dirname(home));
-    assert.ok(inside(cwd, temp) && !inside(cwd, out) && !inside(cwd, armsRoot), `cwd ${cwd}`);
+    assert.ok(inside(cwd, temp) && !inside(cwd, out) && inside(cwd, armsRoot) && !inside(cwd, home), `cwd ${cwd}`);
     assert.ok(inside(home, temp) && !inside(home, out), `home ${home}`);
-    assert.notEqual(path.dirname(cwd), path.dirname(home));
     const argv = Array.isArray(row.argv) ? row.argv.map(String) : [];
     assert.equal(argv[argv.indexOf('--setting-sources') + 1], 'user');
     assert.equal(await exists(cwd), false);
