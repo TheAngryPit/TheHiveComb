@@ -29,10 +29,15 @@ const exited = (child: ChildProcess): Promise<void> => {
   });
 };
 
-function execute(bin: string, args: string[], runtime: ArmRuntime, timeoutMs: number, live: Live): Promise<Execution> {
+async function inTrialDir<T>(runtime: ArmRuntime, use: (workDir: string) => Promise<T>): Promise<T> {
+  const workDir = await fs.mkdtemp(path.join(runtime.workRoot, "trial-"));
+  try { return await use(workDir); } finally { await fs.rm(workDir, { recursive: true, force: true }); }
+}
+
+function execute(bin: string, args: string[], runtime: ArmRuntime, workDir: string, timeoutMs: number, live: Live): Promise<Execution> {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(bin, args, { cwd: runtime.workDir, env: runtime.env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(bin, args, { cwd: workDir, env: runtime.env, stdio: ["ignore", "pipe", "pipe"] });
     live.child = child;
     let stdout = "";
     let stderr = "";
@@ -213,8 +218,10 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const runtime = runtimes.get(status.id);
       if (status.status !== "run" || !runtime || hasTrials(status.id)) continue;
       io.out(`Checking that ${status.id} shows loads\n`);
-      const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, blockedMcpTools: runtime.blockedMcpTools ?? [], maxTurns });
-      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
+      const run = await inTrialDir(runtime, (workDir) => {
+        const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir, mcpServers: runtime.mcpServers, blockedMcpTools: runtime.blockedMcpTools ?? [], maxTurns });
+        return execute(planned.hostBin, command.args, runtime, workDir, options.timeoutSeconds * 1000, live);
+      });
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
       if (parsed.model) canaryModels.push(parsed.model);
@@ -240,8 +247,10 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     let ran = 0;
     for (const trial of todo.slice(0, limit)) {
       const runtime = runtimes.get(trial.arm)!;
-      const command = trialCommand(planned.host, trial.task.prompt, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, blockedMcpTools: runtime.blockedMcpTools ?? [], maxTurns });
-      const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
+      const run = await inTrialDir(runtime, (workDir) => {
+        const command = trialCommand(planned.host, trial.task.prompt, { model: options.model, workDir, mcpServers: runtime.mcpServers, blockedMcpTools: runtime.blockedMcpTools ?? [], maxTurns });
+        return execute(planned.hostBin, command.args, runtime, workDir, options.timeoutSeconds * 1000, live);
+      });
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);

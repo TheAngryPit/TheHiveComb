@@ -23,8 +23,8 @@ export type ArmOptions = {
 
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; options: ArmOptions };
 
-/** What one arm leaves ready: the environment its host runs in, where it runs, which MCP servers it registered, and how to shut down what it started. */
-export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; blockedMcpTools?: string[]; listsSkills: boolean; stop: () => Promise<void> };
+/** What one arm leaves ready: the environment its host runs in, the folder that holds a fresh work folder for each trial, which MCP servers it registered, and how to shut down what it started. */
+export type ArmRuntime = { env: Record<string, string>; workRoot: string; mcpServers: string[]; blockedMcpTools?: string[]; listsSkills: boolean; stop: () => Promise<void> };
 
 export type ArmAdapter = {
   id: ArmId;
@@ -58,20 +58,20 @@ export async function writeArmSettings(host: HostId, armDir: string, deny: strin
   await fs.writeFile(file, `${JSON.stringify({ ...settings, permissions: { ...permissions, deny: [...new Set([...kept, ...deny])] } }, null, 2)}\n`, { mode: 0o600 });
 }
 
-type Prepared = { home: string; configDir: string; workDir: string; env: Record<string, string> };
+type Prepared = { home: string; configDir: string; workRoot: string; env: Record<string, string> };
 
 async function prepare(context: ArmContext): Promise<Prepared> {
   const home = path.join(context.armDir, armAreas.home);
   const configDir = path.join(home, context.host === "claude" ? ".claude" : ".codex");
-  const workDir = path.join(context.armDir, armAreas.work);
-  for (const dir of [workDir, configDir, path.join(home, "tmp"), path.join(home, ".cache")]) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-  const problem = await isolationProblem(workDir);
+  const workRoot = path.join(context.armDir, armAreas.work);
+  for (const dir of [workRoot, configDir, path.join(home, "tmp"), path.join(home, ".cache")]) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  const problem = await isolationProblem(workRoot);
   if (problem) throw new Error(problem);
   if (context.host === "codex" && context.options.codexAuthFile) {
     await fs.copyFile(context.options.codexAuthFile, path.join(configDir, "auth.json"));
     await fs.chmod(path.join(configDir, "auth.json"), 0o600);
   }
-  return { home, configDir, workDir, env: hostEnv(context.host, home, configDir, context.options.extraEnvNames, context.options.env) };
+  return { home, configDir, workRoot, env: hostEnv(context.host, home, configDir, context.options.extraEnvNames, context.options.env) };
 }
 
 const copySkills = async (suite: Suite, root: string) => {
@@ -82,13 +82,13 @@ const copySkills = async (suite: Suite, root: string) => {
 const nothingToStop = async () => undefined;
 
 async function setupNative(context: ArmContext, index: boolean): Promise<ArmRuntime> {
-  const { configDir, workDir, env } = await prepare(context);
+  const { configDir, workRoot, env } = await prepare(context);
   await copySkills(context.suite, path.join(configDir, "skills"));
   if (index) {
     const rows = context.suite.skills.map((skill) => `- ${skill.name}: ${skill.description}`);
     await fs.writeFile(path.join(configDir, context.host === "claude" ? "CLAUDE.md" : "AGENTS.md"), `# Skills\n\n${rows.join("\n")}\n`);
   }
-  return { env, workDir, mcpServers: [], listsSkills: true, stop: nothingToStop };
+  return { env, workRoot, mcpServers: [], listsSkills: true, stop: nothingToStop };
 }
 
 type Gateway = { child: ChildProcess; port: number; gatewayDir: string; vault: string };
@@ -132,7 +132,7 @@ async function setupComb(context: ArmContext, hook: boolean): Promise<ArmRuntime
     await stop();
     throw error;
   }
-  return { env: prepared.env, workDir: prepared.workDir, mcpServers: [defaultMcpName], listsSkills: false, stop };
+  return { env: prepared.env, workRoot: prepared.workRoot, mcpServers: [defaultMcpName], listsSkills: false, stop };
 }
 
 async function registerStdio(context: ArmContext, prepared: Prepared, name: string, command: string, args: string[], env: Record<string, string>): Promise<void> {
@@ -159,7 +159,7 @@ async function setupSkillrouter(context: ArmContext): Promise<ArmRuntime> {
   await copySkills(context.suite, vault);
   await registerStdio(context, prepared, "skill-router", bin, ["mcp", "--skills", vault, "--no-pack", "--no-discover"], { HOME: prepared.home, XDG_CACHE_HOME: path.join(prepared.home, ".cache") });
   await fs.writeFile(instructionFile(context, prepared), `${skillrouterInstruction}\n`);
-  return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["skill-router"], listsSkills: false, stop: nothingToStop };
+  return { env: prepared.env, workRoot: prepared.workRoot, mcpServers: ["skill-router"], listsSkills: false, stop: nothingToStop };
 }
 
 const executorInstall = "npm i -g executor@beta";
@@ -244,7 +244,7 @@ async function setupExecutor(context: ArmContext): Promise<ArmRuntime> {
   const bin = context.bins.executor;
   if (!bin) throw new Error("executor_not_found");
   await registerStdio(context, prepared, "executor", bin, ["mcp"], executorProcessEnv(context.options));
-  return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["executor"], blockedMcpTools: executorTools.map((tool) => `mcp__executor__${tool}`), listsSkills: false, stop: nothingToStop };
+  return { env: prepared.env, workRoot: prepared.workRoot, mcpServers: ["executor"], blockedMcpTools: executorTools.map((tool) => `mcp__executor__${tool}`), listsSkills: false, stop: nothingToStop };
 }
 
 const always = (): Availability => ({ ok: true });
