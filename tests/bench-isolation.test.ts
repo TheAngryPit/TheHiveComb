@@ -42,6 +42,23 @@ test('a Claude arm is denied the files of every other arm, and its own settings 
   }
 });
 
+test('every trial and canary gets a new empty work folder in its arm, removed when it ends, so no two share a cwd', async (t) => {
+  const machine = await machineFor(t);
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '2', '--tasks', 't1,t6', '--out', path.join(machine.scratch, 'fresh'), ...flagsFor(machine)]);
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const log = await jsonLines(machine.envLog);
+  assert.equal(log.length, 10, 'two canaries and eight trials');
+  const cwds = log.map((row) => String(row.cwd));
+  assert.equal(new Set(cwds).size, cwds.length, `a cwd was reused: ${cwds.join(' | ')}`);
+  for (const row of log) {
+    const home = String(row.home);
+    const arm = path.basename(path.dirname(home));
+    assert.equal(path.dirname(String(row.cwd)), path.join(path.dirname(path.dirname(home)), arm, 'work'), 'each work folder sits directly in its arm work area');
+    assert.deepEqual(row.cwdEntries, [], 'the work folder starts empty');
+    assert.equal(Array.isArray(row.siblings) ? row.siblings.length : -1, 1, 'the previous trial work folder is already gone');
+  }
+});
+
 test('each arm runs inside its own area of the run root, and Codex arms keep their read-only sandbox', async (t) => {
   const machine = await machineFor(t);
   const claudeRun = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '1', '--tasks', 't1', '--out', path.join(machine.scratch, 'area'), ...flagsFor(machine)]);
