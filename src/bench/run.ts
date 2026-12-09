@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { adapters, type ArmAdapter, type ArmRuntime } from "./arms.js";
+import { adapters, denyOtherArms, writeArmSettings, type ArmAdapter, type ArmRuntime } from "./arms.js";
 import { armOptionsFrom, inspectHost } from "./doctor.js";
 import { authFor, findBins, hostLabels, trialCommand } from "./hosts.js";
 import type { BenchOptions } from "./options.js";
@@ -169,13 +169,12 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
 
   const runtimes = new Map<ArmId, ArmRuntime>();
   const tmpBase = await fs.realpath(os.tmpdir());
-  const armsRoot = await fs.mkdtemp(path.join(tmpBase, "thehivecomb-bench-arms-"));
-  const workRoot = await fs.mkdtemp(path.join(tmpBase, "thehivecomb-bench-work-"));
+  const runRoot = await fs.mkdtemp(path.join(tmpBase, "thehivecomb-bench-arms-"));
+  const armDirOf = (id: ArmId) => path.join(runRoot, id);
   const live: Live = { child: null, aborted: false };
   const cleanup = async () => {
     for (const runtime of runtimes.values()) await runtime.stop().catch(() => undefined);
-    await fs.rm(armsRoot, { recursive: true, force: true });
-    await fs.rm(workRoot, { recursive: true, force: true });
+    await fs.rm(runRoot, { recursive: true, force: true });
   };
   const onSignal = (signal: NodeJS.Signals) => {
     live.aborted = true;
@@ -198,7 +197,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       if (status.status !== "run") continue;
       io.out(`Setting up ${status.id}\n`);
       try {
-        runtimes.set(status.id, await adapterFor(status.id).setup({ host: planned.host, bins, suite: planned.suite, armDir: path.join(armsRoot, status.id), workRoot, options: armOptions }));
+        runtimes.set(status.id, await adapterFor(status.id).setup({ host: planned.host, bins, suite: planned.suite, armDir: armDirOf(status.id), options: armOptions }));
       } catch (error) {
         const reason = `setup failed: ${error instanceof Error ? error.message : String(error)}`;
         io.err(`${status.id}: ${reason}\n`);
@@ -206,6 +205,8 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
         else { status.status = "not_run"; status.reason = reason; }
       }
     }
+    const starting = manifest.arms.filter((status) => status.status === "run" || runtimes.has(status.id)).map((status) => status.id);
+    for (const id of runtimes.keys()) await writeArmSettings(planned.host, armDirOf(id), denyOtherArms(starting.filter((other) => other !== id).map(armDirOf)));
     const canarySkill = planned.suite.skills[0]!;
     const canaryModels: string[] = [];
     for (const status of manifest.arms) {

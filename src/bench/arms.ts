@@ -21,7 +21,7 @@ export type ArmOptions = {
   executorHome: string | null;
 };
 
-export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; workRoot: string; options: ArmOptions };
+export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; options: ArmOptions };
 
 /** What one arm leaves ready: the environment its host runs in, where it runs, which MCP servers it registered, and how to shut down what it started. */
 export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; blockedMcpTools?: string[]; listsSkills: boolean; stop: () => Promise<void> };
@@ -41,15 +41,32 @@ const hostBin = (context: ArmContext): string => {
   return bin;
 };
 
+/** The folders one arm owns inside the run root: its host home, where its trials run, its skill copy and its gateway state. */
+export const armAreas = { home: "home", work: "work", vault: "vault", gateway: "gateway" } as const;
+
+/** What a Claude arm may not read: every folder another arm owns. The rules use Claude Code's absolute-path form, which also keeps Grep and Glob out. */
+export const denyOtherArms = (otherArmDirs: string[]): string[] => otherArmDirs.flatMap((dir) => Object.values(armAreas).map((area) => `Read(/${path.join(dir, area)}/**)`));
+
+/** Claude Code reads permissions.deny from the arm's user settings (the bench runs it with --setting-sources user). Codex has no per-path read rule on its command line, so its arms keep the read-only sandbox only. */
+export async function writeArmSettings(host: HostId, armDir: string, deny: string[]): Promise<void> {
+  if (host !== "claude") return;
+  const file = path.join(armDir, armAreas.home, ".claude", "settings.json");
+  const found: unknown = await fs.readFile(file, "utf8").then((text): unknown => JSON.parse(text), (): null => null);
+  const settings = isRecord(found) ? found : {};
+  const permissions = isRecord(settings.permissions) ? settings.permissions : {};
+  const kept = Array.isArray(permissions.deny) ? permissions.deny.filter((rule): rule is string => typeof rule === "string") : [];
+  await fs.writeFile(file, `${JSON.stringify({ ...settings, permissions: { ...permissions, deny: [...new Set([...kept, ...deny])] } }, null, 2)}\n`, { mode: 0o600 });
+}
+
 type Prepared = { home: string; configDir: string; workDir: string; env: Record<string, string> };
 
 async function prepare(context: ArmContext): Promise<Prepared> {
-  const home = path.join(context.armDir, "home");
+  const home = path.join(context.armDir, armAreas.home);
   const configDir = path.join(home, context.host === "claude" ? ".claude" : ".codex");
-  const workDir = await fs.mkdtemp(path.join(context.workRoot, `${context.host}-`));
+  const workDir = path.join(context.armDir, armAreas.work);
+  for (const dir of [workDir, configDir, path.join(home, "tmp"), path.join(home, ".cache")]) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const problem = await isolationProblem(workDir);
   if (problem) throw new Error(problem);
-  for (const dir of [configDir, path.join(home, "tmp"), path.join(home, ".cache")]) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   if (context.host === "codex" && context.options.codexAuthFile) {
     await fs.copyFile(context.options.codexAuthFile, path.join(configDir, "auth.json"));
     await fs.chmod(path.join(configDir, "auth.json"), 0o600);
@@ -77,9 +94,9 @@ async function setupNative(context: ArmContext, index: boolean): Promise<ArmRunt
 type Gateway = { child: ChildProcess; port: number; gatewayDir: string; vault: string };
 
 async function startGateway(context: ArmContext, prepared: Prepared): Promise<Gateway> {
-  const vault = path.join(context.armDir, "vault");
+  const vault = path.join(context.armDir, armAreas.vault);
   await copySkills(context.suite, vault);
-  const gatewayDir = path.join(context.armDir, "gateway");
+  const gatewayDir = path.join(context.armDir, armAreas.gateway);
   await fs.mkdir(gatewayDir, { recursive: true, mode: 0o700 });
   const child = spawn(process.execPath, [context.options.cliPath, "v2", "gateway", "serve", "--gateway-dir", gatewayDir, "--port", "0", "--json"], {
     env: { PATH: prepared.env.PATH ?? "", HOME: prepared.home }, stdio: ["ignore", "pipe", "pipe"],
@@ -138,7 +155,7 @@ async function setupSkillrouter(context: ArmContext): Promise<ArmRuntime> {
   const prepared = await prepare(context);
   const bin = context.bins.skillrouter;
   if (!bin) throw new Error("skill_router_not_found");
-  const vault = path.join(context.armDir, "vault");
+  const vault = path.join(context.armDir, armAreas.vault);
   await copySkills(context.suite, vault);
   await registerStdio(context, prepared, "skill-router", bin, ["mcp", "--skills", vault, "--no-pack", "--no-discover"], { HOME: prepared.home, XDG_CACHE_HOME: path.join(prepared.home, ".cache") });
   await fs.writeFile(instructionFile(context, prepared), `${skillrouterInstruction}\n`);
