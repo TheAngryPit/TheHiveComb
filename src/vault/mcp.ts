@@ -146,13 +146,16 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
   }
   if (row.method === "notifications/initialized" || row.method === "initialized") return undefined;
   if (row.method === "tools/list") return rpc(row.id, { tools: vaultTools });
+  if (row.method === "ping") return rpc(row.id, {});
+  if (row.method === "resources/list") return rpc(row.id, { resources: [] });
+  if (row.method === "resources/templates/list") return rpc(row.id, { resourceTemplates: [] });
   if (row.method === libraryMethod) {
     await vault.refresh();
     const skills = vault.hintLibrary(allow);
     const revision = createHash("sha256").update(JSON.stringify(skills)).digest("hex").slice(0, 24);
     return rpc(row.id, { schema_version: vaultSchema, status: "ok", ...vaultLabel, revision, total_skills: skills.length, skills, scope, ...(vault.scanComplete() ? {} : { scan_complete: false }) });
   }
-  if (row.method !== "tools/call") return rpcError(row.id, "invalid_request");
+  if (row.method !== "tools/call") return { jsonrpc: "2.0", id: row.id ?? null, error: { code: -32601, message: "Method not found" } };
 
   const params = row.params && typeof row.params === "object" ? row.params as { name?: unknown; arguments?: unknown } : {};
   const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
