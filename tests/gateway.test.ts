@@ -148,6 +148,16 @@ test('the transport refuses foreign hosts and origins, other methods, other type
   });
 });
 
+test('a client probing optional MCP methods gets empty answers, a working ping and method-not-found, never invalid_request', async () => {
+  await withGateway(async ({ port, tokenA }) => {
+    const ask = async (method: string) => (await post(port, rpc(method), { token: tokenA })).json;
+    assert.deepEqual((await ask('resources/list')).result, { resources: [] });
+    assert.deepEqual((await ask('resources/templates/list')).result, { resourceTemplates: [] });
+    assert.deepEqual((await ask('ping')).result, {});
+    assert.deepEqual((await ask('prompts/teleport')).error, { code: -32601, message: 'Method not found' });
+  });
+});
+
 test('the registry is one private file per harness holding the token hash only', async () => {
   await withGateway(async ({ dir, tokenA, tokenB }) => {
     const entries = path.join(dir, 'harnesses');
