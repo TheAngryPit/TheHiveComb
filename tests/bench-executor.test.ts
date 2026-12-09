@@ -184,6 +184,31 @@ test('the Executor arm serves its own MCP server with only Executor\'s own frami
   }
 });
 
+test('when the Executor arm ran, the report says in plain words how its setup differs from the comb arms, and only then', async (t) => {
+  const machine = await machineFor(t);
+  const { run, out } = runExecutor(machine, 'caveats');
+  assert.equal(run.exit, 0, run.stdout + run.stderr);
+  const report = bench(machine, ['report', out, '--json']);
+  assert.equal(report.exit, 0, report.stderr);
+  const body: unknown = JSON.parse(report.stdout);
+  assert.ok(isRecord(body) && Array.isArray(body.does_not_measure));
+  const lines = body.does_not_measure.map(String);
+  assert.equal(lines.length, 4, lines.join('\n'));
+  const caveat = lines.find((line) => /^Executor setup:/.test(line));
+  assert.ok(caveat, lines.join('\n'));
+  assert.match(caveat, /Claude Code defers Executor's skills and describe tools behind tool search/);
+  assert.match(caveat, /comb arms' tools load upfront \(anthropic\/alwaysLoad\)/);
+  assert.match(caveat, /blocks Executor's call, execute and resume tools, which Executor's built-in skills point agents at/);
+  assert.match(await fs.readFile(path.join(out, 'report.md'), 'utf8'), /## What this does not measure\n\n(?:- .*\n)*- Executor setup: /);
+
+  const plain = path.join(machine.scratch, 'no-executor');
+  assert.equal(bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', plain, ...flagsFor(machine)], withHome(machine)).exit, 0);
+  const without = bench(machine, ['report', plain, '--json']);
+  const plainBody: unknown = JSON.parse(without.stdout);
+  assert.ok(isRecord(plainBody) && Array.isArray(plainBody.does_not_measure));
+  assert.ok(!plainBody.does_not_measure.some((line) => /Executor/.test(String(line))), 'no Executor line when the arm did not run');
+});
+
 test('every miss on the Executor arm carries the cause the same rules give the other arms', async (t) => {
   const machine = await machineFor(t);
   const cause = async (mode: string) => {
