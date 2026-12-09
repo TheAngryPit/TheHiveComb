@@ -196,7 +196,9 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   if (host === 'claude') {
     const canary = /skill named "/.test(prompt);
     const status = process.env.FAKE_AGENT_MCP_STATUS && !canary ? process.env.FAKE_AGENT_MCP_STATUS : 'connected';
-    emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status })) });
+    const http = new Set(servers(host, configDir).map((entry) => entry.name));
+    const waits = process.env.MCP_CONNECTION_NONBLOCKING === 'false';
+    emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status: http.has(name) || waits ? status : 'pending' })) });
     if (mode === 'rate-limit') { emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 429 rate limit exceeded' }); process.exit(1); }
     if (mode === 'no-turns') { emit({ type: 'result', subtype: 'success', is_error: false, result: '', num_turns: 0 }); return; }
     const skillsDir = path.join(configDir, 'skills');
