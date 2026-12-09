@@ -51,11 +51,24 @@ export async function fakeClaudeMain(): Promise<void> {
   if (group === 'mcp' && verb === 'add' && rest.includes('--')) {
     const split = rest.indexOf('--');
     const head = rest.slice(0, split);
-    const name = head.filter((word, at) => !word.startsWith('-') && !['user', 'stdio'].includes(word) && !/=/.test(word) && head[at - 1] !== '--scope').pop();
+    const env: Record<string, string> = {};
+    const positional: string[] = [];
+    for (let i = 0; i < head.length; i += 1) {
+      const word = head[i]!;
+      if (word === '--scope' || word === '-s') { i += 1; continue; }
+      if (word === '--env' || word === '-e') {
+        while (i + 1 < head.length && !head[i + 1]!.startsWith('-')) {
+          const pair = head[++i]!;
+          if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(pair)) fail(`Invalid environment variable format: ${pair}, environment variables should be added as: -e KEY1=value1 -e KEY2=value2`);
+          env[pair.slice(0, pair.indexOf('='))] = pair.slice(pair.indexOf('=') + 1);
+        }
+        continue;
+      }
+      positional.push(word);
+    }
+    const name = positional[0];
     const [command, ...commandArgs] = rest.slice(split + 1);
     if (!name || !command) fail('fake claude: mcp add needs a name and a command');
-    const env: Record<string, string> = {};
-    head.forEach((word, at) => { if (head[at - 1] === '--env') env[word.slice(0, word.indexOf('='))] = word.slice(word.indexOf('=') + 1); });
     const config = read();
     const stdio = { ...(isRecord(config.stdioServers) ? config.stdioServers : {}), [name!]: { command, args: commandArgs, env } };
     write({ ...config, stdioServers: stdio });
