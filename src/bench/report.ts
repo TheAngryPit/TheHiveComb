@@ -136,10 +136,13 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   };
 }
 
+const executorSetupCaveat = "Executor setup: Claude Code defers Executor's skills and describe tools behind tool search, while the comb arms' tools load upfront (anthropic/alwaysLoad), and the arm blocks Executor's call, execute and resume tools, which Executor's built-in skills point agents at. Executor's numbers carry both differences.";
+
 const doesNotMeasure = (manifest: RunManifest, arms: ArmReport[]): string[] => [
   "Task success: a load is not a correct answer, and every trial is a planning-only turn, so nothing here says the work would have been done well.",
   "Token cost: no price or spend is measured. Tokens are shown only as the host's own total tokens incl. cache (input, output, cache writes and cache reads), when its stream reports one.",
   `Hosts other than ${manifest.host} ${manifest.host_version}: one host and one model were run, and the numbers do not carry over to another host or model.`,
+  ...(arms.some((arm) => arm.id === "executor" && arm.status === "run") ? [executorSetupCaveat] : []),
   ...arms.filter((arm) => arm.status === "not_run").map((arm) => `${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`),
 ];
 
