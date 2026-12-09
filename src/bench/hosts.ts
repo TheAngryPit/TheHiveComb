@@ -33,7 +33,10 @@ export function hostEnv(host: HostId, home: string, configDir: string, extraName
     const value = source[name];
     if (value !== undefined && value !== "") env[name] = value;
   }
-  if (host === "claude") env.CLAUDE_CONFIG_DIR = configDir; else env.CODEX_HOME = configDir;
+  if (host === "claude") {
+    env.CLAUDE_CONFIG_DIR = configDir;
+    env.MCP_CONNECTION_NONBLOCKING = "false";
+  } else env.CODEX_HOME = configDir;
   return env;
 }
 
