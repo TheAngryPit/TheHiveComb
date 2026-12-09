@@ -91,7 +91,7 @@ async function plan(options: BenchOptions, env: NodeJS.ProcessEnv, cliPath: stri
   if (unknown.length > 0) { io.err(`No such task in the suite: ${unknown.join(", ")}\n`); return 2; }
   if (tasks.length === 0) { io.err("No tasks selected: check --split and --tasks.\n"); return 2; }
   const bins = await findBins(options.bins);
-  const info = await inspectHost(host, bins, options, armOptionsFrom(options, env, cliPath));
+  const info = await inspectHost(host, bins, options, armOptionsFrom(options, env, cliPath), suite);
   if (!info.bin) { io.err(`${hostLabels[host]} is not installed on this machine, so there is nothing to benchmark. Run \`thehivecomb bench doctor\` for details.\n`); return 1; }
   const statuses = options.arms.map((id): ArmStatus => {
     const arm = info.arms.find((entry) => entry.id === id);
@@ -212,7 +212,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const runtime = runtimes.get(status.id);
       if (status.status !== "run" || !runtime || hasTrials(status.id)) continue;
       io.out(`Checking that ${status.id} shows loads\n`);
-      const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, maxTurns });
+      const command = trialCommand(planned.host, `Use the skill named "${canarySkill.name}" and tell me what its first step is.`, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, blockedMcpTools: runtime.blockedMcpTools ?? [], maxTurns });
       const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);
@@ -239,7 +239,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     let ran = 0;
     for (const trial of todo.slice(0, limit)) {
       const runtime = runtimes.get(trial.arm)!;
-      const command = trialCommand(planned.host, trial.task.prompt, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, maxTurns });
+      const command = trialCommand(planned.host, trial.task.prompt, { model: options.model, workDir: runtime.workDir, mcpServers: runtime.mcpServers, blockedMcpTools: runtime.blockedMcpTools ?? [], maxTurns });
       const run = await execute(planned.hostBin, command.args, runtime, options.timeoutSeconds * 1000, live);
       if (live.aborted) return unreachable();
       const parsed = parseTranscript(planned.host, run.stdout);

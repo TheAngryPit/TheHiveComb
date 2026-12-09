@@ -61,13 +61,13 @@ const blockedTools = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebS
 export type TrialCommand = { args: string[] };
 
 /** One planning-only turn: the request and nothing else, edits and shell off where the host allows it. `mcpServers` are the names an arm registered. */
-export function trialCommand(host: HostId, prompt: string, options: { model: string | null; workDir: string; mcpServers: string[]; maxTurns: number }): TrialCommand {
+export function trialCommand(host: HostId, prompt: string, options: { model: string | null; workDir: string; mcpServers: string[]; blockedMcpTools?: string[]; maxTurns: number }): TrialCommand {
   if (host === "claude") {
     const allowed = [...readOnlyTools, ...options.mcpServers.map((name) => `mcp__${name}`)];
     return {
       args: [
         "-p", prompt, "--output-format", "stream-json", "--verbose", "--include-hook-events", "--no-session-persistence", "--setting-sources", "user", "--max-turns", String(options.maxTurns),
-        "--allowedTools", allowed.join(","), "--disallowedTools", blockedTools.join(","), ...(options.model ? ["--model", options.model] : []),
+        "--allowedTools", allowed.join(","), "--disallowedTools", [...blockedTools, ...(options.blockedMcpTools ?? [])].join(","), ...(options.model ? ["--model", options.model] : []),
       ],
     };
   }

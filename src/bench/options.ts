@@ -20,14 +20,16 @@ export type BenchOptions = {
   skipAuthCheck: boolean;
   bins: { claude?: string; codex?: string; executor?: string; skillrouter?: string };
   codexAuthFile: string | null;
+  executorApp: string;
   reportPath: string | null;
   positional: string[];
 };
 
 const valueFlags = [
   "--host", "--arms", "--trials", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--min-turn-ms", "--claude-bin", "--codex-bin",
-  "--executor-bin", "--skillrouter-bin", "--codex-auth-file", "--report",
+  "--executor-bin", "--executor-app", "--skillrouter-bin", "--codex-auth-file", "--report",
 ];
+export const defaultExecutorApp = "theangryskills-vault";
 const booleanFlags = ["--dry-run", "--json", "--retry-errors", "--skip-auth-check"];
 
 const positiveInteger = (flag: string, value: string): number | string => {
@@ -67,6 +69,8 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
   const floorText = values.get("--min-turn-ms");
   const minTurnMs = floorText === undefined ? minPlausibleTurnMs : Number(floorText);
   if (!Number.isInteger(minTurnMs) || minTurnMs < 0) return "--min-turn-ms needs a whole number of 0 or more";
+  const executorApp = values.get("--executor-app") ?? defaultExecutorApp;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(executorApp)) return "--executor-app takes a lowercase app slug: letters, digits and dashes";
   const absolute = (flag: string) => (values.has(flag) ? path.resolve(values.get(flag)!) : undefined);
   const bins = { claude: absolute("--claude-bin"), codex: absolute("--codex-bin"), executor: absolute("--executor-bin"), skillrouter: absolute("--skillrouter-bin") };
   return {
@@ -74,7 +78,7 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
     model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: absolute("--suite") ?? null, dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
     maxTrials, timeoutSeconds: timeout, minTurnMs, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
     bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-    codexAuthFile: absolute("--codex-auth-file") ?? null,
+    codexAuthFile: absolute("--codex-auth-file") ?? null, executorApp,
     reportPath: absolute("--report") ?? null, positional,
   };
 }

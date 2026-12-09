@@ -1,6 +1,7 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { hostHome } from "../home.js";
 import { isolationProblem } from "./isolation.js";
 import { installClaude } from "../gateway/install.js";
 import { installCodex } from "../gateway/install-codex.js";
@@ -16,17 +17,18 @@ export type ArmOptions = {
   env: NodeJS.ProcessEnv;
   extraEnvNames: string[];
   codexAuthFile: string | null;
+  executorApp: string;
 };
 
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; workRoot: string; options: ArmOptions };
 
 /** What one arm leaves ready: the environment its host runs in, where it runs, which MCP servers it registered, and how to shut down what it started. */
-export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; listsSkills: boolean; stop: () => Promise<void> };
+export type ArmRuntime = { env: Record<string, string>; workDir: string; mcpServers: string[]; blockedMcpTools?: string[]; listsSkills: boolean; stop: () => Promise<void> };
 
 export type ArmAdapter = {
   id: ArmId;
   summary: string;
-  availability: (host: HostId, bins: HostBins, options: ArmOptions) => Availability;
+  availability: (host: HostId, bins: HostBins, options: ArmOptions, suite: Suite | null) => Availability;
   setup: (context: ArmContext) => Promise<ArmRuntime>;
 };
 
@@ -142,6 +144,72 @@ async function setupSkillrouter(context: ArmContext): Promise<ArmRuntime> {
   return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["skill-router"], listsSkills: false, stop: nothingToStop };
 }
 
+const executorInstall = "npm i -g executor@beta";
+const executorTools = ["call", "execute", "resume"];
+const nameListLimit = 10;
+
+// External constraint: Executor keeps its sign-in and its downloaded runtime under the real HOME, so its server and its probes run there; the host itself stays in the arm's own home.
+function executorProcessEnv(options: ArmOptions): Record<string, string> {
+  const env: Record<string, string> = { HOME: hostHome(), PATH: options.env.PATH ?? "/usr/bin:/bin" };
+  for (const name of Object.keys(options.env)) {
+    const value = options.env[name];
+    if (value !== undefined && value !== "" && (name.startsWith("EXECUTOR_") || name === "TMPDIR" || options.extraEnvNames.includes(name))) env[name] = value;
+  }
+  return env;
+}
+
+function executorFailure(run: SpawnSyncReturns<string>): { code: string | null; message: string } {
+  if (run.error) return { code: null, message: run.error.message };
+  const parsed = ((): unknown => { try { return JSON.parse(run.stdout ?? ""); } catch { return null; } })();
+  const error = isRecord(parsed) && isRecord(parsed.error) ? parsed.error : null;
+  const message = error && typeof error.message === "string" ? error.message : (run.stderr ?? "").trim().split("\n")[0] ?? "";
+  return { code: error && typeof error.code === "string" ? error.code : null, message: message.replace(/\s+/g, " ").trim() || `exit ${String(run.status)}` };
+}
+
+const nameList = (names: string[]): string => {
+  const sorted = [...names].sort();
+  return sorted.length <= nameListLimit ? sorted.join(", ") : `${sorted.slice(0, nameListLimit).join(", ")} and ${sorted.length - nameListLimit} more`;
+};
+
+function executorAvailability(host: HostId, bins: HostBins, options: ArmOptions, suite: Suite | null): Availability {
+  if (host !== "claude") return { ok: false, reason: "Executor runs on Claude Code only: Codex cannot keep Executor's call, execute and resume tools off, so a Codex turn could do more than load a skill" };
+  const bin = bins.executor;
+  if (!bin) return { ok: false, reason: "executor is not installed", install: executorInstall };
+  const env = executorProcessEnv(options);
+  const whoami = spawnSync(bin, ["whoami"], { encoding: "utf8", env, timeout: 60_000 });
+  if (whoami.error || whoami.status !== 0) {
+    const failure = executorFailure(whoami);
+    return failure.code === "NotSignedIn"
+      ? { ok: false, reason: `executor is not signed in: ${failure.message}`, install: "executor login" }
+      : { ok: false, reason: `executor whoami failed: ${failure.message}` };
+  }
+  const slug = options.executorApp;
+  const listed = spawnSync(bin, ["skills", "--app", slug], { encoding: "utf8", env, timeout: 60_000 });
+  if (listed.error || listed.status !== 0) return { ok: false, reason: `could not list the skills of the Executor app ${slug}: ${executorFailure(listed).message}` };
+  const body: unknown = ((): unknown => { try { return JSON.parse(listed.stdout); } catch { return null; } })();
+  const rows = isRecord(body) && Array.isArray(body.skills) ? body.skills : null;
+  if (rows === null) return { ok: false, reason: `could not read the skills of the Executor app ${slug}: executor skills did not print a skills list` };
+  if (suite === null) return { ok: false, reason: "the bench suite could not be read, so the fairness check against Executor cannot run" };
+  const served = new Set(rows.filter(isRecord).flatMap((row) => (typeof row.name === "string" ? [row.name] : [])));
+  const wanted = new Set(suite.skills.map((skill) => skill.name));
+  const missing = [...wanted].filter((name) => !served.has(name));
+  const extra = [...served].filter((name) => !wanted.has(name));
+  if (missing.length === 0 && extra.length === 0) return { ok: true };
+  const parts = [`Executor app ${slug} does not serve the bench suite's skills.`];
+  if (missing.length > 0) parts.push(`Missing from Executor (${missing.length}): ${nameList(missing)}.`);
+  if (extra.length > 0) parts.push(`Extra in Executor (${extra.length}): ${nameList(extra)}.`);
+  parts.push("The bench never deploys or changes anything on executor.sh: serve exactly the suite in that app, or name another app with --executor-app.");
+  return { ok: false, reason: parts.join(" ") };
+}
+
+async function setupExecutor(context: ArmContext): Promise<ArmRuntime> {
+  const prepared = await prepare(context);
+  const bin = context.bins.executor;
+  if (!bin) throw new Error("executor_not_found");
+  await registerStdio(context, prepared, "executor", bin, ["mcp"], executorProcessEnv(context.options));
+  return { env: prepared.env, workDir: prepared.workDir, mcpServers: ["executor"], blockedMcpTools: executorTools.map((tool) => `mcp__executor__${tool}`), listsSkills: false, stop: nothingToStop };
+}
+
 const always = (): Availability => ({ ok: true });
 
 export const adapters: ArmAdapter[] = [
@@ -156,9 +224,9 @@ export const adapters: ArmAdapter[] = [
     setup: (context) => setupComb(context, true),
   },
   {
-    id: "executor", summary: "Executor over MCP through its skills tool",
-    availability: () => ({ ok: false, reason: "skills-tool path not built" }),
-    setup: async () => { throw new Error("skills-tool path not built"); },
+    id: "executor", summary: "Executor over MCP through its skills tool, with Executor's own server instructions",
+    availability: executorAvailability,
+    setup: setupExecutor,
   },
   {
     id: "skillrouter", summary: "SkillRouter (@originkit/skillrouter) over stdio with the vendor's own instruction line",
