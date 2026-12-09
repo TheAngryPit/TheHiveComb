@@ -106,7 +106,7 @@ test('the report reports median tokens only when the host stream carries usage, 
   assert.match(markdown, /Task success: a load is not a correct answer/);
   assert.match(markdown, /Token cost: no price/);
   assert.match(markdown, /Hosts other than claude 2\.1\.334/);
-  assert.match(markdown, /executor did not run: skills-tool path not built/);
+  assert.match(markdown, /executor did not run: executor is not installed/);
   assert.ok(Array.isArray(body.does_not_measure) && body.does_not_measure.length === 4);
 
   const claude = path.join(machine.scratch, 'claude-usage');

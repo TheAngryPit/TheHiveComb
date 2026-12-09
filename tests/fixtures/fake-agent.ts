@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -78,8 +79,37 @@ function stdioVaults(host: Host, configDir: string): Stdio[] {
   } catch { return []; }
 }
 
+type ExecutorServer = { command: string; args: string[]; env: Record<string, string> };
+
+function executorServer(configDir: string): ExecutorServer | null {
+  try {
+    const config: unknown = JSON.parse(fs.readFileSync(path.join(configDir, '.claude.json'), 'utf8'));
+    const row = isRecord(config) && isRecord(config.stdioServers) ? config.stdioServers.executor : null;
+    if (!isRecord(row) || typeof row.command !== 'string') return null;
+    const env = isRecord(row.env) ? Object.fromEntries(Object.entries(row.env).filter((pair): pair is [string, string] => typeof pair[1] === 'string')) : {};
+    return { command: row.command, args: Array.isArray(row.args) ? row.args.map(String) : [], env };
+  } catch { return null; }
+}
+
 function registered(host: Host, configDir: string): string[] {
-  return [...servers(host, configDir).map((entry) => entry.name), ...stdioVaults(host, configDir).map((entry) => entry.name)];
+  const executor = host === 'claude' && executorServer(configDir) ? ['executor'] : [];
+  return [...servers(host, configDir).map((entry) => entry.name), ...stdioVaults(host, configDir).map((entry) => entry.name), ...executor];
+}
+
+function executorSteps(server: ExecutorServer, prompt: string, canary: string | null, mode: string): Step[] {
+  const app = process.env.FAKE_EXECUTOR_APP ?? 'theangryskills-vault';
+  const run = (args: string[]) => spawnSync(server.command, args, { encoding: 'utf8', env: { ...process.env, ...server.env } }).stdout.trim();
+  const load = (name: string): Step => ({ call: 'mcp__executor__skills', input: { app, name }, output: [run(['skills', '--app', app, '--name', name])] });
+  if (canary) return [load(canary)];
+  if (mode === 'no-load') return [];
+  if (mode === 'not-surfaced') return [{ call: 'mcp__executor__search', input: { query: 'zzzzqq' }, output: [JSON.stringify({ items: [], namespaces: [], remaining: 0, next: null, unavailableApps: [] })] }];
+  const listed = run(['skills', '--app', app]);
+  const list: Step = { call: 'mcp__executor__skills', input: { app }, output: [listed] };
+  if (mode === 'search-only') return [list];
+  const parsed: unknown = JSON.parse(listed);
+  const rows = isRecord(parsed) && Array.isArray(parsed.skills) ? parsed.skills.filter(isRecord).flatMap((row) => (typeof row.name === 'string' && typeof row.description === 'string' ? [{ name: row.name, description: row.description }] : [])) : [];
+  const pick = mode === 'wrong-load' ? rows.find((row) => row.name === (/kite/i.test(prompt) ? 'jam-recipe' : 'kite-repair')) ?? null : best(prompt, rows);
+  return pick ? [list, load(pick.name)] : [];
 }
 
 function rpc(server: Server, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -123,6 +153,8 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
     if (indexed) return [{ call: 'Read', input: { file_path: pick.file }, output: [lineNumbered(text)] }];
     return [{ call: 'Skill', input: { skill: pick.name }, output: ['Launching skill: ' + pick.name, text.replace(/^---[\s\S]*?---\n/, '')] }];
   }
+  const executor = host === 'claude' ? executorServer(configDir) : null;
+  if (executor) return executorSteps(executor, prompt, canary, mode);
   const vault = canary ? stdioVaults(host, configDir)[0] : undefined;
   if (canary && vault) {
     const file = path.join(vault.dir, canary, 'SKILL.md');
@@ -152,7 +184,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   const steps = await plan(host, prompt, configDir);
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
-  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env) }) + '\n');
+  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null }) + '\n');
   const isCanary = /skill named "/.test(prompt);
   if (process.env.FAKE_AGENT_FAIL === '1' && !isCanary) { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
   const mode = isCanary ? '' : process.env.FAKE_AGENT_MODE ?? '';
