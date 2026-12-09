@@ -20,6 +20,22 @@ export async function fakeExecutorMain(): Promise<void> {
     return;
   }
 
+  if (command === 'skills' && flag('--app') === undefined) {
+    const root = process.env.FAKE_EXECUTOR_SKILLS ?? '';
+    const own = fs.existsSync(root) ? fs.readdirSync(root).filter((entry) => fs.existsSync(path.join(root, entry, 'SKILL.md'))) : [];
+    const builtIn = { id: 'app_executor', name: 'Executor', slug: 'executor' };
+    const others = (process.env.FAKE_EXECUTOR_OTHER_APPS ?? '').split(',').filter(Boolean).flatMap((entry) => {
+      const [slug, count] = entry.split(':');
+      return Array.from({ length: Number(count) }, (_, at) => ({ name: `${slug}-skill-${at + 1}`, app: { id: `app_${slug}`, name: slug, slug } }));
+    });
+    out({ skills: [
+      ...own.map((name) => ({ name, app })),
+      ...['executor', 'app-authoring', 'tools'].map((name) => ({ name, app: builtIn })),
+      ...others,
+    ] });
+    return;
+  }
+
   if (command === 'skills') {
     if (flag('--app') !== app.slug) fail('AppNotFound', `No app with the slug ${flag('--app') ?? '(none)'} is visible to this sign-in.`);
     const root = process.env.FAKE_EXECUTOR_SKILLS ?? '';

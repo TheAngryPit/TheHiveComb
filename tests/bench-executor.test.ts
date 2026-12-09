@@ -68,7 +68,7 @@ test('Executor is available when its app serves the same skills, asked by name w
   const ok = doctorExecutor(machine, installed(machine));
   assert.equal(ok.ok, true);
   const rows = await jsonLines(machine.executorLog);
-  assert.deepEqual(rows.map((row) => row.argv), [['whoami'], ['skills', '--app', 'theangryskills-vault']]);
+  assert.deepEqual(rows.map((row) => row.argv), [['whoami'], ['skills', '--app', 'theangryskills-vault'], ['skills']]);
   assert.ok(rows.every((row) => row.home === homeOf(machine)), 'the sign-in lives under the real HOME, so the probes use it');
 
   const elsewhere = doctorExecutor(machine, installed(machine), { FAKE_EXECUTOR_APP: 'bench-suite' });
@@ -80,6 +80,30 @@ test('Executor is available when its app serves the same skills, asked by name w
   const bad = bench(machine, ['run', '--host', 'claude', '--dry-run', '--executor-app', 'Not A Slug', ...flagsFor(machine)]);
   assert.equal(bad.exit, 2);
   assert.match(bad.stderr, /--executor-app takes a lowercase app slug/);
+});
+
+test('Executor is unfair while its sign-in shows the model skills from other apps, and the reason names them and the way out', async (t) => {
+  const machine = await machineFor(t);
+  const arm = doctorExecutor(machine, installed(machine), { FAKE_EXECUTOR_OTHER_APPS: 'theangryskills-vault-old:4,google:2' });
+  assert.equal(arm.ok, false);
+  const reason = String(arm.reason);
+  assert.match(reason, /shows the model 6 skills from other apps: google \(2\), theangryskills-vault-old \(4\)/);
+  assert.match(reason, /--executor-home/);
+});
+
+test('--executor-home runs every Executor call, the MCP server included, under that sign-in', async (t) => {
+  const machine = await machineFor(t);
+  const benchHome = path.join(machine.scratch, 'bench-signin');
+  await fs.mkdir(benchHome, { recursive: true });
+  const ok = doctorExecutor(machine, installed(machine, ['--executor-home', benchHome]));
+  assert.equal(ok.ok, true);
+  const rows = await jsonLines(machine.executorLog);
+  assert.ok(rows.length >= 3 && rows.every((row) => row.home === benchHome), 'every probe uses the bench sign-in');
+  const out = path.join(machine.scratch, 'home-run');
+  const run = bench(machine, ['run', '--host', 'claude', '--arms', 'executor', '--trials', '1', '--tasks', 't1', '--out', out, ...flagsFor(machine, installed(machine, ['--executor-home', benchHome]))], withHome(machine));
+  assert.equal(run.exit, 0, run.stderr);
+  const registration = (await fs.readFile(machine.claudeLog, 'utf8')).split('\n').filter((line) => line.includes('"mcp"') && line.includes('"executor"'));
+  assert.ok(registration.some((line) => line.includes(`HOME=${benchHome}`)), 'the registered server carries the bench HOME');
 });
 
 test('Executor runs on Claude Code only, because Codex cannot keep its call and execute tools off', async (t) => {
