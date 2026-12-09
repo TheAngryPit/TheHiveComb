@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -185,6 +186,36 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   return steps;
 }
 
+function hintConfigOf(configDir: string): Record<string, unknown> | null {
+  const file = path.join(configDir, '..', '..', 'gateway', 'hint.json');
+  if (!fs.existsSync(file)) return null;
+  const config: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!isRecord(config) || typeof config.key_file !== 'string') return null;
+  const stat = fs.statSync(config.key_file);
+  return { provider: config.provider, model: config.model, base_url: config.base_url, key_file: config.key_file, key_mode: stat.mode & 0o777, key_sha: createHash('sha256').update(fs.readFileSync(config.key_file)).digest('hex') };
+}
+
+function hookCommand(skillsDir: string): { command: string; root: string } | null {
+  for (const entry of fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir) : []) {
+    const file = path.join(skillsDir, entry, 'hooks', 'hooks.json');
+    if (!fs.existsSync(file)) continue;
+    const hooks: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const submit = isRecord(hooks) && isRecord(hooks.hooks) && Array.isArray(hooks.hooks.UserPromptSubmit) ? hooks.hooks.UserPromptSubmit[0] : null;
+    const first = isRecord(submit) && Array.isArray(submit.hooks) ? submit.hooks[0] : null;
+    if (isRecord(first) && typeof first.command === 'string') return { command: first.command, root: path.join(skillsDir, entry) };
+  }
+  return null;
+}
+
+function hookOutput(skillsDir: string, prompt: string): string {
+  const hook = process.env.FAKE_AGENT_RUN_HOOK ? hookCommand(skillsDir) : null;
+  if (!hook) return 'Skill hint: stand-in';
+  const ran = spawnSync('sh', ['-c', hook.command], { input: JSON.stringify({ prompt, session_id: 'stand-in', cwd: process.cwd(), hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', timeout: 60_000, env: { ...process.env, CLAUDE_PLUGIN_ROOT: hook.root } });
+  const out: unknown = (() => { try { return JSON.parse(ran.stdout); } catch { return null; } })();
+  const added = isRecord(out) && isRecord(out.hookSpecificOutput) ? out.hookSpecificOutput.additionalContext : null;
+  return typeof added === 'string' ? added : '';
+}
+
 export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   const runningDir = process.env.FAKE_AGENT_RUNNING_DIR;
   if (runningDir) {
@@ -199,7 +230,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   const steps = await plan(host, prompt, configDir);
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
-  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null, settings: fs.existsSync(path.join(configDir, 'settings.json')) ? fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8') : null, cwdEntries: fs.readdirSync(process.cwd()), siblings: fs.readdirSync(path.dirname(process.cwd())), running: runningDir ? fs.readdirSync(runningDir).length : null }) + '\n');
+  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null, settings: fs.existsSync(path.join(configDir, 'settings.json')) ? fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8') : null, cwdEntries: fs.readdirSync(process.cwd()), siblings: fs.readdirSync(path.dirname(process.cwd())), running: runningDir ? fs.readdirSync(runningDir).length : null, hint: hintConfigOf(configDir) }) + '\n');
   const isCanary = /skill named "/.test(prompt);
   if (process.env.FAKE_AGENT_FAIL === '1' && !isCanary) { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
   const mode = isCanary ? '' : process.env.FAKE_AGENT_MODE ?? '';
@@ -221,7 +252,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     if (argv.includes('--include-hook-events') && hookInstalled) {
       const hook = { hook_id: 'h1', hook_name: 'UserPromptSubmit', hook_event: 'UserPromptSubmit' };
       emit({ type: 'system', subtype: 'hook_started', ...hook });
-      emit({ type: 'system', subtype: 'hook_response', ...hook, output: 'Skill hint: stand-in', exit_code: 0, outcome: 'success' });
+      emit({ type: 'system', subtype: 'hook_response', ...hook, output: hookOutput(skillsDir, prompt), exit_code: 0, outcome: 'success' });
     }
     steps.forEach((step, index) => {
       emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: step.call, input: step.input }] } });
