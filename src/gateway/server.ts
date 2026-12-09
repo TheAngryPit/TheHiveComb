@@ -11,6 +11,7 @@ import { readStore } from "../vault/type-store.js";
 import { readLedger } from "../pins/ledger.js";
 import { listCap } from "../vault/mcp-skills.js";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type HintTrigger } from "./usage.js";
+import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig } from "./hint.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill } from "../vault/skills.js";
@@ -226,10 +227,14 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok" } };
       }
-      const listing = message && typeof message === "object" && "method" in message && message.method === "skills/list";
-      // skills/list order: the pins of its kind of harness (pins are kept per skills folder, so per host), then what this harness used last; an unreadable ledger only loses the pin order
-      const hot = listing ? [...new Set([...await readLedger(options.gatewayDir, current.host).then((ledger) => [...ledger?.links.keys() ?? []].sort(), () => []), ...usage.recent(current.id, listCap)])] : [];
-      return handleVaultMcp(message, vault, (use) => usage.record({ host: current.host, harness: current.id, agent, ...use }), { allow, hot });
+      const method = message && typeof message === "object" && "method" in message ? message.method : undefined;
+      const listing = method === "skills/list";
+      const searching = method === "tools/call" && isSearchCall(carriedParams);
+      if (method === "initialize") void usage.rank(current.id, { renew: true });
+      const ranking = listing || searching ? await usage.rank(current.id) : noRanking;
+      // skills/list order: the pins of its kind of harness (pins are kept per skills folder, so per host), then this harness's decayed use; an unreadable ledger only loses the pin order
+      const hot = listing ? [...new Set([...await readLedger(options.gatewayDir, current.host).then((ledger) => [...ledger?.links.keys() ?? []].sort(), () => []), ...ranking.order.slice(0, listCap)])] : [];
+      return handleVaultMcp(message, vault, (use) => usage.record({ host: current.host, harness: current.id, agent, ...use }), { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
     });
     if (reply === revoked) return denied(response, 401, "token_required");
     if (reply && typeof reply === "object" && hintWork in reply) {

@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import nodePath from "node:path";
 import { parse as parseYaml } from "yaml";
 import { maxSkillNameChars } from "./skill-name.js";
+import { freshShare } from "./usage-rank.js";
 import { maxResources, type OwnerVault, type VaultSkill } from "./skills.js";
 
 /**
@@ -147,24 +148,49 @@ const mimeOf = (path: string, text: boolean) => mimeTypes[path.split(".").at(-1)
 export type SkillsRequest = {
   vault: OwnerVault;
   allow: (skill: VaultSkill) => boolean;
-  /** Folders in the order the harness wants them listed: its pins first, then what it used most recently. */
+  /** Folders in the order the harness wants them listed: its pins first, then by decayed use. `fresh` names the skills it installed or changed lately, newest first. */
   hot: readonly string[];
+  fresh?: readonly string[];
   /** Called when a served file is read; SKILL.md counts as a load. */
   onRead?: (skill: VaultSkill, op: "load" | "read_resource") => void;
 };
 type Reply = { result: Record<string, unknown> } | { error: { code: number; message: string } };
 const unknown = (message: string): Reply => ({ error: { code: -32602, message } });
 
-/** `skills/list`: the caller's hot set, at most `listCap`, ordered by pin then recent use, then by folder. */
+/**
+ * `skills/list`: at most `listCap` skills, ordered by pin then decayed use, then by folder. A fifth of the cap is kept for skills the
+ * harness installed or changed lately that would not otherwise make the list; slots they leave unused go back to the ranked skills.
+ */
 export async function listSkills(request: SkillsRequest): Promise<Reply> {
   const rank = new Map(request.hot.map((folder, index) => [folder, index]));
   const visible = request.vault.all().filter(request.allow)
     .sort((a, b) => (rank.get(a.folder) ?? Infinity) - (rank.get(b.folder) ?? Infinity) || a.folder.localeCompare(b.folder));
+  const reserve = Math.floor(listCap * freshShare);
+  const ranked = new Set(visible.slice(0, listCap - reserve).map((skill) => skill.folder));
+  const served = new Map<string, ServedSkill | null>();
+  const serve = async (skill: VaultSkill) => {
+    if (!served.has(skill.folder)) {
+      const built = await build(request.vault, skill);
+      served.set(skill.folder, "served" in built ? built.served : null);
+    }
+    return served.get(skill.folder) ?? null;
+  };
+  const reserved = new Set<string>();
+  for (const name of request.fresh ?? []) {
+    if (reserved.size >= reserve) break;
+    const found = request.vault.byName(name, request.allow);
+    if ("skill" in found && !ranked.has(found.skill.folder) && await serve(found.skill)) reserved.add(found.skill.folder);
+  }
+  const room = listCap - reserved.size;
   const skills: ServedSkill[] = [];
+  let taken = 0;
   for (const skill of visible) {
-    if (skills.length >= listCap) break;
-    const built = await build(request.vault, skill);
-    if ("served" in built) skills.push(built.served);
+    const isReserved = reserved.has(skill.folder);
+    if (!isReserved && taken >= room) continue;
+    const one = await serve(skill);
+    if (!one) continue;
+    skills.push(one);
+    if (!isReserved) taken += 1;
   }
   return { result: { resultType: "complete", skills, ...freshness } };
 }
