@@ -10,7 +10,7 @@ export type DoctorHost = { id: HostId; label: string; bin: string | null; versio
 
 export const armOptionsFrom = (options: BenchOptions, env: NodeJS.ProcessEnv, cliPath: string): ArmOptions => ({
   cliPath, env, extraEnvNames: (env.THEHIVECOMB_BENCH_ENV ?? "").split(",").map((name) => name.trim()).filter(Boolean),
-  codexAuthFile: options.codexAuthFile, executorApp: options.executorApp,
+  codexAuthFile: options.codexAuthFile, executorApp: options.executorApp, executorHome: options.executorHome,
 });
 
 export async function inspectHost(host: HostId, bins: HostBins, options: BenchOptions, armOptions: ArmOptions, loaded?: Suite | null): Promise<DoctorHost> {

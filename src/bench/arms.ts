@@ -18,6 +18,7 @@ export type ArmOptions = {
   extraEnvNames: string[];
   codexAuthFile: string | null;
   executorApp: string;
+  executorHome: string | null;
 };
 
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; workRoot: string; options: ArmOptions };
@@ -150,7 +151,7 @@ const nameListLimit = 10;
 
 // External constraint: Executor keeps its sign-in and its downloaded runtime under the real HOME, so its server and its probes run there; the host itself stays in the arm's own home.
 function executorProcessEnv(options: ArmOptions): Record<string, string> {
-  const env: Record<string, string> = { HOME: hostHome(), PATH: options.env.PATH ?? "/usr/bin:/bin" };
+  const env: Record<string, string> = { HOME: options.executorHome ?? hostHome(), PATH: options.env.PATH ?? "/usr/bin:/bin" };
   for (const name of Object.keys(options.env)) {
     const value = options.env[name];
     if (value !== undefined && value !== "" && (name.startsWith("EXECUTOR_") || name === "TMPDIR" || options.extraEnvNames.includes(name))) env[name] = value;
@@ -194,12 +195,31 @@ function executorAvailability(host: HostId, bins: HostBins, options: ArmOptions,
   const wanted = new Set(suite.skills.map((skill) => skill.name));
   const missing = [...wanted].filter((name) => !served.has(name));
   const extra = [...served].filter((name) => !wanted.has(name));
-  if (missing.length === 0 && extra.length === 0) return { ok: true };
+  if (missing.length === 0 && extra.length === 0) return visibleBeyondSuite(bin, env, slug);
   const parts = [`Executor app ${slug} does not serve the bench suite's skills.`];
   if (missing.length > 0) parts.push(`Missing from Executor (${missing.length}): ${nameList(missing)}.`);
   if (extra.length > 0) parts.push(`Extra in Executor (${extra.length}): ${nameList(extra)}.`);
   parts.push("The bench never deploys or changes anything on executor.sh: serve exactly the suite in that app, or name another app with --executor-app.");
   return { ok: false, reason: parts.join(" ") };
+}
+
+const executorBuiltInApp = "executor";
+
+function visibleBeyondSuite(bin: string, env: Record<string, string>, slug: string): Availability {
+  const listed = spawnSync(bin, ["skills"], { encoding: "utf8", env, timeout: 60_000 });
+  if (listed.error || listed.status !== 0) return { ok: false, reason: `could not list every skill this Executor sign-in shows: ${executorFailure(listed).message}` };
+  const body: unknown = ((): unknown => { try { return JSON.parse(listed.stdout); } catch { return null; } })();
+  const rows = isRecord(body) && Array.isArray(body.skills) ? body.skills.filter(isRecord) : null;
+  if (rows === null) return { ok: false, reason: "could not read every skill this Executor sign-in shows: executor skills did not print a skills list" };
+  const perApp = new Map<string, number>();
+  for (const row of rows) {
+    const app = isRecord(row.app) && typeof row.app.slug === "string" ? row.app.slug : "(unknown app)";
+    if (app !== slug && app !== executorBuiltInApp) perApp.set(app, (perApp.get(app) ?? 0) + 1);
+  }
+  if (perApp.size === 0) return { ok: true };
+  const total = [...perApp.values()].reduce((sum, count) => sum + count, 0);
+  const apps = [...perApp.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([app, count]) => `${app} (${count})`).join(", ");
+  return { ok: false, reason: `This Executor sign-in shows the model ${total} skills from other apps: ${apps}. The other arms see only the suite, so Executor would not be compared fairly. Sign in to an organization that holds only the bench app and point the bench at that sign-in with --executor-home <dir>.` };
 }
 
 async function setupExecutor(context: ArmContext): Promise<ArmRuntime> {

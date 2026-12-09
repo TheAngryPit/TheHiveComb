@@ -21,13 +21,14 @@ export type BenchOptions = {
   bins: { claude?: string; codex?: string; executor?: string; skillrouter?: string };
   codexAuthFile: string | null;
   executorApp: string;
+  executorHome: string | null;
   reportPath: string | null;
   positional: string[];
 };
 
 const valueFlags = [
   "--host", "--arms", "--trials", "--split", "--tasks", "--model", "--out", "--suite", "--max-trials", "--timeout-s", "--min-turn-ms", "--claude-bin", "--codex-bin",
-  "--executor-bin", "--executor-app", "--skillrouter-bin", "--codex-auth-file", "--report",
+  "--executor-bin", "--executor-app", "--executor-home", "--skillrouter-bin", "--codex-auth-file", "--report",
 ];
 export const defaultExecutorApp = "theangryskills-vault";
 const booleanFlags = ["--dry-run", "--json", "--retry-errors", "--skip-auth-check"];
@@ -78,7 +79,7 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
     model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: absolute("--suite") ?? null, dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
     maxTrials, timeoutSeconds: timeout, minTurnMs, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
     bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
-    codexAuthFile: absolute("--codex-auth-file") ?? null, executorApp,
+    codexAuthFile: absolute("--codex-auth-file") ?? null, executorApp, executorHome: absolute("--executor-home") ?? null,
     reportPath: absolute("--report") ?? null, positional,
   };
 }

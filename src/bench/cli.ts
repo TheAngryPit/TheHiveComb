@@ -12,7 +12,7 @@ const usage = [
   "       thehivecomb bench run --host claude|codex [--arms all|native,native-index,comb,comb-hook,executor,skillrouter] [--trials 3] [--dry-run] [--out <dir>]",
   "         Run the suite on your own host login. --dry-run prints the plan and the number of host calls, and runs nothing.",
   "         Also: --split test|dev|all, --tasks <ids>, --model <name>, --max-trials <n>, --timeout-s <n>, --retry-errors, --json,",
-  "         --claude-bin, --codex-bin, --skillrouter-bin, --executor-bin, --executor-app <slug>, --codex-auth-file, --skip-auth-check, --suite <dir>.",
+  "         --claude-bin, --codex-bin, --skillrouter-bin, --executor-bin, --executor-app <slug>, --executor-home <dir>, --codex-auth-file, --skip-auth-check, --suite <dir>.",
   "       thehivecomb bench report <run-dir> [--json]",
   "         A table and JSON recomputed from the run's raw records.",
   "       thehivecomb bench suite [--suite <dir>]",
