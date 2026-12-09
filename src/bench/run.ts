@@ -260,7 +260,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,
         exit: run.exit, error: ending.error, error_class: ending.errorClass,
         tokens: parsed.tokens, hook_fired: parsed.hookFired,
-        miss_cause: ending.errorClass === "infrastructure" ? null : missCause({ target: trial.task.target, loaded, calls: parsed.calls, outputs: parsed.outputs, listsSkills: runtime.listsSkills, mcpServers: runtime.mcpServers }),
+        miss_cause: ending.errorClass === "infrastructure" ? null : missCause({ target: trial.task.target, loaded, calls: parsed.calls, results: parsed.results, listsSkills: runtime.listsSkills, mcpServers: runtime.mcpServers }),
       };
       const file = transcriptFile(outDir, trial.arm, trial.task.id, trial.trial);
       await fs.mkdir(path.dirname(file), { recursive: true });

@@ -1,7 +1,11 @@
 import { isRecord, type HostId, type Skill } from "./types.js";
 
+/** What one tool call returned, with the name of the call that returned it. */
+export type CallResult = { call: string; output: string };
+
 export type Parsed = {
   outputs: string[];
+  results: CallResult[];
   calls: string[];
   toolCalls: number;
   answer: string;
@@ -15,7 +19,7 @@ export type Parsed = {
   hookFired: boolean | null;
 };
 
-const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, hookFired: null });
+const blank = (): Parsed => ({ outputs: [], results: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, hookFired: null });
 
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -47,6 +51,7 @@ function parseClaude(events: unknown[]): Parsed {
   const parsed = blank();
   parsed.hookFired = false;
   let lastAssistant = "";
+  const callNames = new Map<string, string>();
   for (const event of events) {
     if (!isRecord(event)) continue;
     if (event.type === "system" && (event.subtype === "hook_started" || event.subtype === "hook_response")) parsed.hookFired = true;
@@ -60,13 +65,16 @@ function parseClaude(events: unknown[]): Parsed {
       const text = content.filter(isRecord).filter((block) => block.type === "text").map((block) => blockText(block)).join("");
       if (text !== "") lastAssistant = text;
       parsed.turns += 1;
-      for (const block of content.filter(isRecord)) if (block.type === "tool_use") { parsed.toolCalls += 1; parsed.calls.push(String(block.name)); }
+      for (const block of content.filter(isRecord)) if (block.type === "tool_use") { parsed.toolCalls += 1; parsed.calls.push(String(block.name)); callNames.set(String(block.id), String(block.name)); }
     }
     if (event.type === "user") {
       if (typeof message?.content === "string") parsed.outputs.push(message.content);
       for (const block of content.filter(isRecord)) {
-        if (block.type === "tool_result") parsed.outputs.push(blockText(block.content));
-        else if (block.type === "text") parsed.outputs.push(blockText(block));
+        if (block.type === "tool_result") {
+          const output = blockText(block.content);
+          parsed.outputs.push(output);
+          parsed.results.push({ call: callNames.get(String(block.tool_use_id)) ?? "", output });
+        } else if (block.type === "text") parsed.outputs.push(blockText(block));
       }
     }
     if (event.type === "result") {
@@ -103,11 +111,13 @@ function parseCodex(events: unknown[]): Parsed {
     if (item.type === "agent_message" || item.type === "reasoning" || (typeof item.type === "string" && codexTools.has(item.type))) parsed.turns += 1;
     if (typeof item.type === "string" && codexTools.has(item.type)) {
       parsed.toolCalls += 1;
-      parsed.calls.push(item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type);
-      if (typeof item.aggregated_output === "string") parsed.outputs.push(item.aggregated_output);
+      const call = item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type;
+      parsed.calls.push(call);
+      const returned = (output: string) => { parsed.outputs.push(output); parsed.results.push({ call, output }); };
+      if (typeof item.aggregated_output === "string") returned(item.aggregated_output);
       if (isRecord(item.result)) {
-        parsed.outputs.push(blockText(item.result.content));
-        if (item.result.structured_content !== undefined && item.result.structured_content !== null) parsed.outputs.push(JSON.stringify(item.result.structured_content));
+        returned(blockText(item.result.content));
+        if (item.result.structured_content !== undefined && item.result.structured_content !== null) returned(JSON.stringify(item.result.structured_content));
       }
     }
   }
