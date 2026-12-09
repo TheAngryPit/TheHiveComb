@@ -31,11 +31,12 @@ Each arm runs in a fresh config directory, so the host cannot reuse your normal 
 
 ## What it costs
 
-TheHiveComb calls nothing paid itself. Every trial is one short, planning-only agent turn on your own host account, so the cost is your host usage. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks. The executor arm never runs, so three trials of the other five arms is 600 trial calls, plus one canary call per arm that runs (5), 605 in all. The dry run prints only the trial calls.
+TheHiveComb calls nothing paid itself. Every trial is one short, planning-only agent turn on your own host account, so the cost is your host usage. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks. With all six arms runnable, three trials is 720 trial calls, plus one canary call per arm that runs (6), 726 in all. An arm that cannot run, such as the Executor arm until its app serves exactly the suite, takes 120 trial calls off. The dry run prints only the trial calls.
 
 ## What is isolated
 
 - Each arm gets its own `HOME`, host config dir and skills dir under the system temp folder, never under `--out`. `~/.claude`, `~/.codex`, `~/.openclaw`, `~/.theangryskills` and port 4791 are not read or written.
+- The Executor arm is the one exception to the home rule: Executor keeps its sign-in under the real `$HOME`, so `executor mcp` and the bench's `executor whoami` and `executor skills` probes run there (SPEC Amendment 5). The Claude host still runs in the arm's own home.
 - Gateway arms start their own daemon on a free port, with a copy of the suite as the vault, and stop it afterwards.
 - The host runs with edits and shell disabled where it allows (Claude: `Bash,Edit,Write,...` are disallowed, `--max-turns 8`; Codex: read-only sandbox, no approvals).
 - Arm homes and work folders are made under the system temp folder, never under `--out`, and removed when the run ends or on Ctrl-C. Records and transcripts stay. `--out` must be new or empty. Each arm first runs a canary that names one skill, and an arm whose load cannot be seen is `not_run`; a resumed run does not repeat the canary for an arm that already has trials. Codex needs `--model`.
@@ -49,7 +50,7 @@ TheHiveComb calls nothing paid itself. Every trial is one short, planning-only a
 | native-index | native plus a CLAUDE.md or AGENTS.md index of name and description |
 | comb | the TheHiveComb gateway over MCP and the router skill, no prompt hook |
 | comb-hook | comb plus the prompt hook installed by `thehivecomb init` |
-| executor | not_run: the skills-tool path is not built |
+| executor | Executor's own `executor mcp` server and its own instructions, Claude Code only; its `call`, `execute` and `resume` tools are blocked. `not_run` until the app named by `--executor-app` (default `theangryskills-vault`) serves exactly the suite's skills; the bench never deploys or changes anything on executor.sh |
 | skillrouter | SkillRouter over stdio, with the vendor's own instruction line |
 
 An arm that cannot run is reported `not_run` with the reason, never dropped. comb-hook on Codex is `not_run`: Codex runs a prompt hook only after you trust it in `/hooks`, which a headless run cannot do.
@@ -77,4 +78,4 @@ Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one
 
 ## What is not verified
 
-The test suite drives the whole CLI against scripted stand-ins for Claude Code and Codex. One private shakedown has run on a real Claude Code host (dev split, 6 tasks, one trial, arms native, native-index, comb and comb-hook): the stream formats for tool calls, MCP status, usage and Skill-tool loads parsed as the code expects. Codex, the SkillRouter setup, MCP approval under `codex exec` and the Executor setup are still written from documentation and need a first real run. Treat the first published table as a shakedown.
+The test suite drives the whole CLI against scripted stand-ins for Claude Code and Codex. One private shakedown has run on a real Claude Code host (dev split, 6 tasks, one trial, arms native, native-index, comb and comb-hook): the stream formats for tool calls, MCP status, usage and Skill-tool loads parsed as the code expects. Codex, the SkillRouter setup and MCP approval under `codex exec` are still written from documentation and need a first real run. The Executor arm is built from the real `executor mcp` tool list and result shapes, but no real trial has run on it, and it needs an Executor app that serves exactly the suite: on the machine it was built on, the default app serves 227 other skills, so the fairness check keeps the arm `not_run`. Treat the first published table as a shakedown.
