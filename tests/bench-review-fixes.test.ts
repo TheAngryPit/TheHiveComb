@@ -60,6 +60,34 @@ test('a Claude tool_result flagged as an error from the skill source is an infra
   assert.deepEqual(shell, { error: null, errorClass: null });
 });
 
+const notFound = JSON.stringify({ schema_version: 1, status: 'not_found', reason: 'no such handle', next: 'search first' });
+
+test('a Claude load the vault itself refuses with a status payload is the agent\'s own mistake: the retry that follows is a normal right load', () => {
+  const events = [
+    { type: 'system', subtype: 'init', model: 'stand-in-model', mcp_servers: [{ name: 'theangry-skills', status: 'connected' }] },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a1', name: 'mcp__theangry-skills__load', input: { handle: 'v:wrong' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a1', is_error: true, content: [{ type: 'text', text: notFound }] }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a2', name: 'mcp__theangry-skills__load', input: { handle: 'v:right' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a2', content: [{ type: 'text', text: JSON.stringify({ status: 'ok', body: 'skill body' }) }] }] } },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } },
+    { type: 'result', subtype: 'success', is_error: false, result: 'done' },
+  ];
+  assert.deepEqual(endingOf('claude', events, ['theangry-skills']), { error: null, errorClass: null });
+  const padded = [{ ...events[0] }, events[1], { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a1', is_error: true, content: [{ type: 'text', text: JSON.stringify({ status: 'invalid_request', reason: 'x'.repeat(400) }) }] }] } }, ...events.slice(3)];
+  assert.deepEqual(endingOf('claude', padded, ['theangry-skills']), { error: null, errorClass: null });
+  const json = [events[0], events[1], { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a1', is_error: true, content: [{ type: 'text', text: '{"message":"connection closed"}' }] }] } }, ...events.slice(5)];
+  assert.equal(endingOf('claude', json, ['theangry-skills']).errorClass, 'infrastructure');
+});
+
+test('a Codex load the vault itself refuses with a status payload is a normal trial; a transport error is not', () => {
+  const refused = { id: 'i1', type: 'mcp_tool_call', server: 'theangry-skills', tool: 'load', status: 'failed', result: { content: [{ type: 'text', text: notFound }], structured_content: JSON.parse(notFound) } };
+  assert.deepEqual(endingOf('codex', codexTrial(refused), ['theangry-skills']), { error: null, errorClass: null });
+  const asError = { id: 'i1', type: 'mcp_tool_call', server: 'theangry-skills', tool: 'load', status: 'failed', error: { message: notFound } };
+  assert.deepEqual(endingOf('codex', codexTrial(asError), ['theangry-skills']), { error: null, errorClass: null });
+  const transport = { id: 'i1', type: 'mcp_tool_call', server: 'theangry-skills', tool: 'load', status: 'failed', error: { message: '{"message":"transport closed"}' } };
+  assert.equal(endingOf('codex', codexTrial(transport), ['theangry-skills']).errorClass, 'infrastructure');
+});
+
 test('a trial whose skill source failed mid-run is recorded as infrastructure, left out of the rates, and redone by --retry-errors', async (t) => {
   const machine = await machineFor(t);
   const out = path.join(machine.scratch, 'source-fails');

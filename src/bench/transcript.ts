@@ -49,6 +49,13 @@ function blockText(value: unknown): string {
   return "";
 }
 
+function isStatusPayload(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text.trim());
+    return isRecord(value) && "status" in value;
+  } catch { return false; }
+}
+
 function parseClaude(events: unknown[]): Parsed {
   const parsed = blank();
   parsed.hookFired = false;
@@ -84,7 +91,7 @@ function parseClaude(events: unknown[]): Parsed {
           const output = blockText(block.content);
           parsed.outputs.push(output);
           parsed.results.push({ call: callNames.get(String(block.tool_use_id)) ?? "", output });
-          if (block.is_error === true) parsed.failedCalls.push({ call: callNames.get(String(block.tool_use_id)) ?? "unknown", message: output.slice(0, 200) });
+          if (block.is_error === true && !isStatusPayload(output)) parsed.failedCalls.push({ call: callNames.get(String(block.tool_use_id)) ?? "unknown", message: output.slice(0, 200) });
         } else if (block.type === "text") parsed.outputs.push(blockText(block));
       }
     }
@@ -127,7 +134,8 @@ function parseCodex(events: unknown[]): Parsed {
       const returned = (output: string) => { parsed.outputs.push(output); parsed.results.push({ call, output }); };
       if (item.type === "mcp_tool_call" && (item.status === "failed" || (item.error !== undefined && item.error !== null))) {
         const message = isRecord(item.error) && typeof item.error.message === "string" ? item.error.message : typeof item.error === "string" ? item.error : "the call failed";
-        parsed.failedCalls.push({ call, message: message.slice(0, 200) });
+        const answers = [message, isRecord(item.result) ? blockText(item.result.content) : "", isRecord(item.result) && item.result.structured_content != null ? JSON.stringify(item.result.structured_content) : ""];
+        if (!answers.some(isStatusPayload)) parsed.failedCalls.push({ call, message: message.slice(0, 200) });
       }
       if (typeof item.aggregated_output === "string") returned(item.aggregated_output);
       if (isRecord(item.result)) {
