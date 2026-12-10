@@ -16,7 +16,7 @@ const tool = (mcpName: string, name: string) => `mcp__${mcpName}__${name}`;
  * router skill and is not repeated here, since this line is paid for on every turn.
  */
 export function reminderText(mcpName: string): string {
-  return `Skill vault: before deciding no skill applies, call ${tool(mcpName, "search")} (via ToolSearch if deferred) and ${tool(mcpName, "load")} the best match; see the ${routerSkillName} skill.`;
+  return `Skill vault: before deciding no skill applies, call ${tool(mcpName, "search")} and ${tool(mcpName, "load")} the best match; see the ${routerSkillName} skill.`;
 }
 
 type SkillOptions = { mcpName: string; serveCommand: string };
@@ -29,7 +29,7 @@ type SkillOptions = { mcpName: string; serveCommand: string };
 function skillText(options: SkillOptions, harness: "claude" | "other"): string {
   const name = (t: string) => harness === "claude" ? tool(options.mcpName, t) : t;
   const reach = harness === "claude"
-    ? `. Its tools may be deferred: load them first with ToolSearch (\`select:${["search", "describe", "load", "read_resource", "catalog"].map((t) => tool(options.mcpName, t)).join(",")}\`).`
+    ? `. \`search\` and \`load\` are available at once; the other tools may be deferred: load them first with ToolSearch (\`select:${["describe", "read_resource", "catalog"].map((t) => tool(options.mcpName, t)).join(",")}\`).`
     : " and its tools:";
   return `---
 name: ${routerSkillName}
@@ -53,10 +53,10 @@ Rules:
 `;
 }
 
-/** How a hint names the vault tools to Claude Code: its MCP tool names, reached through ToolSearch when deferred. */
+/** How a hint names the vault tools to Claude Code: its MCP tool names; search and load are marked to load upfront, so no ToolSearch step. */
 export function claudeHintCalls(mcpName: string): HintCalls {
   const load = tool(mcpName, "load");
-  return { label: "Skill vault", load: (name) => `${load} {"name": "${name}"} (via ToolSearch if deferred)`, loadAny: `${load} {"name": "<name>"}`, search: tool(mcpName, "search") };
+  return { label: "Skill vault", load: (name) => `${load} {"name": "${name}"}`, loadAny: `${load} {"name": "<name>"}`, search: tool(mcpName, "search") };
 }
 
 export function codexHintCalls(mcpName: string): HintCalls {
