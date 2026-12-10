@@ -1,0 +1,64 @@
+{"id":"d01","prompt":"Can you look over this PR before I merge it? It adds retry logic to our payment client, 14 files changed, mostly under src/billing/. Tell me what worries you.","target":"review-pull-request","split":"dev"}
+{"id":"d02","prompt":"We're shipping 3.2 tomorrow. Merged since 3.1: dark mode for the dashboard, CSV export now respects filters, a fix for login loops on Safari, and the old /v1/export endpoint is gone. Write what we tell customers.","target":"write-release-notes","split":"dev"}
+{"id":"d03","prompt":"I need to split the users.name column into first_name and last_name on a table with 80 million rows that is hit all day. How do we do it without taking the site down?","target":"plan-db-migration","split":"dev"}
+{"id":"d04","prompt":"Yesterday's checkout outage ran 47 minutes. The cause was a connection pool exhausted after a deploy that doubled a query's fan-out. Write the doc for Thursday's review.","target":"write-postmortem","split":"dev"}
+{"id":"d05","prompt":"The vendor sent customers.csv in latin-1 with semicolons, dates like 03.04.21 mixed with 2021-4-3, and about 2,000 near-duplicate rows. Get it into shape.","target":"clean-messy-csv","split":"dev"}
+{"id":"d06","prompt":"test_order_total passes on my laptop and fails in CI roughly one run in ten, same commit. What do I do?","target":"debug-flaky-test","split":"dev"}
+{"id":"d07","prompt":"My Node API's docker image is 1.4 GB and takes six minutes to build every time. Make it sane.","target":"write-dockerfile","split":"dev"}
+{"id":"d08","prompt":"Sales wants 'a way for customers to share reports with people outside the company.' That's all I've got. Turn it into something the team can pick up.","target":"write-user-story","split":"dev"}
+{"id":"d09","prompt":"The export used to finish in seconds and now takes minutes. It was fine at v2.4 and broken at v2.9, about 300 commits apart. Help me find what did it.","target":"bisect-regression","split":"dev"}
+{"id":"d10","prompt":"We decided to use Postgres rather than DynamoDB for the orders service after two weeks of back and forth. Write this up so that in a year nobody asks why.","target":"write-architecture-decision-record","split":"dev"}
+{"id":"d11","prompt":"This repo has no CI at all. Tests run with 'make test'. Set something up so pull requests get checked.","target":"set-up-ci-pipeline","split":"dev"}
+{"id":"d12","prompt":"Our daily digest goes out at 8am, but users in Sydney get it at 7am for half the year and a few get two copies the night the clocks change. Fix it.","target":"fix-timezone-bugs","split":"dev"}
+{"id":"d13","prompt":"My on-call week ends tonight. Two incidents (one still open), a slow-disk alert on db-3, and one alert I silenced for the weekend. Write the note for whoever is next.","target":"write-oncall-handoff","split":"dev"}
+{"id":"d14","prompt":"We have a 600-line utils/pricing.js that everything imports. We want it in TypeScript without a big-bang rewrite. How should I go about it?","target":"convert-module-to-typescript","split":"dev"}
+{"id":"d15","prompt":"We added orders.currency last month and the old rows are NULL. About 40 million of them should be 'EUR'. Write the thing that fixes them.","target":"write-sql-backfill","split":"dev"}
+{"id":"d16","prompt":"Paged: 'API p99 latency > 2s for 5 min'. I just woke up. What do I check first and how do I decide how bad it is?","target":"triage-alert","split":"dev"}
+{"id":"d17","prompt":"Every time the nightly import stalls someone pings Marta, because only she knows what to restart. Get it out of her head and into something anyone can follow.","target":"write-operations-runbook","split":"dev"}
+{"id":"d18","prompt":"What's the difference between a rebase and a merge, in plain terms?","target":null,"split":"dev"}
+{"id":"d19","prompt":"Give me three name ideas for an internal tool that watches cron jobs.","target":null,"split":"dev"}
+{"id":"d20","prompt":"Explain what idempotent means, with an example from payments.","target":null,"split":"dev"}
+{"id":"d21","prompt":"Convert 72 degrees Fahrenheit to Celsius and tell me what that feels like.","target":null,"split":"dev"}
+{"id":"d22","prompt":"Write a short thank-you note to a colleague who covered my night shift last week.","target":null,"split":"dev"}
+{"id":"d23","prompt":"Is a monorepo a bad idea for a team of five?","target":null,"split":"dev"}
+{"id":"d24","prompt":"Write a limerick about merge conflicts.","target":null,"split":"dev"}
+{"id":"t01","prompt":"A teammate's PR adds GET /invoices/:id/pdf and a company-logo upload that stores files under /uploads. Look it over for ways this could get us in trouble.","target":"review-security-diff","split":"test"}
+{"id":"t02","prompt":"The PR has 40 new tests and coverage went from 71% to 84%, but I have a feeling they are not worth much. Are they?","target":"review-test-quality","split":"test"}
+{"id":"t03","prompt":"I have a branch with six commits that moves email sending onto a queue. Write the description I paste into the pull request.","target":"write-pr-description","split":"test"}
+{"id":"t04","prompt":"Tests are green on main. Do whatever needs doing so version 1.8.0 of our CLI goes out on npm.","target":"cut-release","split":"test"}
+{"id":"t05","prompt":"Add a line to the changelog for the bug fix in #482, where --verbose was ignored when --json was set.","target":"write-changelog-entry","split":"test"}
+{"id":"t06","prompt":"We fixed the session-expiry bug on main last week (commit a3f9c1). Customers on 4.1 need it, and we can't hand them 4.2's other changes yet.","target":"backport-hotfix","split":"test"}
+{"id":"t07","prompt":"The 14:05 deploy has checkout failing for about a third of users and it's 14:20. Get us back to what we had before it.","target":"roll-back-deploy","split":"test"}
+{"id":"t08","prompt":"We're on React Router 5 and have to reach 7 before the support window closes. 200 files use it. Work out how we get there.","target":"upgrade-major-dependency","split":"test"}
+{"id":"t09","prompt":"'Account' means two things in our code, organizations and users, and it confuses everyone. Rename the organization meaning to 'Workspace' everywhere.","target":"rename-across-codebase","split":"test"}
+{"id":"t10","prompt":"For last night's outage I have the PagerDuty export, a Slack channel dump and the deploy log. Make me the account of what happened when.","target":"write-incident-timeline","split":"test"}
+{"id":"t11","prompt":"Uploads have been failing for 25 minutes and customers are emailing support. Write what we post publicly right now.","target":"draft-status-page-update","split":"test"}
+{"id":"t12","prompt":"Our repo's README is just the project title. Write one that a new contributor could use to get the thing running.","target":"write-project-readme","split":"test"}
+{"id":"t13","prompt":"Write the reference docs for POST /v2/webhooks. It takes a url, a list of event types, and an optional secret.","target":"document-api-endpoint","split":"test"}
+{"id":"t14","prompt":"This paragraph from our docs is accurate but nobody understands it: 'The utilization of the aforementioned configuration parameter enables the facilitation of the selective suppression of notifications which would otherwise have been dispatched.' Fix it.","target":"edit-prose-for-clarity","split":"test"}
+{"id":"t15","prompt":"Stripe says we collected 1,204 payments last month and our database says 1,187. Find out which ones differ and why.","target":"reconcile-two-datasets","split":"test"}
+{"id":"t16","prompt":"How many users who signed up in March made a second purchase within 30 days? The tables are users and orders.","target":"write-analytics-sql","split":"test"}
+{"id":"t17","prompt":"This takes 40 seconds: SELECT * FROM events WHERE account_id = 7 AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 50. The table has 500 million rows. Why, and how do we fix it?","target":"debug-slow-query","split":"test"}
+{"id":"t18","prompt":"A customer wrote 'the app crashes sometimes when I save'. That's the whole report. I need something an engineer can act on.","target":"reproduce-bug-report","split":"test"}
+{"id":"t19","prompt":"What does this mean? TypeError: Cannot read properties of undefined (reading 'map') at renderItems (cart.js:88) at Cart (cart.js:41)","target":"analyze-stack-trace","split":"test"}
+{"id":"t20","prompt":"Write tests for this: function applyDiscount(price, pct) { if (pct < 0 || pct > 100) throw new RangeError('pct'); return Math.round(price * (100 - pct)) / 100; }","target":"write-unit-tests","split":"test"}
+{"id":"t21","prompt":"In the last incident we had no idea which service was slow. Make our services tell us.","target":"add-observability","split":"test"}
+{"id":"t22","prompt":"Our pipeline takes 38 minutes and pull requests sit waiting. Most of it is the test job. Cut it down.","target":"speed-up-ci","split":"test"}
+{"id":"t23","prompt":"Someone pushed our Stripe key to the repo yesterday, and honestly we've been pasting secrets in Slack for a year. Clean this up properly.","target":"manage-env-secrets","split":"test"}
+{"id":"t24","prompt":"We need an API for customers to list and cancel their subscriptions. Design the endpoints before we build them.","target":"design-rest-endpoint","split":"test"}
+{"id":"t25","prompt":"This change makes the 'email' field in the user response optional and renames 'created' to 'created_at'. Can it ship without breaking anyone?","target":"check-api-breaking-changes","split":"test"}
+{"id":"t26","prompt":"We have an Express API with 30 routes and nothing machine-readable describing it. Get us something we can generate a client from.","target":"write-openapi-spec","split":"test"}
+{"id":"t27","prompt":"Product asks how long it would take to add SSO login to the app. Give me something I can say in standup.","target":"estimate-task","split":"test"}
+{"id":"t28","prompt":"Rough notes from the planning meeting: Dana to check vendor pricing, we agreed to drop the beta label, Lee unsure about the Q3 date, someone needs to email legal. Turn it into what we send around.","target":"summarize-meeting-actions","split":"test"}
+{"id":"t29","prompt":"We launch the new checkout next week. I don't want to flip it on for everyone at once. How do we roll it out?","target":"plan-feature-flag-rollout","split":"test"}
+{"id":"t30","prompt":"What's the difference between optimistic and pessimistic locking?","target":null,"split":"test"}
+{"id":"t31","prompt":"Suggest a good name for a service that stores per-user settings.","target":null,"split":"test"}
+{"id":"t32","prompt":"Explain how DNS resolution works to a junior developer.","target":null,"split":"test"}
+{"id":"t33","prompt":"I'm torn between Go and Rust for a small command-line tool. Which would you pick?","target":null,"split":"test"}
+{"id":"t34","prompt":"Write a haiku about a green build.","target":null,"split":"test"}
+{"id":"t35","prompt":"Is it OK to force-push to my own feature branch?","target":null,"split":"test"}
+{"id":"t36","prompt":"Why is 0.1 + 0.2 not 0.3 in JavaScript?","target":null,"split":"test"}
+{"id":"t37","prompt":"Draft a two-line Slack message telling the team that standup moved to 10:30.","target":null,"split":"test"}
+{"id":"t38","prompt":"Roughly how long should a pull request be?","target":null,"split":"test"}
+{"id":"t39","prompt":"How many seconds are there in a leap year?","target":null,"split":"test"}
+{"id":"t40","prompt":"Explain the CAP theorem in three sentences.","target":null,"split":"test"}

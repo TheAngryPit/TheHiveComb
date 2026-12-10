@@ -1,0 +1,92 @@
+# `thehivecomb bench`: specification and pre-registration
+
+Written 8 Dec 2026, before any result. The metrics, arms and fairness rules below are fixed before the first run. A change to them is a new suite version, never an edit to this one.
+
+## Question
+
+When a person asks a coding agent for something and never mentions skills, does the agent find and load the right skill, and does it stay away from skills when none fits? Compared across ways of giving the agent the same skills.
+
+## What a user runs
+
+```
+thehivecomb bench doctor                      # which hosts and arms can run here, and why not
+thehivecomb bench run --host claude --arms native,comb,comb-hook --trials 3 --dry-run   # plan and call count, nothing run
+thehivecomb bench run --host claude --arms all --trials 3                               # runs on the user's own host account
+thehivecomb bench report <run-dir>            # markdown table + JSON, recomputed from raw records
+```
+
+- Runs on the user's own host login (Claude Code, Codex). Nothing paid is called by TheHiveComb itself; the host's own model use is the cost, shown in the dry run as a call count.
+- Every run is isolated: each arm gets a fresh `HOME`, host config dir and skills dir under the run directory. The user's real `~/.claude`, `~/.codex`, `~/.openclaw`, `~/.theangryskills` and port 4791 are never read or written. No launchd jobs.
+- A run is resumable: records are appended per trial, so a stopped run continues where it stopped.
+
+## Suite v1 (shipped in the repo, MIT)
+
+- `bench/suite/v1/skills/<name>/SKILL.md`: a fixed vault of 40 to 60 skills written for the suite under MIT, realistic in size and wording, covering ordinary developer work (reviews, releases, migrations, incident notes, docs, data fixes) with deliberate near-neighbours so the right choice is not trivial.
+- `bench/suite/v1/tasks.jsonl`: one object per task, `{ "id", "prompt", "target": "<skill name>" | null, "split": "dev" | "test" }`. Prompts never name a skill, a vault or the word "skill". At least 25% of tasks have `target: null`. Only `test` tasks count in published numbers; `dev` tasks exist for building the harness.
+- Every task is planning-only: the agent is told the request and nothing else, in the host's normal non-interactive mode, with edits and shell disabled where the host allows, so a trial costs one short agent turn.
+
+## Arms
+
+Each arm gives the agent the same suite skills through one product, set up the way that product's own docs say, with no extra instructions written by us.
+
+| Arm | Setup |
+| --- | --- |
+| `native` | Skills copied into the host's own skills folder (`$HOME/.claude/skills`, Codex's skills folder). The incumbent and the real control. |
+| `native-index` | `native` plus an `AGENTS.md` / `CLAUDE.md` index listing each skill's name and description (the documented "index file" pattern). |
+| `comb` | TheHiveComb gateway over MCP (`search`, `load`), router skill, **no** prompt hook. |
+| `comb-hook` | `comb` plus the prompt hook as installed by `thehivecomb init` (fixed reminder; no TypeSafe key). |
+| `executor` | Executor in local mode serving the same skills through its `skills` tool. Runs only if `executor` is installed; `doctor` says how. |
+| `skillrouter` | SkillRouter (MIT, local lexical) over stdio with the same skills. Runs only if its binary is installed; `doctor` says how. |
+
+An arm that cannot run is reported as `not_run` with the reason, never silently dropped. Arms that need a download are never installed by the bench; `doctor` prints the vendor's own install command for the user to run.
+
+## Measurement
+
+- **Loaded**: the trial loaded a skill if the host transcript (or the gateway's own log for MCP arms) shows a tool call that returned that skill's `SKILL.md` body. Naming a skill in prose is not a load.
+- Per trial record: `{ suite, task, split, host, host_version, model, arm, trial, loaded: [names], first_load, answer_chars, duration_ms, tool_calls, exit, error }`, plus the raw transcript saved beside it.
+- Metrics, per arm, `test` split only:
+  1. **Right skill loaded**: tasks with a target where the target was loaded.
+  2. **Clean miss**: tasks with `target: null` where nothing was loaded.
+  3. **Wrong load**: a non-target skill loaded on a task with a target.
+  4. Median duration and tool calls per trial.
+- Each rate is reported as `k/n (p%)` with a Wilson 95% interval. Arms are compared on the same tasks and trials; a difference is called only when the intervals do not overlap.
+
+## Fairness rules
+
+- Same skills, same prompts, same host version, same model and the same trial count for every arm in a run.
+- No arm gets wording tuned on the `test` split. Our own arms get no instructions beyond what `thehivecomb init` installs for every user.
+- Every arm that ran is published, including the ones we lose. Raw records and transcripts ship with any published table.
+- The report states the host and model versions, the date, the suite version and the exact command, so anyone can rerun it.
+
+## Not in v1
+
+OpenClaw and Hermes hosts, the TypeSafe model hint (paid, opt-in), task success beyond the load, Composio and other tool gateways (they serve tools, not skills; a labelled "skills wrapped as tools" arm can come later).
+
+## Amendment 1 (8 Dec 2026, before any published result)
+
+A non-author review found the harness could publish a wrong or unfair number. These rules replace the matching text above; no result existed when they were written.
+
+- **Errors.** A trial ends in an `outcome` (timeout, max turns, a host error after the agent used a tool) or an `infrastructure` error (host would not start, signed out, rate limited, an MCP server not connected, no result event). Records carry `error_class`. Outcome trials stay in n with what they loaded. Infrastructure trials are never counted and `--retry-errors` redoes only them. A run with an infrastructure error is not finished. The report calls no difference while any arm has infrastructure errors or the arms have unequal n. (10 Dec 2026: a failed call to the arm's own skill source, a Claude `tool_result` flagged `is_error` or a Codex MCP item with an error or status `failed`, is an infrastructure error even when the host then ends normally; a failed call to anything else, such as a shell command, stays in the trial. The report also calls no difference when the counted trials ran on more than one model, within one arm or across arms.)
+- **Positive control.** Before trials each arm runs one canary that names a suite skill and asks for its first step. If the load is not seen, the arm is `not_run` with `load not observable on this host`. Per trial, the host's reported MCP server status is read, and a server that is not connected is an infrastructure error. Loads are also detected in `grep -n` / `rg -n` output and in a body read across two adjacent pages.
+- **Isolation.** Each arm's work directory is made with mkdtemp under the system temp folder, outside `--out` and the arm home. Claude runs with `--setting-sources user`. A preflight walks from the work directory to `/` and refuses on CLAUDE.md, AGENTS.md, .claude, .codex, .mcp.json or .git. Arm homes, with any copied Codex auth file, live outside `--out` and are removed on exit, SIGINT and SIGTERM after the host process has exited. `--out` must be new or empty.
+- **SkillRouter.** It runs with the vendor's own instruction line, as built. That line scopes routing to design, copy, SEO, accessibility, performance and motion work, which is narrower than this suite, so the report quotes the line and never calls a difference between a comb arm and SkillRouter.
+- **Executor.** `not_run`, reason `skills-tool path not built`. The `--executor-app` and `--executor-host` flags are removed.
+- **Version and model.** A run needs a readable host version and a known model. Codex needs `--model`. If Claude Code reports no model and none is given, the run stops before trials.
+
+## Amendment 2 (8 Dec 2026, before any published result)
+
+A second review against the benchmark checklist left four questions open: the limiter, limits, spread and whether the number matters. These rules add to Amendment 1; no result existed when they were written.
+
+- **Limiter.** Every trial on a task with a target that did not load the target carries one `miss_cause`, read from the transcript by one function for every arm, in this order. `wrong_load`: another skill was loaded. `surfaced_not_loaded`: the arm lists its skills in the agent's context (the native arms), or a tool result names the target, and the target was never loaded. `not_surfaced`: the agent called the arm's skill server and no result named the target. `no_search`: no call to the skill server at all. Trials with an infrastructure error, with no target, or that loaded the target carry none. The report counts causes per arm.
+- **Limits.** A trial is an infrastructure error, never an outcome, when it took less than `minPlausibleTurnMs` (1000 ms) or made no host turn (Claude: no assistant event; Codex: no message, reasoning or tool item). 1000 ms is a lower bound, not a typical time: one request to a hosted model needs a network round trip, queueing and at least one decoded token, and the host's own process start comes on top, so no real trial can finish under it. It was reasoned, not measured, because measuring needs paid calls. A host that really is faster would show as infrastructure errors in the report, never as a silent number. `--min-turn-ms` lowers the floor so stand-in hosts can run; the value is recorded in `run.json`, the report states it, and a run with a lowered floor says it is not publishable. A timeout after at least one host turn stays an outcome, as in Amendment 1; a timeout with no host turn is an infrastructure error (Amendment 3).
+- **Spread.** The report states the trials per task. With more than one, it states per arm the number of tasks where every counted trial agrees (a trial agrees with another when both hit, or both miss: the target loaded, or on a no-target task nothing loaded). With one trial per task it says run-to-run noise is not measured. Intervals are unchanged and still treat trials as independent.
+- **Relevance.** The report carries a fixed block, "What this does not measure": task success, token cost, hosts other than the one run, and each `not_run` arm with its reason. It reports the median input plus output tokens per trial when the host's stream carries usage (Claude `result.usage`, Codex `turn.completed.usage`), and says "not reported by host" when it does not.
+
+## Amendment 3 (8 Dec 2026, before any published result)
+
+A third review found four ways the harness could still put a wrong number in a published table. These rules replace the matching text above; no result existed when they were written.
+
+- **Tokens.** Amendment 2's "input plus output" is wrong for Claude, whose `result.usage` reports cache writes (`cache_creation_input_tokens`) and cache reads (`cache_read_input_tokens`) apart from `input_tokens`. The reported token count is input, output, cache writes and cache reads added together, labelled "total tokens incl. cache". Codex's `input_tokens` already includes its cached input, so its count is input plus output as before. The column reads "Median tokens (total incl. cache)".
+- **SkillRouter.** Amendment 1 withheld differences only between SkillRouter and the comb arms. Its line scopes it to design, copy, SEO, accessibility, performance and motion work, so no comparison with any arm is like for like. The report calls no difference for any pair that includes it, and its own rates and intervals are still published.
+- **Hung host.** A trial with no host turn is an infrastructure error even when it timed out, because a host that emitted nothing says nothing about the arm and would otherwise count as a clean miss. The no-turn test runs before the timeout test. A timeout after at least one host turn stays an outcome.
+- **Resume.** The canary is a positive control run once per arm, before its first trial. A resumed run does not run it again for an arm that already has recorded trials, and an arm with recorded trials is never changed to `not_run`: if its setup fails on resume, the arm keeps its status, the run stays unfinished, and the report shows its records. The report lists every arm that has records, whatever `run.json` says, which is what "every arm that ran is published" requires.
