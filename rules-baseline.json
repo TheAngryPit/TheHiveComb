@@ -80,7 +80,7 @@
     "src/gateway/server.ts": 13,
     "src/gateway/stdin.ts": 1,
     "src/gateway/types-command.ts": 2,
-    "src/gateway/usage.ts": 13,
+    "src/gateway/usage.ts": 12,
     "src/gateway/view.ts": 7,
     "src/inventory/native-security.ts": 1,
     "src/inventory/provenance-ledger.ts": 1,
