@@ -4,7 +4,7 @@
     "action": "hint",
     "skill": "alpha-design",
     "why": "strong_fit",
-    "text": "Skill vault: `alpha-design` looks made for this request. Load it with mcp__theangry-skills__load {\"name\": \"alpha-design\"} (via ToolSearch if deferred) and follow it, unless it does not fit what was asked.",
+    "text": "Skill vault: `alpha-design` looks made for this request. Load it with mcp__theangry-skills__load {\"name\": \"alpha-design\"} and follow it, unless it does not fit what was asked.",
     "model": "jev-latest",
     "rubric_version": "skill-hint-8",
     "calls": 3,

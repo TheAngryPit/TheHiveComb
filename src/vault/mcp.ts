@@ -19,6 +19,36 @@ export const allProtocols = [modernProtocol, ...supportedProtocols];
 export const vaultInstructions =
   "Owner vault: read-only access to the operator's own skills. Ungoverned and uncertified: no policy or approval applies. Nothing here executes.";
 
+// External constraint: Claude Code cuts server instructions past 4,096 characters (2,048 before v2.1.296), https://code.claude.com/docs/en/mcp#tool-search-for-mcp-server-authors
+const instructionsCap = 4096;
+const searchFirst = "Search the vault before starting any task a skill could cover, then load the best match and follow it.";
+const moreReserve = 64;
+const listableName = /^[a-z0-9._-]{1,64}$/;
+
+/**
+ * The instructions a client reads on connect: what the vault is, the one rule for using it, and the names of the skills this caller may load, cut to fit under the 4096-character cap.
+ * A skill's name is untrusted text and this is the higher-trust channel, so only a plain slug is listed; any other skill stays findable through search.
+ * A caller with no skill to load is told only what the vault is.
+ */
+export function instructionsFor(vault: OwnerVault, allow: Allow): string {
+  const total = vault.count(allow);
+  if (total === 0) return `${vaultInstructions} Vault: 0 skills.`;
+  const head = `${vaultInstructions} ${renderDigest(total, vault.categoryCounts(allow))} ${searchFirst}`;
+  const names = vault.library(allow).map((skill) => skill.name).filter((name) => listableName.test(name));
+  if (names.length === 0) return head;
+  const prefix = `${head} Skills you can load: `;
+  const whole = `${prefix}${names.join(", ")}.`;
+  if (whole.length < instructionsCap) return whole;
+  const shown: string[] = [];
+  let used = prefix.length + moreReserve;
+  for (const name of names) {
+    if (used + name.length + 2 >= instructionsCap) break;
+    shown.push(name);
+    used += name.length + 2;
+  }
+  return `${prefix}${shown.join(", ")}, and ${names.length - shown.length} more (search finds them).`;
+}
+
 const vaultDescriptions: Record<string, string> = {
   search: "Find skills in the operator's vault: pass a short description of the task as query. Returns ranked candidates with handles; `remaining` says how many more matched.",
   describe: "A skill's description and its full file list, by handle (or by name).",
@@ -42,7 +72,10 @@ const vaultTools = [
   { name: "load", inputSchema: byHandleOrName },
   { name: "read_resource", inputSchema: { type: "object", properties: { handle: { type: "string" } }, required: ["handle"], additionalProperties: false } },
   { name: "catalog", inputSchema: { type: "object", properties: { category: { type: "string" }, limit: { type: "number" }, offset: { type: "number" } }, required: [], additionalProperties: false } },
-].map(({ name, inputSchema }) => ({ name, description: vaultDescriptions[name]!, inputSchema, annotations }));
+].map(({ name, inputSchema }) => ({
+  name, description: vaultDescriptions[name]!, inputSchema, annotations,
+  ...(name === "search" || name === "load" ? { _meta: { "anthropic/alwaysLoad": true } } : {}),
+}));
 
 function rpc(id: unknown, result: unknown) {
   return { jsonrpc: "2.0", id: id ?? null, result };
@@ -100,7 +133,7 @@ async function handleModern(row: { id?: unknown; method?: unknown; params?: unkn
     return rpc(row.id, {
       supportedVersions: allProtocols, ...serverDiscover,
       _meta: { "io.modelcontextprotocol/serverInfo": { name: "theangry-skills-gateway", version: "0.1.0" } },
-      instructions: `${vaultInstructions} ${renderDigest(vault.count(allow), vault.categoryCounts(allow))}`,
+      instructions: instructionsFor(vault, allow),
     });
   }
   const skills = { vault, allow, hot: options.hot ?? [], fresh: options.fresh ?? [], onRead: (skill: VaultSkill, op: "load" | "read_resource") => onUse?.({ op, folder: skill.folder, hash: skill.hash }) };
@@ -143,7 +176,7 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
       protocolVersion: typeof asked === "string" && supportedProtocols.includes(asked) ? asked : supportedProtocols.at(-1),
       capabilities: { tools: {} },
       serverInfo: { name: "theangry-skills-gateway", version: "0.1.0" },
-      instructions: `${vaultInstructions} ${renderDigest(vault.count(allow), vault.categoryCounts(allow))}`,
+      instructions: instructionsFor(vault, allow),
     });
   }
   if (row.method === "notifications/initialized" || row.method === "initialized") return undefined;

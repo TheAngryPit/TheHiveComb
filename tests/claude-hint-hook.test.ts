@@ -192,7 +192,7 @@ test('with the gateway down the hook prints today\'s reminder and exits 0', asyn
     const ran = await runHook(env, prompt);
     assert.equal(ran.code, 0, ran.stderr);
     assert.match(addedContext(ran.stdout), reminder);
-    assert.match(addedContext(ran.stdout), /ToolSearch/);
+    assert.doesNotMatch(addedContext(ran.stdout), /ToolSearch/);
   });
 });
 
