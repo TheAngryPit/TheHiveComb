@@ -8,6 +8,7 @@ import http from 'node:http';
 import { cli, startDaemon } from './fixtures/gateway.js';
 import { UsageStore } from '../src/gateway/usage.js';
 import { answerAll, fakeSystemOne, privateKey, type Answering } from './fixtures/system-one.js';
+import { readActivations } from './fixtures/preload-env.js';
 
 type Tool = { name: string; execute: (callId: string, params: Record<string, unknown>) => Promise<{ content: Array<{ type: string; text: string }>; details: any }> };
 type Use = { skillFile: string; skillName: string; skillSource: string };
@@ -95,7 +96,7 @@ test('the plugin registers exactly the tools its manifest declares, with guidanc
     assert.match(registration.promptGuidance, /vault_read/);
     assert.match(registration.promptGuidance, /next/);
     // not required by the schema: OpenClaw validates the whole object on each 'config set', so required keys could never be set one by one
-    assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['gatewayUrl', 'hint', 'hintLog', 'hintSource', 'tokenFile', 'vaultRoot']);
+    assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['gatewayUrl', 'hint', 'hintLog', 'hintSource', 'preload', 'tokenFile', 'vaultRoot']);
     assert.equal(manifest.configSchema.required, undefined);
   });
 });
@@ -776,6 +777,73 @@ test('a skill OpenClaw installs into an agent workspace reaches the gateway with
       { action: 'removed', source: 'clawhub', name: 'old-skill', workspace: 'workspace', agents: ['agent-gamma'], version: '0.1.0', content_sha256: `sha256:${'a'.repeat(64)}` },
       { action: 'created', source: 'clawhub', name: 'writing-ticks', workspace: 'workspace-agent-alpha', agents: ['agent-alpha'], version: '1.0.0', content_sha256: `sha256:${'a'.repeat(64)}` },
     ]);
+  });
+});
+
+test('with preload on, a sure gateway router puts the skill in the prompt before the decision model is asked, and the receipt names the run', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir }) => {
+      const key = await privateKey();
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', key, '--base-url', model.url]).exit, 0);
+      decide.set(answering({ pick: 'alpha-design' }));
+      const before = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-1' });
+      assert.match(before.prependContext, /`alpha-design` looks made for this request/, 'the plugin as it is: the native decision model hints');
+      assert.equal(model.seen.length, 0, 'preload is off in the plugin by default: the gateway was not asked');
+
+      pluginConfig.preload = true;
+      decide.calls.length = 0;
+      const out = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-1', sessionId: 'oc-session' });
+      assert.match(out.prependContext, /^Preloaded skill: alpha-design \(p_fit 0\.95, p_pick 0\.95\)\./);
+      assert.match(out.prependContext, /alphabodycanary/);
+      assert.equal(decide.calls.length, 0, 'the native decision model was not needed');
+      const [row] = await readActivations(gatewayDir, 1);
+      assert.deepEqual([row?.activation_source, row?.run_id, row?.agent, row?.skill_id, row?.tool_call_id, row?.delivered], ['preload', 'run-1', 'agent-gamma', 'folder-alpha', null, 1]);
+
+      assert.equal(await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-2', sessionId: 'oc-session' }), undefined, 'the conversation already has it');
+    });
+  } finally { await model.close(); }
+});
+
+test('with preload on, a router that is not sure leaves the turn to the decision model exactly as without it', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.5 });
+  try {
+    await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir }) => {
+      decide.set(answering({ pick: 'alpha-design' }));
+      const without = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma' });
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      pluginConfig.preload = true;
+      const asked = decide.calls.length;
+      const out = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-1' });
+      assert.deepEqual(out, without);
+      assert.equal(decide.calls.length - asked, 3, 'the decision model decided, as before');
+      assert.equal(model.seen.length, 1, 'one preload call and no more');
+      assert.deepEqual(await readActivations(gatewayDir, 0), []);
+    });
+  } finally { await model.close(); }
+});
+
+test('with preload on, the router sees only what this agent may see', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir, setConfig }) => {
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      pluginConfig.preload = true;
+      setConfig({ agents: { entries: { 'agent-gamma': { skills: ['beta-security'] } } } });
+      decide.set(answering({ pick: 'beta-security' }));
+      const out = await hooks.before_prompt_build!.handler(turn('check the login page'), { agentId: 'agent-gamma', runId: 'run-5' });
+      assert.deepEqual(Object.keys(model.seen[0]!.body.state.skills), ['beta-security']);
+      assert.match(out.prependContext, /^Preloaded skill: beta-security/);
+      assert.doesNotMatch(out.prependContext, /alphabodycanary/);
+    });
+  } finally { await model.close(); }
+});
+
+test('a skill OpenClaw read from its own list reaches the gateway with the run and the tool call', async () => {
+  await withPlugin(async ({ hooks, gatewayDir }) => {
+    hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'alpha-design' }, toolCallId: 'call-5' }, { agentId: 'agent-gamma', runId: 'run-3' });
+    const [row] = await readActivations(gatewayDir, 1);
+    assert.deepEqual([row?.activation_source, row?.run_id, row?.tool_call_id, row?.skill_id], ['native_read', 'run-3', 'call-5', 'folder-alpha']);
   });
 });
 

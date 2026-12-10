@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { UsageStore } from '../src/gateway/usage.js';
+import { bundleRevision, prompt, readActivations, withGateway } from './fixtures/preload-env.js';
+
+const sure = { pick: 'alpha-design', p: 0.95, anyFits: 0.95 };
+const toolUse = 'claudecode/toolUseId';
+
+const load = (env: { call: (method: string, params: unknown) => Promise<{ status: number; json: any }> }, name: string, meta: Record<string, unknown> = {}) =>
+  env.call('tools/call', { name: 'load', arguments: { name }, _meta: meta });
+
+test('a vault load leaves a receipt with the tool call id the host gave and a revision of the whole bundle', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const reply = await load(env, 'alpha-design', { [toolUse]: 'toolu_01ABC' });
+    assert.equal(reply.json.result.isError ?? false, false);
+    const [row] = await env.activations(1);
+    assert.equal(row!.activation_source, 'vault_load');
+    assert.equal(row!.skill_id, 'alpha-design');
+    assert.equal(row!.tool_call_id, 'toolu_01ABC');
+    assert.equal(row!.run_id, null, 'a load carries no run');
+    assert.equal(row!.delivered, 1);
+    assert.equal(row!.host, 'claude');
+    assert.equal(row!.skill_revision, await bundleRevision(path.join(env.vault, 'alpha-design')));
+    assert.match(String(row!.activation_id), /^[0-9a-f-]{36}$/);
+  });
+});
+
+test('a load that names no tool call, or one that is not a plain id, is recorded with none', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    await load(env, 'alpha-design');
+    await load(env, 'alpha-design', { [toolUse]: 'has spaces and a \n newline' });
+    await load(env, 'alpha-design', { [toolUse]: 7 });
+    const rows = await env.activations(3);
+    assert.deepEqual(rows.map((row) => row.tool_call_id), [null, null, null]);
+  });
+});
+
+test('searching, describing and reading a file are not activations', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    await env.call('tools/call', { name: 'search', arguments: { query: 'landing page typography' } });
+    const described = await env.call('tools/call', { name: 'describe', arguments: { name: 'alpha-design' } });
+    assert.ok(described.json.result);
+    assert.deepEqual(await env.activations(0), []);
+  });
+});
+
+test('a skill the harness read from its own list leaves a native_read receipt with the run and tool call it reports', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const read = await env.call('theangryskills/skill_read', { name: 'alpha-design', run: 'run-7', tool_call_id: 'call-9' }, 'openclaw');
+    assert.deepEqual(read.json.result, { status: 'ok', recorded: true });
+    const missing = await env.call('theangryskills/skill_read', { name: 'no-such-skill', run: 'run-7' }, 'openclaw');
+    assert.deepEqual(missing.json.result, { status: 'ok', recorded: false });
+    const [row, ...rest] = await env.activations(1);
+    assert.deepEqual(rest, []);
+    assert.deepEqual([row!.activation_source, row!.skill_id, row!.run_id, row!.tool_call_id, row!.delivered, row!.host], ['native_read', 'alpha-design', 'run-7', 'call-9', 1, 'openclaw']);
+    assert.equal(row!.skill_revision, await bundleRevision(path.join(env.vault, 'alpha-design')));
+  });
+});
+
+test('a preload whose reply never reached the host is recorded as not delivered', async () => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await withGateway({ answer: { ...sure, hold }, preload: true }, async (env) => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'theangryskills/hint', params: { message: prompt, run: 'gone' } });
+    const request = http.request({ host: '127.0.0.1', port: env.port, path: '/mcp', method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.tokens.claude}` } });
+    request.on('error', () => {});
+    request.end(body);
+    while (env.model.seen.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+    request.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    const [row] = await env.activations(1);
+    assert.deepEqual([row!.activation_source, row!.delivered, row!.run_id], ['preload', 0, 'gone']);
+  });
+});
+
+test('receipts do not move the usage ranking, and nothing they add feeds a score', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    for (let i = 0; i < 3; i += 1) await load(env, 'beta-security');
+    await env.activations(3);
+    const scoresOf = async () => {
+      const store = await UsageStore.openReadOnly(env.gatewayDir);
+      try { return [...(await store!.skillScores({ nowMs: Date.now(), harness: env.ids.claude })).entries()].sort(); } finally { store?.close(); }
+    };
+    const useRows = () => {
+      const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+      try { return db.prepare('SELECT folder, op FROM skill_use ORDER BY rowid').all(); } finally { db.close(); }
+    };
+    const before = { scores: await scoresOf(), uses: useRows() };
+    assert.deepEqual(before.uses.map((row) => row.folder), ['beta-security', 'beta-security', 'beta-security']);
+    assert.deepEqual(before.scores.map(([folder]) => folder), ['beta-security']);
+    for (let i = 0; i < 4; i += 1) assert.equal((await env.hint({ message: `${prompt} ${i}`, run: 'r' })).why, 'preload');
+    await env.activations(7);
+    assert.deepEqual(await scoresOf(), before.scores, 'four preloads of alpha-design changed no score');
+    assert.deepEqual(useRows(), before.uses, 'and added no use');
+  });
+});
+
+test('neither the prompt nor the key is ever stored', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const secret = 'PROMPT-CANARY-4417';
+    const reply = await env.hint({ message: `${prompt} ${secret}`, run: 'r1' });
+    assert.equal(reply.why, 'preload');
+    await load(env, 'alpha-design');
+    await env.activations(2);
+    const files = (await fs.readdir(env.gatewayDir)).filter((name) => name.startsWith('usage.sqlite'));
+    assert.ok(files.length > 0);
+    for (const name of files) {
+      const bytes = await fs.readFile(path.join(env.gatewayDir, name));
+      assert.ok(!bytes.includes(secret), `${name} holds the prompt`);
+      assert.ok(!bytes.includes('ts-test-key'), `${name} holds the key`);
+      assert.ok(!bytes.includes('ALPHA-BODY-CANARY'), `${name} holds skill text`);
+    }
+  });
+});
+
+test('a store from before receipts is migrated in place and keeps every row it had', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'usage-v6-'));
+  const gatewayDir = path.join(dir, 'gateway');
+  await fs.mkdir(gatewayDir, { mode: 0o700 });
+  const file = path.join(gatewayDir, 'usage.sqlite');
+  await fs.writeFile(file, '', { mode: 0o600 });
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE skill_use (at INTEGER NOT NULL, host TEXT NOT NULL, folder TEXT NOT NULL, hash TEXT NOT NULL, op TEXT NOT NULL, harness TEXT, agent TEXT);
+    CREATE TABLE hint_decision (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, rubric TEXT NOT NULL, model TEXT, predict_model TEXT, action TEXT NOT NULL, folder TEXT, leads TEXT, why TEXT, signals TEXT, calls INTEGER, ms INTEGER, loaded_folder TEXT, loaded_at INTEGER, outcome TEXT, agent TEXT, trigger TEXT);
+    CREATE TABLE skill_change (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, action TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, workspace TEXT, agents TEXT, version TEXT, content_sha256 TEXT);
+    INSERT INTO skill_use VALUES (1800000000000, 'claude', 'alpha-design', '${'a'.repeat(32)}', 'load', NULL, NULL);
+    PRAGMA user_version = 6;`);
+  old.close();
+  try {
+    const store = await UsageStore.openWritable(gatewayDir);
+    try {
+      assert.equal(store.count(), 1, 'the old row is still there');
+      store.recordActivation({ host: 'claude', folder: 'alpha-design', revision: `sha256:${'b'.repeat(64)}`, source: 'vault_load', delivered: true, run: null, toolCall: null, activation: '11111111-1111-4111-8111-111111111111' });
+    } finally { store.close(); }
+    const rows = await readActivations(gatewayDir, 1);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.skill_id, 'alpha-design');
+    const read = await UsageStore.openReadOnly(gatewayDir);
+    try { assert.equal(read!.version, 7); } finally { read?.close(); }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('anything that is not exactly an activation is ignored, never stored', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'usage-v7-'));
+  try {
+    const store = await UsageStore.openWritable(path.join(dir, 'gateway'));
+    try {
+      const good = { host: 'claude', folder: 'alpha-design', revision: `sha256:${'c'.repeat(64)}`, source: 'preload' as const, delivered: true, run: 'session-1', toolCall: null, activation: '22222222-2222-4222-8222-222222222222' };
+      store.recordActivation({ ...good, folder: '../escape' });
+      store.recordActivation({ ...good, host: 'Not A Host' });
+      store.recordActivation({ ...good, activation: 'not-a-uuid' });
+      store.recordActivation({ ...good, source: 'preload', toolCall: 'toolu_made_up' });
+      store.recordActivation({ ...good, revision: 'sha256:short', run: 'bad run id', activation: '33333333-3333-4333-8333-333333333333' });
+    } finally { store.close(); }
+    const rows = await readActivations(path.join(dir, 'gateway'), 2);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0]!.tool_call_id, null, 'a preload never carries a tool call id, whatever it is handed');
+    assert.deepEqual([rows[1]!.skill_revision, rows[1]!.run_id], [null, null], 'a revision or run that is not well formed is dropped, the receipt stays');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
