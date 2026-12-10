@@ -69,8 +69,10 @@ export type VaultUse = { op: "load" | "describe" | "read_resource"; folder: stri
 export type VaultOptions = {
   /** Which skills this caller may see (its harness's scope); absent is the whole vault. */
   allow?: Allow;
-  /** Folders in listing order for skills/list: the harness's pins, then its most recent use. */
+  /** Folders in listing order for skills/list: the harness's pins, then its decayed use. `fresh` names what it installed or changed lately. */
   hot?: readonly string[];
+  fresh?: readonly string[];
+  usage?: ReadonlyMap<string, number>;
 };
 
 /** The protocol version a request carries in `_meta` (2026-07-28 and later put it on every request), or null for a handshake-era one. */
@@ -101,7 +103,7 @@ async function handleModern(row: { id?: unknown; method?: unknown; params?: unkn
       instructions: `${vaultInstructions} ${renderDigest(vault.count(allow), vault.categoryCounts(allow))}`,
     });
   }
-  const skills = { vault, allow, hot: options.hot ?? [], onRead: (skill: VaultSkill, op: "load" | "read_resource") => onUse?.({ op, folder: skill.folder, hash: skill.hash }) };
+  const skills = { vault, allow, hot: options.hot ?? [], fresh: options.fresh ?? [], onRead: (skill: VaultSkill, op: "load" | "read_resource") => onUse?.({ op, folder: skill.folder, hash: skill.hash }) };
   if (row.method === "skills/list") { await vault.refresh(); return reply(await listSkills(skills)); }
   if (row.method === "skills/get") { await vault.refresh(); return reply(await getSkill(skills, params.uri)); }
   if (row.method === "resources/read") { await vault.refresh(); return reply(await readSkillResource(skills, params.uri)); }
@@ -146,13 +148,16 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
   }
   if (row.method === "notifications/initialized" || row.method === "initialized") return undefined;
   if (row.method === "tools/list") return rpc(row.id, { tools: vaultTools });
+  if (row.method === "ping") return rpc(row.id, {});
+  if (row.method === "resources/list") return rpc(row.id, { resources: [] });
+  if (row.method === "resources/templates/list") return rpc(row.id, { resourceTemplates: [] });
   if (row.method === libraryMethod) {
     await vault.refresh();
     const skills = vault.hintLibrary(allow);
     const revision = createHash("sha256").update(JSON.stringify(skills)).digest("hex").slice(0, 24);
     return rpc(row.id, { schema_version: vaultSchema, status: "ok", ...vaultLabel, revision, total_skills: skills.length, skills, scope, ...(vault.scanComplete() ? {} : { scan_complete: false }) });
   }
-  if (row.method !== "tools/call") return rpcError(row.id, "invalid_request");
+  if (row.method !== "tools/call") return { jsonrpc: "2.0", id: row.id ?? null, error: { code: -32601, message: "Method not found" } };
 
   const params = row.params && typeof row.params === "object" ? row.params as { name?: unknown; arguments?: unknown } : {};
   const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
@@ -177,7 +182,7 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
     if (!query) return answer(row.id, "invalid_request", { reason: "query_required", next: "search with { query: \"a short description of the task\" }" });
     if (query.length > 256) return answer(row.id, "invalid_request", { reason: "query_too_long", next: "search with a query of at most 256 characters" });
     const limit = Number.isInteger(args.limit) && (args.limit as number) > 0 ? Math.min(args.limit as number, 20) : 10;
-    const { candidates, remaining } = vault.search(query, limit, allow);
+    const { candidates, remaining } = vault.search(query, limit, allow, options.usage);
     return answer(row.id, "ok", { candidates, remaining, total_skills: vault.count(allow), scope, ...partial });
   }
   if (name === "catalog") {

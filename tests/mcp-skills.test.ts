@@ -152,7 +152,7 @@ test('the harness\'s scope bounds skills/get and resources/read; outside it read
   });
 });
 
-test('reading a SKILL.md is recorded as a load for the harness; listing orders pins, then recent use, then by name', async () => {
+test('reading a SKILL.md is recorded as a load for the harness; listing orders pins, then decayed use, then by name', async () => {
   await withGateway(async ({ port, token, gateway, vault }) => {
     const id = cli(['list', '--gateway-dir', gateway]).body.harnesses[0].id;
     const skillsDir = path.join(path.dirname(vault), 'claude-skills');
@@ -170,7 +170,7 @@ test('reading a SKILL.md is recorded as a load for the harness; listing orders p
     assert.deepEqual(rows.map((row) => [row.folder, row.loads, row.reads]).sort(), [['served', 0, 1], ['zeta', 2, 0]]);
 
     const order = (await post(port, modern('skills/list'), { token })).json.result.skills.map((row: { frontmatter: { name: string } }) => row.frontmatter.name);
-    assert.deepEqual(order.slice(0, 4), ['bulk-104', 'served', 'zeta', 'alpha'], 'the pin, then most recent use, then the rest by folder');
+    assert.deepEqual(order.slice(0, 4), ['bulk-104', 'zeta', 'served', 'alpha'], 'the pin, then the most used (two loads beat one read), then the rest by folder');
     assert.equal(order.includes('bulk-103'), false, 'the 101st and later are left out of the listing');
     assert.equal((await post(port, modern('skills/get', { uri: 'skill://bulk-103/SKILL.md' }), { token })).json.result.skill.frontmatter.name, 'bulk-103', 'but still served by URI');
     assert.equal(order.length, 100, 'at most 100, the most Claude Code shows per server');
