@@ -3,19 +3,20 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-export type Answering = { isTask?: number; fits?: number; pick?: string; pickR?: string; p?: number; rerankP?: number; missing?: number; action?: number; named?: number };
+export type Answering = { isTask?: number; fits?: number; pick?: string; pickR?: string; p?: number; rerankP?: number; missing?: number; action?: number; named?: number; anyFits?: number; pickP?: number; drop?: string[] };
 
 export function answerAll(questions: Record<string, any>, a: Answering, boolean: (p: number) => unknown) {
   const answers: Record<string, unknown> = {};
   const rerank = Object.keys(questions).some((qid) => qid.startsWith('fits_'));
   for (const [qid, q] of Object.entries<any>(questions)) {
+    if (a.drop?.includes(qid)) continue;
     if (q.type === 'boolean' || q.type === 'noul') {
       const value = qid === 'is_task' ? a.isTask ?? 0.95 : qid === 'missing_context' ? a.missing ?? 0.05 : qid === 'prose' ? 1 - (a.action ?? 0.9)
-        : qid === 'named' ? a.named ?? 0.9 : a.fits ?? 0.95;
+        : qid === 'named' ? a.named ?? 0.9 : qid === 'any_fits' ? a.anyFits ?? a.fits ?? 0.95 : a.fits ?? 0.95;
       answers[qid] = boolean(value);
     } else {
       const choice = qid === 'skill_r' ? a.pickR ?? a.pick ?? Object.keys(q.criteria)[0] : a.pick && a.pick in q.criteria ? a.pick : Object.keys(q.criteria)[0];
-      const top = rerank ? a.rerankP ?? 0.95 : a.p ?? 0.95;
+      const top = qid.startsWith('pick_') && a.pickP !== undefined ? a.pickP : rerank ? a.rerankP ?? 0.95 : a.p ?? 0.95;
       answers[qid] = { type: 'choice', choice, confidence: 0.9, probabilities: Object.fromEntries(Object.keys(q.criteria).map((k) => [k, k === choice ? top : (1 - top) / Math.max(1, Object.keys(q.criteria).length - 1)])) };
     }
   }

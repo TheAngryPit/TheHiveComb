@@ -43,13 +43,15 @@ const usage = [
   "      Run the gateway in this terminal until you stop it.",
   "  thehivecomb v2 gateway autostart --gateway-dir <dir> --json [--port 4791] [--apply]",
   "      Start it now and at every login (macOS launchd). Without --apply it only previews.",
+  "  thehivecomb v2 gateway stop --gateway-dir <dir> --json",
+  "      Stop the gateway however it was started (login agent or background process). Safe to run again.",
   "  thehivecomb v2 gateway install --target claude|codex|openclaw|hermes --gateway-dir <dir> --vault-root <dir> --json [--apply]",
   "      Connect an agent host to the gateway. Without --apply it only previews.",
   "  thehivecomb v2 gateway uninstall --target claude|codex|openclaw|hermes --gateway-dir <dir> --json",
   "  thehivecomb v2 gateway enroll --host <name> --vault-root <dir> --gateway-dir <dir> --json",
   "      Make a harness token by hand (install does this for you).",
   "",
-  "Other operations: list, revoke, autostart-remove, hint, usage, scope, pins, assign, types, classify, index, skills.",
+  "Other operations: list, revoke, autostart-remove, hint, preload, usage, scope, pins, assign, types, classify, index, skills.",
   "To set everything up in one step: thehivecomb init",
   "",
 ].join("\n");
@@ -64,7 +66,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     process.stdout.write(usage);
     return operation === undefined ? 2 : 0;
   }
-  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "classify", "index", "pins", "scope", "types", "usage", "hint", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
+  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -87,6 +89,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     uninstall: ["--target", "--claude-config-dir", "--claude-bin", "--codex-home", "--codex-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin"],
     autostart: ["--port", "--label", "--launch-agents-dir", "--apply"],
     "autostart-remove": ["--label", "--launch-agents-dir"],
+    stop: ["--label", "--launch-agents-dir"],
     classify: ["--vault-root", "--provider", "--model", "--provider-bin", "--batch-size", "--max-calls", "--apply"],
     index: ["--vault-root", "--provider", "--model", "--provider-bin", "--batch-size", "--max-calls", "--apply"],
     pins: ["--action", "--harness", "--skill", "--skills-dir", "--vault-root", "--days", "--limit", "--apply"],
@@ -96,6 +99,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     usage: ["--action", "--days", "--host", "--limit", "--apply"],
     skills: ["--action", "--vault-root"],
     hint: ["--action", "--key-file", "--model", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--days", "--trigger", "--host"],
+    preload: ["--action", "--key-file", "--model", "--base-url"],
   };
   const given = [...flags.keys()].filter((flag) => flag !== "--json" && flag !== "--gateway-dir");
   const required = operation === "enroll" ? allowed.enroll!.filter((flag) => flag !== "--mode")
@@ -106,7 +110,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     : operation === "pins" || operation === "assign" ? ["--action", "--harness", "--vault-root"]
     : operation === "scope" ? ["--action", "--harness-id"]
     : operation === "usage" ? ["--action"]
-    : operation === "hint" ? ["--action"]
+    : operation === "hint" || operation === "preload" ? ["--action"]
     : operation === "types" || operation === "skills" ? ["--action", "--vault-root"] : [];
   if (given.some((flag) => !allowed[operation!]!.includes(flag)) || required.some((flag) => !flags.has(flag))) {
     return out("invalid_request", "invalid_arguments");
@@ -184,6 +188,27 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       }
       return out("invalid_request", "invalid_arguments");
     }
+    if (operation === "preload") {
+      const { readPreloadConfig, removePreloadConfig, staleClaudeHook, writePreloadConfig } = await import("./preload.js");
+      const action = flags.get("--action");
+      const setOnly = flags.has("--key-file") || flags.has("--model") || flags.has("--base-url");
+      try {
+        if (action === "show" && !setOnly) {
+          const config = await readPreloadConfig(gatewayDir);
+          return out("ok", config ? "preload_configured" : "preload_not_configured", { preload: config });
+        }
+        if (action === "set" && flags.has("--key-file")) {
+          const config = await writePreloadConfig(gatewayDir, { keyFile: flags.get("--key-file")!, model: flags.get("--model"), baseUrl: flags.get("--base-url") });
+          const stale = await staleClaudeHook(gatewayDir);
+          return out("ok", "preload_configured", { preload: config, ...(stale ? { warnings: [stale] } : {}) });
+        }
+        if (action === "off" && !setOnly) return out("ok", (await removePreloadConfig(gatewayDir)) ? "preload_removed" : "preload_not_configured");
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "";
+        return out("invalid_request", /^(hint|preload)_[a-z_]+$/.test(reason) ? reason : "preload_failed");
+      }
+      return out("invalid_request", "invalid_arguments");
+    }
     if (operation === "scope") {
       const { scopeCommand } = await import("./scope-command.js");
       const list = (flag: string) => (flags.get(flag) ?? "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -241,6 +266,12 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
         gatewayDir, vaultRoot: flags.get("--vault-root")!, provider: flags.get("--provider") ?? "claude", model: flags.get("--model") ?? null,
         batchSize: number("--batch-size"), maxCalls: number("--max-calls"), providerBin: flags.get("--provider-bin") ?? null,
       }, flags.has("--apply"));
+      return out(status, reason, rest);
+    }
+    if (operation === "stop") {
+      const { defaultLabel, defaultLaunchAgentsDir } = await import("./autostart.js");
+      const { stopGateway } = await import("./stop.js");
+      const { status, reason, ...rest } = await stopGateway({ gatewayDir, label: flags.get("--label") ?? defaultLabel, launchAgentsDir: path.resolve(flags.get("--launch-agents-dir") ?? defaultLaunchAgentsDir()) });
       return out(status, reason, rest);
     }
     if (operation === "autostart" || operation === "autostart-remove") {

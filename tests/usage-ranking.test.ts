@@ -90,7 +90,7 @@ test('the order a harness is shown stays frozen until a new session, and nothing
 
     const raw = new DatabaseSync(usagePath(env.gateway), { readOnly: true });
     try {
-      assert.deepEqual(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name), ['hint_decision', 'skill_change', 'skill_use']);
+      assert.deepEqual(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((row) => row.name), ['hint_decision', 'skill_activation', 'skill_change', 'skill_use']);
       assert.deepEqual(raw.prepare('PRAGMA table_info(skill_use)').all().map((row) => row.name), ['at', 'host', 'folder', 'hash', 'op', 'harness', 'agent']);
     } finally {
       raw.close();

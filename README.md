@@ -51,7 +51,7 @@ The vault is not uploaded as a folder. A loaded skill, its resources, or a searc
 
 ## Uninstall
 
-Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the login service](docs/install.md#stop-the-local-service). Stopping it does not delete your vault, gateway data, or key file.
+Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the local service](docs/install.md#stop-the-local-service) with `thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json`. It does not delete your vault, gateway data, or key file; [what stays on disk](docs/install.md#what-stays-on-disk) lists each one and how to remove it.
 
 ## Status
 

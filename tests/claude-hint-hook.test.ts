@@ -11,11 +11,12 @@ import { startGateway, type Gateway } from '../src/gateway/server.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { cli } from './fixtures/gateway.js';
 import { isRecord } from './fixtures/is-record.js';
+import { readActivations } from './fixtures/preload-env.js';
 import { fakeSystemOne, privateKey, type Answering } from './fixtures/system-one.js';
 
 type Model = Awaited<ReturnType<typeof fakeSystemOne>>;
 type Env = { base: string; vault: string; gateway: string; config: string; port: number; bin: string; model: Model | null; serving: Gateway | null };
-type Setup = { model?: Answering; serve: boolean };
+type Setup = { model?: Answering; serve: boolean; preload?: boolean };
 
 const prompt = 'make the landing page fonts nicer';
 const reminder = /Skill vault: before deciding no skill applies, call mcp__theangry-skills__search/;
@@ -47,6 +48,10 @@ async function withEnv(setup: Setup, run: (env: Env) => Promise<void>) {
       env.model = await fakeSystemOne(setup.model);
       const set = cli(['hint', '--gateway-dir', env.gateway, '--action', 'set', '--key-file', await privateKey(), '--base-url', env.model.url]);
       assert.equal(set.exit, 0, JSON.stringify(set.body));
+      if (setup.preload) {
+        const preload = cli(['preload', '--gateway-dir', env.gateway, '--action', 'set', '--key-file', await privateKey(), '--base-url', env.model.url]);
+        assert.equal(preload.exit, 0, JSON.stringify(preload.body));
+      }
     }
     if (setup.serve) env.serving = await startGateway({ gatewayDir: env.gateway, port: env.port });
     await run(env);
@@ -136,6 +141,31 @@ test('the installed hook prints the hint the gateway gives for the prompt it was
     assert.doesNotMatch(addedContext(ran.stdout), /vault_load|dispatch_action/, 'and none of OpenClaw\'s tools');
     assert.ok(env.model?.seen.every((request) => request.body.state.request === prompt), 'the decision model was asked about the user\'s prompt');
     assert.ok((env.model?.seen.length ?? 0) > 0);
+  });
+});
+
+test('with preload on and a sure router, the hook puts the skill in the prompt and the receipt names the Claude session', async () => {
+  await withEnv({ model: { pick: 'alpha-design', anyFits: 0.95 }, serve: true, preload: true }, async (env) => {
+    const ran = await runHook(env, prompt);
+    assert.equal(ran.code, 0, ran.stderr);
+    const text = addedContext(ran.stdout);
+    assert.match(text, /^Preloaded skill: alpha-design \(p_fit 0\.95, p_pick 0\.95\)\./);
+    assert.ok(text.endsWith('# alpha-design\n'), 'the skill follows its header');
+    assert.doesNotMatch(text, /mcp__theangry-skills__load/, 'no instruction to load it: it is already here');
+    const [row] = await readActivations(env.gateway, 1);
+    assert.deepEqual([row?.activation_source, row?.run_id, row?.tool_call_id, row?.delivered, row?.host], ['preload', 'claude-session-1', null, 1, 'claude']);
+  });
+});
+
+test('with preload on and a router that is not sure, the hook prints what it prints without preload', async () => {
+  const unsure = { pick: 'alpha-design', anyFits: 0.5 };
+  let without = '';
+  await withEnv({ model: unsure, serve: true }, async (env) => { without = (await runHook(env, prompt)).stdout; });
+  assert.match(without, /`alpha-design` looks made for this request/);
+  await withEnv({ model: unsure, serve: true, preload: true }, async (env) => {
+    const ran = await runHook(env, prompt);
+    assert.equal(ran.stdout, without);
+    assert.deepEqual(await readActivations(env.gateway, 0), []);
   });
 });
 

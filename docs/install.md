@@ -15,6 +15,21 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
   ```
 
   Expect `v26.x.x`, the absolute path to the Node you intend to use, and Apple Clang version output. After switching Node versions, repeat the first two checks in the install terminal; if the old version or path persists, open a fresh terminal and recheck.
+
+  The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. The block below checks the download against `SHASUMS256.txt` from the same nodejs.org folder before it unpacks anything:
+
+  ```sh
+  cd "$(mktemp -d)" &&
+  curl -fsSLO https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz &&
+  curl -fsSL https://nodejs.org/dist/v26.14.0/SHASUMS256.txt | grep ' node-v26.14.0-darwin-arm64.tar.gz$' | shasum -a 256 -c - &&
+  mkdir -p "$HOME/.local" &&
+  tar -xz -C "$HOME/.local" --strip-components=1 -f node-v26.14.0-darwin-arm64.tar.gz &&
+  echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
+  ```
+
+  The `shasum` line must print `OK`; if it does not, stop and download again.
+
+  Open a fresh terminal and repeat the two checks.
 - Install at least one host: Claude Code, Codex, OpenClaw, or Hermes. The `command -v` in that host’s install block must resolve to an absolute executable path, not an alias. Sign in or configure a model in your host before the live prompt test; that’s separate from registering the local vault.
 
 ## Fast path: one command
@@ -130,7 +145,13 @@ Uninstall removes the hook entry it added only if it is unchanged and unambiguou
 
 ### OpenClaw
 
-Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). The commands here assume the default local OpenClaw profile and config in the same terminal, without custom state or config overrides. Don’t use them against a different profile by accident.
+Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). To get a local Gateway running without signing in to a model provider, run one command; add a provider later:
+
+```sh
+openclaw onboard --non-interactive --accept-risk --mode local --auth-choice skip --install-daemon
+```
+
+The commands here assume the default local OpenClaw profile and config in the same terminal, without custom state or config overrides. Don’t use them against a different profile by accident.
 
 Restart **OpenClaw’s** Gateway (not the TheHiveComb gateway) and verify that it answers RPC before installing the plugin:
 
@@ -140,7 +161,7 @@ OPENCLAW_BIN=$(command -v openclaw) &&
 "$OPENCLAW_BIN" gateway status --require-rpc
 ```
 
-Continue only if the status check succeeds and reports a successful RPC probe. Registration of a service alone is not proof that it is reachable. If the check fails, resolve the OpenClaw Gateway startup issue and rerun the status check.
+Continue only if the status check exits 0 and its output shows `Read check: ok`. Registration of a service alone is not proof that it is reachable. If the check fails, resolve the OpenClaw Gateway startup issue and rerun the status check.
 
 The installer copies and links a local plugin, sets its gateway URL and vault path, and points it at a private token file. It accepts the local plugin’s conversation-read capability, which the hint hook uses to read prompts when enabled. Review the [plugin files](../integrations/openclaw/) before applying the install. Stop at any error; don’t send prompts in OpenClaw until you’ve chosen the hint setting and verified the restart.
 
@@ -219,6 +240,21 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
 3. **Server chose a skill.** Compare `actions` before and after (an absent counter is zero). An increase in `hint` means the server recommended a skill; `search` means it suggested a search, sometimes with a shortlist; `quiet` means it gave no hint. These counters do not identify which skill the server recommended or prove that the agent used it.
 4. **Agent loaded the skill.** In the turn’s tool activity, look for a successful `load` from the `theangry-skills` MCP server (Claude Code or Codex) or `vault_load` (OpenClaw) returning `meeting-checklist`. The hint may not appear in the chat reply, and a checklist alone is not evidence that the vault was used. For your own vault, use a prompt that fits one of its skills and look for the matching load.
 
+## Optional: skill preload (off by default)
+
+With gateway hints on, you can let the gateway put a skill's SKILL.md in the prompt itself when Jev is sure that one skill is made for the request (p_fit and p_pick both at least 0.7), so the agent has it before its turn. It is off until you set it, for Claude Code and OpenClaw only (Codex never preloads):
+
+```sh
+./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action set --key-file "$GATEWAY_DIR/typesafe.key"
+./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action off
+```
+
+Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`. Every preload, vault load and native read leaves one receipt row (`skill_activation` in `usage.sqlite`: run id when the host gives one, skill, a digest of the whole skill folder, source, tool call id when the host gives one, whether the reply was delivered). It never holds the prompt or the key, and it does not change the usage ranking.
+
+Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
+
+The usage store moves to schema 7 the first time this build opens it. A build from before receipts then refuses it (`usage_store_version`) until the store is migrated back; keep a copy of `usage.sqlite` first if you may return to the older build.
+
 ## Troubleshooting
 
 - **Only the generic vault reminder:** In Claude Code and Codex, the hook falls back to this reminder when it cannot get a hint. The key may be missing or invalid, or the local service may be down. In OpenClaw, a failed hint can leave only the plugin’s usual vault guidance. Check the key setup without printing the key:
@@ -240,7 +276,18 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
 Uninstall the hosts you connected, then run:
 
 ```sh
-./bin/thehivecomb v2 gateway autostart-remove --gateway-dir "$GATEWAY_DIR" --json
+./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json
 ```
 
-This removes the login service. It does not delete your vault, gateway data, or TypeSafe key file.
+This stops the local service however it was started: it removes the login service if launchd runs it, and ends the background process that `init` starts when launchd is not available. It signals a process only after confirming that it is this gateway, using the pid file in the gateway folder. Running it again is safe and answers `nothing_to_stop`. If the reply is `unavailable`, read its `reason` and `background` fields: `gateway_did_not_stop` means the process is still running, and `process_identity_unreadable` means it could not be confirmed as the gateway, so nothing was signalled. A gateway you started yourself with `serve` in a terminal is stopped with Ctrl-C there.
+
+`autostart-remove` only removes the login service. On a Mac where `init` fell back to a background process it answers `ok` with `autostart_not_enabled` and leaves the gateway running, so use `stop`. (`blocked` is the answer on Linux.)
+
+## What stays on disk
+
+Stopping the service and uninstalling the hosts leaves these behind. Delete each one yourself if you want it gone, after the service is stopped:
+
+- **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). Remove it first, because the command builds its path from the gateway folder: `rm -r "${GATEWAY_DIR:?}/../sample-vault"`. Your own vault is never touched.
+- **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): the registry, the usage database `usage.sqlite`, `gateway.log`, the hint settings, and `typesafe.key` if you set a TypeSafe key. After a clean uninstall `installs/` and `harnesses/` are empty. A receipt stays in `installs/` only while its host is still installed, or when an uninstall failed and kept it so you can rerun it. Remove the folder with `rm -r "${GATEWAY_DIR:?}"`. The `:?` makes the shell stop if `GATEWAY_DIR` is unset, so the command can never turn into `rm -r` on the current folder.
+- **Claude Code skills folder**: Claude Code leaves an empty `~/.claude/skills/` (or `skills/` inside your `--claude-config-dir`). It is harmless. `rmdir ~/.claude/skills` removes it, and refuses if anything is in it.
+- **OpenClaw settings entry**: OpenClaw may keep a disabled `plugins.entries.theangry-skills` entry in its config after the plugin is uninstalled. Check with `openclaw config get plugins.entries.theangry-skills`. If it is still there, remove it with `openclaw config unset plugins.entries.theangry-skills`.

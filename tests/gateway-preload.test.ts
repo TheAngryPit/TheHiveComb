@@ -1,50 +1,225 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { startGateway } from '../src/gateway/server.js';
-import { preloadBodyChars, writePreloadConfig } from '../src/gateway/preload.js';
-import { cli, post, rpc } from './fixtures/gateway.js';
-import { fakeSystemOne, privateKey } from './fixtures/system-one.js';
+import { answerPreload, preloadBodyChars, readPreloadConfig } from '../src/gateway/preload.js';
+import { cli } from './fixtures/gateway.js';
+import { alphaBody, bundleRevision, prompt, viewKey, withGateway, writeVault } from './fixtures/preload-env.js';
+import { fakeSystemOne, privateKey, type Answering } from './fixtures/system-one.js';
 
-async function hintFor(skills: Array<[string, string, string]>, pick: string, message: string) {
-  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'gateway-preload-'));
-  const vault = path.join(base, 'vault');
-  const gatewayDir = path.join(base, 'gateway');
-  for (const [name, description, body] of skills) {
-    await fs.mkdir(path.join(vault, name), { recursive: true });
-    await fs.writeFile(path.join(vault, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n${body}`);
-  }
-  const enrolled = cli(['enroll', '--gateway-dir', gatewayDir, '--mode', 'owner-vault', '--host', 'claude', '--vault-root', vault]);
-  assert.equal(enrolled.exit, 0, JSON.stringify(enrolled.body));
-  const model = await fakeSystemOne({ pick, p: 0.95, fits: 0.95 });
-  await writePreloadConfig(gatewayDir, { keyFile: await privateKey(), baseUrl: model.url });
-  const gateway = await startGateway({ gatewayDir, port: 0 });
-  try {
-    const reply = await post(gateway.port, rpc('theangryskills/hint', { message }), { token: enrolled.body.token });
-    return { result: reply.json.result, requests: model.seen.length };
-  } finally {
-    await gateway.close();
-    await model.close();
-    await fs.rm(base, { recursive: true, force: true });
+const sure: Answering = { pick: 'alpha-design', p: 0.95, anyFits: 0.95 };
+const golden: Record<string, unknown> = JSON.parse(await fs.readFile(path.resolve('tests/fixtures/flag-off.golden.json'), 'utf8'));
+const exact = (value: unknown) => JSON.stringify(value);
+
+test('a sure router puts the skill in the hint reply after one Jev call and leaves one receipt', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const reply = await env.hint({ message: prompt, run: 'session-1' });
+    assert.equal(reply.status, 'ok');
+    assert.equal(reply.action, 'hint');
+    assert.equal(reply.skill, 'alpha-design');
+    assert.equal(reply.why, 'preload');
+    assert.equal(reply.rubric_version, 'preload-v4');
+    assert.match(reply.text, /^Preloaded skill: alpha-design \(p_fit 0\.95, p_pick 0\.95\)\./);
+    assert.ok(reply.text.endsWith(alphaBody), 'the whole SKILL.md follows the header');
+    assert.equal(env.model.seen.length, 1, 'one Jev call carries the whole decision');
+
+    const [asked] = env.model.seen;
+    const questions = asked!.body.questions;
+    assert.deepEqual(Object.keys(questions).sort(), ['any_fits', 'pick_a', 'pick_b']);
+    assert.equal(questions.any_fits.type, 'noul');
+    assert.deepEqual(Object.keys(questions.pick_a.criteria), ['alpha-design', 'beta-security']);
+    assert.deepEqual(Object.keys(questions.pick_b.criteria), ['beta-security', 'alpha-design'], 'the same options in the other order');
+    assert.deepEqual(questions.pick_a.criteria['alpha-design'], { does: 'Polish landing page typography and layout.', use_when: 'the page needs nicer fonts.', not_for: 'backend work.' });
+    assert.deepEqual(questions.pick_a.criteria['beta-security'], { does: 'Audit authentication flows' });
+    assert.equal(asked!.body.state.request, prompt);
+
+    const [row] = await env.activations(1);
+    assert.equal(row!.activation_source, 'preload');
+    assert.equal(row!.skill_id, 'alpha-design');
+    assert.equal(row!.run_id, 'session-1');
+    assert.equal(row!.tool_call_id, null, 'a preload has no tool call and none is made up');
+    assert.equal(row!.delivered, 1);
+    assert.equal(row!.host, 'claude');
+    assert.match(String(row!.activation_id), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.equal(row!.skill_revision, await bundleRevision(path.join(env.vault, 'alpha-design')));
+    assert.ok(Math.abs(Number(row!.at) - Date.now()) < 60_000);
+  });
+});
+
+test('the revision covers the whole skill bundle, not only SKILL.md', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    await env.hint({ message: prompt });
+    await env.activations(1);
+    await fs.writeFile(path.join(env.vault, 'alpha-design', 'refs', 'guide.md'), 'a changed guide');
+    await env.hint({ message: prompt });
+    const rows = await env.activations(2);
+    assert.notEqual(rows[0]!.skill_revision, rows[1]!.skill_revision, 'a changed resource is a new revision');
+    assert.equal(rows[1]!.skill_revision, await bundleRevision(path.join(env.vault, 'alpha-design')));
+  });
+});
+
+test('a skill longer than the cap is cut, with a note that says where the rest is', async () => {
+  const long = `# alpha-design\n${'x'.repeat(preloadBodyChars + 2_000)}\nTAIL-CANARY\n`;
+  await withGateway({ answer: sure, preload: true, before: async ({ vault }) => { await writeVault(vault, { alphaBody: long }); } }, async (env) => {
+    const reply = await env.hint({ message: prompt });
+    assert.equal(reply.why, 'preload');
+    assert.doesNotMatch(reply.text, /TAIL-CANARY/);
+    assert.match(reply.text, new RegExp(`\\[Preload cut at ${preloadBodyChars} of \\d+ characters`));
+    assert.ok(reply.text.length < preloadBodyChars + 600);
+  });
+});
+
+const fallbacks: Array<[string, Answering & { status?: number }]> = [
+  ['unsure that any skill fits', { ...sure, anyFits: 0.5 }],
+  ['sure that none fits', { ...sure, anyFits: 0.1 }],
+  ['unsure which skill', { ...sure, pickP: 0.5 }],
+  ['no answer to the fit question', { ...sure, drop: ['any_fits'] }],
+  ['no answer to the pick questions', { ...sure, drop: ['pick_a', 'pick_b'] }],
+  ['an error from TypeSafe', { ...sure, status: 500 }],
+];
+
+for (const [name, answer] of fallbacks) {
+  for (const host of ['claude', 'openclaw'] as const) {
+    test(`${name} on ${host}: the hint is byte-identical to what it is without preload, and no receipt is left`, async () => {
+      let without = '';
+      await withGateway({ answer, preload: false }, async (env) => { without = exact(await env.hint({ message: prompt, run: 'session-1' }, host)); });
+      await withGateway({ answer, preload: true }, async (env) => {
+        assert.equal(exact(await env.hint({ message: prompt, run: 'session-1' }, host)), without);
+        assert.deepEqual(await env.activations(0), []);
+      });
+    });
   }
 }
 
-test('a preload carries a short skill whole and one Jev call is all it costs', async () => {
-  const { result, requests } = await hintFor([['alpha', 'Polish landing page typography', '# alpha\nstep one\n'], ['beta', 'Audit authentication flows', '# beta\n']], 'alpha', 'polish my landing page');
-  assert.equal(result.status, 'ok');
-  assert.equal(result.action, 'hint');
-  assert.equal(result.skill, 'alpha');
-  assert.match(result.text, /^Preloaded skill: alpha \(p_fit 0\.95, p_pick 0\.95\)\./);
-  assert.ok(result.text.endsWith('# alpha\nstep one\n'));
-  assert.equal(requests, 1);
+test('with the flag off, every host answers exactly as main did, and no preload question is ever asked', async () => {
+  await withGateway({ answer: { pick: 'alpha-design' }, preload: false }, async (env) => {
+    for (const host of ['claude', 'openclaw'] as const) {
+      env.model.setAnswer({ pick: 'alpha-design', isTask: 0.95 });
+      assert.equal(exact(await env.hint({ message: 'make the landing page fonts nicer' }, host)), exact(golden[`${host}.hint`]), `${host} hint`);
+      env.model.setAnswer({ isTask: 0.05 });
+      assert.equal(exact(await env.hint({ message: 'thanks!' }, host)), exact(golden[`${host}.quiet`]), `${host} quiet`);
+    }
+    const asked = env.model.seen.flatMap((request) => Object.keys(request.body.questions));
+    assert.ok(!asked.includes('any_fits') && !asked.includes('pick_a') && !asked.includes('pick_b'));
+    assert.deepEqual(await env.activations(0), []);
+  });
 });
 
-test('a long skill is cut at the stated size and the cut is said in the text', async () => {
-  const long = `# alpha\n${'x'.repeat(preloadBodyChars * 2)}\n`;
-  const { result } = await hintFor([['alpha', 'Polish landing page typography', long], ['beta', 'Audit authentication flows', '# beta\n']], 'alpha', 'polish my landing page');
-  assert.equal(result.status, 'ok');
-  assert.match(result.text, /\[Preload cut at 8000 of \d+ characters/);
-  assert.ok(result.text.length < preloadBodyChars + 600, `text is ${result.text.length} characters`);
+test('Codex is never preloaded: its hook would print the text as an ordinary hint', async () => {
+  let without = '';
+  await withGateway({ answer: sure, preload: false }, async (env) => { without = exact(await env.hint({ message: prompt }, 'codex')); });
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    assert.equal(exact(await env.hint({ message: prompt }, 'codex')), without);
+    assert.ok(!env.model.seen.some((request) => 'any_fits' in request.body.questions));
+  });
+});
+
+test('a turn that no person started is never preloaded', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    for (const trigger of ['cron', 'heartbeat', 'agent']) {
+      const reply = await env.hint({ message: prompt, trigger }, 'openclaw');
+      assert.notEqual(reply.why, 'preload', trigger);
+    }
+    assert.ok(!env.model.seen.some((request) => 'any_fits' in request.body.questions));
+  });
+});
+
+test('a skill the conversation was already hinted or has loaded is not preloaded again', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    for (const seen of [{ hinted: ['alpha-design'], loaded: [] }, { hinted: [], loaded: ['alpha-design'] }]) {
+      const reply = await env.hint({ message: prompt, seen }, 'openclaw');
+      assert.notEqual(reply.why, 'preload', JSON.stringify(seen));
+    }
+    assert.deepEqual(await env.activations(0), []);
+  });
+});
+
+test('OpenClaw: the router sees only the skills in the agent view, and only a visible skill can be preloaded', async () => {
+  await withGateway({ answer: { pick: 'alpha-design', anyFits: 0.95 }, preload: true }, async (env) => {
+    const view = { only: ['beta-security'], except: [], model_invocable: true, agent: 'main' };
+    const reply = await env.hint({ message: prompt, run: 'run-9', _meta: { [viewKey]: view } }, 'openclaw');
+    assert.deepEqual(Object.keys(env.model.seen[0]!.body.state.skills), ['beta-security'], 'alpha-design was never sent to Jev');
+    assert.equal(reply.why, 'preload');
+    assert.equal(reply.skill, 'beta-security');
+    assert.match(reply.text, /BETA-BODY-CANARY/);
+    assert.doesNotMatch(reply.text, /ALPHA-BODY-CANARY/);
+    const rows = await env.activations(1);
+    assert.deepEqual([rows[0]!.skill_id, rows[0]!.run_id, rows[0]!.agent, rows[0]!.host], ['beta-security', 'run-9', 'main', 'openclaw']);
+
+    const hidden = await env.hint({ message: prompt, _meta: { [viewKey]: { only: ['alpha-design'], except: ['alpha-design'], model_invocable: true } } }, 'openclaw');
+    assert.notEqual(hidden.why, 'preload');
+    assert.equal(env.model.seen.filter((request) => 'any_fits' in request.body.questions).length, 1, 'nothing visible, nothing asked');
+  });
+});
+
+test('OpenClaw: the harness scope narrows what is preloaded', async () => {
+  await withGateway({ answer: { pick: 'alpha-design', anyFits: 0.95 }, preload: true }, async (env) => {
+    const set = cli(['scope', '--gateway-dir', env.gatewayDir, '--harness-id', env.ids.openclaw, '--action', 'set', '--skill', 'beta-security', '--apply']);
+    assert.equal(set.exit, 0, JSON.stringify(set.body));
+    const reply = await env.hint({ message: prompt }, 'openclaw');
+    assert.deepEqual(Object.keys(env.model.seen[0]!.body.state.skills), ['beta-security']);
+    assert.equal(reply.skill, 'beta-security');
+    const claude = await env.hint({ message: prompt }, 'claude');
+    assert.equal(claude.skill, 'alpha-design', 'another harness keeps its own scope');
+  });
+});
+
+test('preload-only asks for nothing else: when the router is not sure the answer says so and no hint is made', async () => {
+  await withGateway({ answer: { ...sure, anyFits: 0.5 }, preload: true }, async (env) => {
+    const reply = await env.hint({ message: prompt, preload: 'only' }, 'openclaw');
+    assert.deepEqual(reply, { status: 'unavailable', reason: 'no_preload' });
+    assert.equal(env.model.seen.length, 1, 'the hint rubric was not run');
+  });
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const reply = await env.hint({ message: prompt, preload: 'only' }, 'openclaw');
+    assert.deepEqual(reply, { status: 'unavailable', reason: 'preload_not_configured' });
+    assert.equal(env.model.seen.length, 0);
+  });
+});
+
+test('a TypeSafe error or timeout is an error, never a "no"', async () => {
+  const key = await privateKey();
+  const config = { provider: 'typesafe' as const, model: 'jev-latest', key_file: key };
+  const skills = [{ name: 'alpha-design', full: 'Polish landing page typography and layout' }];
+  const body = () => 'body';
+
+  const failing = await fakeSystemOne({ status: 500 });
+  try {
+    assert.deepEqual(await answerPreload(prompt, skills, body, { ...config, base_url: failing.url }, { signal: AbortSignal.timeout(2_000) }), { status: 'error', reason: 'http_500' });
+  } finally { await failing.close(); }
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const slow = await fakeSystemOne({ hold: held });
+  try {
+    assert.deepEqual(await answerPreload(prompt, skills, body, { ...config, base_url: slow.url }, { signal: AbortSignal.timeout(100) }), { status: 'error', reason: 'timed_out' });
+  } finally { release(); await slow.close(); }
+
+  const unsure = await fakeSystemOne({ anyFits: 0.5, pick: 'alpha-design' });
+  try {
+    const outcome = await answerPreload(prompt, skills, body, { ...config, base_url: unsure.url }, { signal: AbortSignal.timeout(2_000) });
+    assert.equal(outcome.status, 'no');
+  } finally { await unsure.close(); }
+
+  assert.deepEqual(await answerPreload(prompt, skills, body, { ...config, key_file: path.join(path.dirname(key), 'missing.key'), base_url: 'http://127.0.0.1:9' }, { signal: AbortSignal.timeout(500) }), { status: 'error', reason: 'hint_key_unreadable' });
+});
+
+test('the flag is the preload.json file: absent is off, wrong is refused, and the CLI sets and removes it like the hint', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    assert.equal(await readPreloadConfig(env.gatewayDir), null);
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'show']).body.reason, 'preload_not_configured');
+    const set = cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--key-file', env.keyFile, '--base-url', env.model.url]);
+    assert.equal(set.exit, 0, JSON.stringify(set.body));
+    assert.doesNotMatch(JSON.stringify(set.body), /ts-test-key/, 'the key is never printed');
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'show']).body.reason, 'preload_configured');
+    assert.equal((await env.hint({ message: prompt })).why, 'preload');
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'off']).body.reason, 'preload_removed');
+    assert.notEqual((await env.hint({ message: prompt })).why, 'preload');
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'off']).body.reason, 'preload_not_configured');
+
+    await fs.writeFile(path.join(env.gatewayDir, 'preload.json'), '{"provider":"typesafe","key_file":"relative.key"}\n', { mode: 0o600 });
+    await assert.rejects(readPreloadConfig(env.gatewayDir), /preload_config_invalid/);
+    assert.notEqual((await env.hint({ message: prompt })).why, 'preload', 'a broken file is an error, which falls back, not a preload');
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--key-file', '/does/not/exist']).exit, 1);
+  });
 });
