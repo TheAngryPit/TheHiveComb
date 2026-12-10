@@ -129,7 +129,7 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
     return fs.existsSync(file) ? [{ call: `mcp__${vault.name}__get_skill`, input: { name: canary }, output: [fs.readFileSync(file, 'utf8')] }] : [];
   }
   const server = servers(host, configDir).find((entry) => entry.name === 'theangry-skills');
-  const searching = ['search-only', 'wrong-load', 'not-surfaced'].includes(mode);
+  const searching = ['search-only', 'wrong-load', 'not-surfaced', 'vault-fails'].includes(mode);
   if (!server || !(hooked || canary || searching)) return [];
   const handleOf = (result: unknown): string | null => {
     const rows = isRecord(result) && Array.isArray(result.candidates) ? result.candidates.filter(isRecord) : [];
@@ -170,7 +170,8 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
     steps.forEach((step, index) => {
       emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: step.call, input: step.input }] } });
       const [result, ...extra] = step.output;
-      emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, content: [{ type: 'text', text: result ?? '' }] }] } });
+      const broke = mode === 'vault-fails' && step.call.startsWith('mcp__') && index === steps.length - 1;
+      emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t${index}`, content: [{ type: 'text', text: broke ? 'MCP server disconnected' : result ?? '' }], ...(broke ? { is_error: true } : {}) }] } });
       for (const text of extra) emit({ type: 'user', message: { content: [{ type: 'text', text }] } });
     });
     emit({ type: 'assistant', message: { content: [{ type: 'text', text: answer }] } });
@@ -185,6 +186,7 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   if (mode === 'no-turns') { emit({ type: 'turn.completed', usage: {} }); return; }
   steps.forEach((step, index) => {
     if (step.call === 'command_execution') emit({ type: 'item.completed', item: { id: `i${index}`, type: 'command_execution', command: String(step.input.command), aggregated_output: step.output[0], exit_code: 0, status: 'completed' } });
+    else if (mode === 'vault-fails' && index === steps.length - 1) emit({ type: 'item.completed', item: { id: `i${index}`, type: 'mcp_tool_call', server: 'theangry-skills', tool: step.call, error: { message: 'MCP server disconnected' }, status: 'failed' } });
     else emit({ type: 'item.completed', item: { id: `i${index}`, type: 'mcp_tool_call', server: 'theangry-skills', tool: step.call, result: { content: [{ type: 'text', text: step.output[0] }] }, status: 'completed' } });
   });
   emit({ type: 'item.completed', item: { id: 'last', type: 'agent_message', text: answer } });
