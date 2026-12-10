@@ -28,7 +28,7 @@ const anyCriteria = {
 
 export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string };
 export type PreloadSkill = { name: string; full: string };
-export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "already_seen";
+export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "already_seen" | "already_preloaded";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
   | { status: "preload"; skill: string; text: string; p_fit: number; p_pick: number; model: string }
@@ -225,22 +225,24 @@ export function preloadedLedger(now: () => number = Date.now) {
 
 /**
  * The preload for one hint, or null when preload is off (no `preload.json`): then nothing is asked and nothing else changes. A config
- * that is there but cannot be read is an `error`, which falls back like any other. While preload is on, every decision is also appended to
- * `preload.jsonl` in the gateway folder: the time, the harness, a hash of the prompt (never its text), the decision and why.
+ * that is there but cannot be read is an `error`, which falls back like any other.
  */
-export async function runPreload(input: { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; harness?: string; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
-  const started = Date.now();
+export async function runPreload(input: { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
   const config = await readPreloadConfig(input.gatewayDir).catch((error: unknown) => (error instanceof Error ? error : new Error("preload_config_unreadable")));
   if (config === null) return null;
-  const outcome: PreloadOutcome = config instanceof Error
-    ? { status: "error", reason: config.message }
-    : await answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen });
-  const row = preloadRow(outcome, { harness: input.harness ?? "unknown", message: input.message, ms: Date.now() - started });
-  await fs.appendFile(path.join(input.gatewayDir, preloadLedgerFile), `${JSON.stringify(row)}\n`, { mode: 0o600 }).catch(() => undefined);
-  return outcome;
+  if (config instanceof Error) return { status: "error", reason: config.message };
+  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen });
 }
 
-export function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): PreloadRow {
+/**
+ * Appends the decision the gateway finally returned to `preload.jsonl` in the gateway folder: the time, the harness, a hash of the prompt
+ * (never its text), the decision and why. Best effort: a ledger that cannot be written never changes an answer.
+ */
+export async function recordPreload(gatewayDir: string, outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): Promise<void> {
+  await fs.appendFile(path.join(gatewayDir, preloadLedgerFile), `${JSON.stringify(preloadRow(outcome, meta))}\n`, { mode: 0o600 }).catch(() => undefined);
+}
+
+function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): PreloadRow {
   const base = { at: new Date().toISOString(), harness: meta.harness, prompt_sha256: createHash("sha256").update(meta.message).digest("hex"), ms: meta.ms };
   if (outcome.status === "preload") return { ...base, decision: "preload", skill: outcome.skill, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: "preload", reason: null };
   if (outcome.status === "no") return { ...base, decision: "no", skill: null, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: outcome.why, reason: null };
