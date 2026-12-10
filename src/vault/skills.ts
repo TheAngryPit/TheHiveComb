@@ -3,6 +3,7 @@ import path from "node:path";
 import { classify, type Classification } from "./categories.js";
 import { maxSkillNameChars } from "./skill-name.js";
 import { digestOf, overrideKey, type TypeEntry, type TypeStore } from "./type-store.js";
+import { blendUse } from "./usage-rank.js";
 
 /**
  * Owner-vault mode: the operator's own skill folder served read-only through the five router operations.
@@ -330,7 +331,7 @@ export class OwnerVault {
    * Ranked candidates, best first, at most `limit`, each description cut to `searchDescriptionChars` (and marked when it was).
    * `remaining` says how many more matched, so an agent knows whether a wider look could find more.
    */
-  search(query: string, limit: number, allow: Allow = everything): {
+  search(query: string, limit: number, allow: Allow = everything, usage?: ReadonlyMap<string, number>): {
     candidates: Array<{ handle: string; name: string; description: string; description_truncated?: true; type: string | null; category: string; score: number }>;
     remaining: number;
   } {
@@ -348,7 +349,7 @@ export class OwnerVault {
           for (const [token, weight] of skill.tokens) if (token.startsWith(word)) { score += weight * idf * 0.4; break; }
         }
       }
-      if (score > 0) scored.push({ skill, score });
+      if (score > 0) scored.push({ skill, score: blendUse(score, usage?.get(skill.folder) ?? 0) });
     }
     scored.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
     const candidates = scored.slice(0, limit).map(({ skill, score }) => {

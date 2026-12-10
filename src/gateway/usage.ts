@@ -4,6 +4,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { openDatabase } from "../sqlite.js";
 import { folderNamePattern } from "../vault/names.js";
 import { assertTrustedGatewayDir, prepareGatewayDir } from "./registry.js";
+import { freshSkills, hasColumn, skillScores } from "./usage-scores.js";
+import { noRanking, RankSnapshots, type RankSnapshot } from "./usage-snapshots.js";
 
 /**
  * Which skills are actually asked for through the gateway: one row per `load`, `describe` or `read_resource`, and one per
@@ -85,6 +87,8 @@ async function confirmOpened(file: string, before: string): Promise<void> {
 }
 
 export class UsageStore {
+  private agentColumn: boolean | null = null;
+
   /** `version` is the file's schema: a reader may open a schema-1 file it cannot migrate, and then knows no harness. */
   private constructor(private readonly db: DatabaseSync, readonly writable: boolean, readonly version: number = schemaVersion) {}
 
@@ -260,10 +264,15 @@ export class UsageStore {
       FROM skill_use ${where} GROUP BY folder ORDER BY loads DESC, last_at DESC, folder LIMIT ?`).all(...args) as unknown as UsageRow[];
   }
 
-  /** One harness's skills by when it last used them, most recent first (none on a schema-1 file, which never recorded the harness). */
-  recent(harness: string, limit: number): string[] {
-    if (this.version < 2) return [];
-    return (this.db.prepare("SELECT folder FROM skill_use WHERE harness = ? GROUP BY folder ORDER BY MAX(at) DESC, folder LIMIT ?").all(harness, limit) as Array<{ folder: string }>).map((row) => row.folder);
+  /** Each skill's decayed score of successful loads, for one harness or (without `harness`) all of them. None on a schema-1 file, which never recorded the harness. */
+  async skillScores(options: { nowMs: number; harness?: string }): Promise<Map<string, number>> {
+    if (this.version < 2) return new Map();
+    this.agentColumn ??= hasColumn(this.db, "skill_use", "agent");
+    return skillScores(this.db, { ...options, agentColumn: this.agentColumn });
+  }
+
+  freshSkills(options: { nowMs: number; harness: string; limit: number }): string[] {
+    return this.version < 4 ? [] : freshSkills(this.db, options);
   }
 
   count(): number {
@@ -316,7 +325,8 @@ const daemonBusyMs = 50;
  * the reason a skill cannot be loaded, nor a reason it is slow (a locked file costs a request at most `daemonBusyMs`). After a
  * failure it tries again after `retryAfterMs`.
  */
-export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, maintenance = { stepDelayMs: 25, everyMs: 10 * 60_000, batch: maintenanceBatch }) {
+export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, maintenance = { stepDelayMs: 25, everyMs: 10 * 60_000, batch: maintenanceBatch }, clock: () => number = Date.now) {
+  const snapshots = new RankSnapshots(clock);
   let store: UsageStore | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let failedAt = 0;
@@ -380,14 +390,19 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
         fail();
       }
     },
-    /** What `harness` used most recently, for ordering its skills/list; empty while the store is not open. */
-    recent(harness: string, limit: number): string[] {
+    /**
+     * What `harness` is shown: its ranking as of when its session began, held for `snapshotTtlMs`. `renew` starts a new one. Waits
+     * for a store that is still opening, so the first listing after a start is ranked too; empty if the store cannot be opened.
+     */
+    async rank(harness: string, options: { renew?: boolean } = {}): Promise<RankSnapshot> {
       ensure();
+      await opening;
+      if (!store) return noRanking;
       try {
-        return store ? store.recent(harness, limit) : [];
+        return await snapshots.get(harness, store, options.renew);
       } catch {
         fail();
-        return [];
+        return noRanking;
       }
     },
     recordHint(hint: HintDecision): void {
