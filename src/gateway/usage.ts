@@ -43,7 +43,19 @@ export type SkillChangeReport = Omit<SkillChange, "at"> & { host: string; harnes
 /** `decisions` and the breakdowns count real decisions only. `skipped` counts turns no judge answered: an outage, not a decision. */
 export type HintStats = { decisions: number; skipped: number; actions: Record<string, number>; outcomes: Record<string, number>; why: Record<string, number>; triggers: Record<string, number> };
 
-const schemaVersion = 6;
+/**
+ * One row per activation of a skill: the preload that put its text in a prompt, a load through the vault, or a read of the harness's own
+ * copy. It is a receipt, kept apart from `skill_use` so that nothing here moves a ranking. `delivered` is true only when the reply that
+ * carried the activation was fully handed to the host. A run id and a tool call id are the host's own, or none: a preload has no tool call.
+ */
+export const activationSources = ["preload", "vault_load", "native_read"] as const;
+export type ActivationSource = typeof activationSources[number];
+export type Activation = {
+  host: string; harness?: string; agent?: string | null; folder: string; revision: string | null; source: ActivationSource; delivered: boolean;
+  run: string | null; toolCall: string | null; activation: string;
+};
+
+const schemaVersion = 7;
 export const followWindowMs = 15 * 60 * 1000;
 const maxSignalsChars = 8_000;
 const hintTableSql = `CREATE TABLE IF NOT EXISTS hint_decision (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT,
@@ -54,6 +66,10 @@ const hintTableSql = `CREATE TABLE IF NOT EXISTS hint_decision (id INTEGER PRIMA
 const changeTableSql = `CREATE TABLE IF NOT EXISTS skill_change (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT,
     action TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, workspace TEXT, agents TEXT, version TEXT, content_sha256 TEXT);
   CREATE INDEX IF NOT EXISTS skill_change_host ON skill_change (host, at);`;
+const activationTableSql = `CREATE TABLE IF NOT EXISTS skill_activation (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, agent TEXT,
+    run_id TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS skill_activation_at ON skill_activation (at);
+  CREATE INDEX IF NOT EXISTS skill_activation_skill ON skill_activation (skill_id, at);`;
 const retentionMs = 180 * 24 * 60 * 60 * 1000;
 const maxRows = 1_000_000;
 const maintenanceBatch = 2000;
@@ -61,6 +77,9 @@ const hostPattern = /^[a-z][a-z0-9-]{0,31}$/;
 const harnessPattern = /^[a-z][a-z0-9-]{0,31}-[0-9a-f]{16}$/;
 const hashPattern = /^[0-9a-f]{32}$/;
 const agentPattern = /^[A-Za-z0-9._-]{1,64}$/;
+const revisionPattern = /^sha256:[0-9a-f]{64}$/;
+const activationPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const hostIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
 export const usagePath = (gatewayDir: string) => path.join(gatewayDir, usageFileName);
 
 /** The file must be ours, a regular file, private, and not reached through a symlink. */
@@ -119,15 +138,16 @@ export class UsageStore {
           CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);
           ${hintTableSql}
           ${changeTableSql}
+          ${activationTableSql}
           PRAGMA user_version = ${schemaVersion};`);
-      } else if (version >= 1 && version <= 5) {
+      } else if (version >= 1 && version <= 6) {
         const hasColumn = (table: string, column: string) =>
           (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((row) => row.name === column);
         db.exec("BEGIN IMMEDIATE");
         try {
           if (!hasColumn("skill_use", "harness")) db.exec("ALTER TABLE skill_use ADD COLUMN harness TEXT; CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);");
           if (!hasColumn("skill_use", "agent")) db.exec("ALTER TABLE skill_use ADD COLUMN agent TEXT");
-          db.exec(`${hintTableSql} ${changeTableSql}`);
+          db.exec(`${hintTableSql} ${changeTableSql} ${activationTableSql}`);
           if (!hasColumn("hint_decision", "agent")) db.exec("ALTER TABLE hint_decision ADD COLUMN agent TEXT");
           if (!hasColumn("hint_decision", "trigger")) db.exec("ALTER TABLE hint_decision ADD COLUMN trigger TEXT");
           db.exec(`PRAGMA user_version = ${schemaVersion}; COMMIT;`);
@@ -204,6 +224,18 @@ export class UsageStore {
     const sha = change.content_sha256 && /^sha256:[0-9a-f]{64}$/.test(change.content_sha256) ? change.content_sha256 : null;
     this.db.prepare(`INSERT INTO skill_change (at, host, harness, action, source, name, workspace, agents, version, content_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(at, change.host, harness, change.action, change.source, change.name, workspace, agents.length ? JSON.stringify(agents) : null, version, sha);
+  }
+
+  recordActivation(activation: Activation, at: number = Date.now()): void {
+    if (this.version < 7 || !hostPattern.test(activation.host) || !folderNamePattern.test(activation.folder) || !activationPattern.test(activation.activation)
+      || !activationSources.includes(activation.source)) return;
+    const harness = activation.harness && harnessPattern.test(activation.harness) ? activation.harness : null;
+    const agent = activation.agent && agentPattern.test(activation.agent) ? activation.agent : null;
+    const revision = activation.revision && revisionPattern.test(activation.revision) ? activation.revision : null;
+    const run = activation.run && hostIdPattern.test(activation.run) ? activation.run : null;
+    const toolCall = activation.source !== "preload" && activation.toolCall && hostIdPattern.test(activation.toolCall) ? activation.toolCall : null;
+    this.db.prepare(`INSERT INTO skill_activation (at, host, harness, agent, run_id, skill_id, skill_revision, activation_id, activation_source, tool_call_id, delivered)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(at, activation.host, harness, agent, run, activation.folder, revision, activation.activation, activation.source, toolCall, activation.delivered ? 1 : 0);
   }
 
   /** The changes a harness reported, newest first; none on a file older than schema 4. */
@@ -285,6 +317,7 @@ export class UsageStore {
     this.db.exec("DELETE FROM skill_use");
     if (this.version >= 3) this.db.exec("DELETE FROM hint_decision");
     if (this.version >= 4) this.db.exec("DELETE FROM skill_change");
+    if (this.version >= 7) this.db.exec("DELETE FROM skill_activation");
     this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     return before;
   }
@@ -299,7 +332,8 @@ export class UsageStore {
     const now = options.now ?? Date.now();
     const expired = Number(this.db.prepare("DELETE FROM skill_use WHERE rowid IN (SELECT rowid FROM skill_use WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes)
       + (this.version >= 3 ? Number(this.db.prepare("DELETE FROM hint_decision WHERE id IN (SELECT id FROM hint_decision WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
-      + (this.version >= 4 ? Number(this.db.prepare("DELETE FROM skill_change WHERE id IN (SELECT id FROM skill_change WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0);
+      + (this.version >= 4 ? Number(this.db.prepare("DELETE FROM skill_change WHERE id IN (SELECT id FROM skill_change WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
+      + (this.version >= 7 ? Number(this.db.prepare("DELETE FROM skill_activation WHERE id IN (SELECT id FROM skill_activation WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0);
     if (expired >= batch) return { deleted: expired, more: true };
     const over = this.count() - maxRows;
     if (over <= 0) return { deleted: expired, more: false };
@@ -332,7 +366,7 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
   let failedAt = 0;
   let opening: Promise<void> | null = null;
   // Uses that arrive while the store is still opening wait here (the first use after a start must not be lost).
-  const waiting: Array<{ use: Use; at: number } | { hint: HintDecision; at: number } | { change: SkillChangeReport; at: number }> = [];
+  const waiting: Array<{ use: Use; at: number } | { hint: HintDecision; at: number } | { change: SkillChangeReport; at: number } | { receipt: Activation; at: number }> = [];
   const maxWaiting = 200;
   const stop = () => {
     if (timer) clearTimeout(timer);
@@ -368,6 +402,7 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
         for (const entry of waiting.splice(0)) {
           if ("use" in entry) opened.record(entry.use, entry.at);
           else if ("hint" in entry) opened.recordHint(entry.hint, entry.at);
+          else if ("receipt" in entry) opened.recordActivation(entry.receipt, entry.at);
           else opened.recordSkillChange(entry.change, entry.at);
         }
         schedule(maintenance.stepDelayMs);
@@ -413,6 +448,18 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
       }
       try {
         store.recordHint(hint);
+      } catch {
+        fail();
+      }
+    },
+    recordActivation(receipt: Activation): void {
+      ensure();
+      if (!store) {
+        if (opening) { waiting.push({ receipt, at: Date.now() }); if (waiting.length > maxWaiting) waiting.shift(); }
+        return;
+      }
+      try {
+        store.recordActivation(receipt);
       } catch {
         fail();
       }

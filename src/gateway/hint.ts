@@ -27,7 +27,7 @@ export type HintConfig = { provider: "typesafe"; model: string; key_file: string
 export type PredictConfig = { model: string; base_url: string; key_file?: string };
 /** What the harness's conversation was already hinted and loaded, by skill name: neither is offered again. */
 export type Seen = { hinted: string[]; loaded: string[] };
-export type HintRequest = { message: string; previous?: string; seen?: Seen };
+export type HintRequest = { message: string; previous?: string; seen?: Seen; run?: string; preloadOnly?: true };
 export type HintSignals = { gates: Record<string, number | null>; candidates: Array<{ name: string; p: number; rerank_p?: number; fits?: number }>; pick?: string | null; predict?: { skill: string | null; menu: string[] } | null; repeat?: string };
 export type HintAnswer =
   | { status: "ok"; action: "hint" | "search" | "quiet"; skill?: string; rival?: string; about?: Record<string, string>; leads?: string[]; why?: string; text: string | null; model: string | null; rubric_version: string; calls: number; signals?: HintSignals; predict_model?: string }
@@ -84,7 +84,7 @@ export async function readHintConfig(gatewayDir: string): Promise<HintConfig | n
 }
 
 /** An HTTPS origin, or an HTTP one on loopback; never credentials, a path, a query or a fragment. */
-function originOf(value: unknown): string | null {
+export function originOf(value: unknown): string | null {
   if (typeof value !== "string") return null;
   let url: URL;
   try { url = new URL(value); } catch { return null; }
@@ -132,7 +132,7 @@ export async function removeHintConfig(gatewayDir: string): Promise<boolean> {
 }
 
 /** The key: a regular file of ours, not a link, private to us (no group or other bits), small, one line. */
-async function readKey(file: string): Promise<string> {
+export async function readKey(file: string): Promise<string> {
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => { throw new Error("hint_key_unreadable"); });
   try {
     const stat = await handle.stat();
@@ -190,8 +190,14 @@ export function parseHintRequest(params: unknown): HintRequest | null {
     message: row.message.slice(0, maxMessageChars),
     ...(typeof row.previous === "string" && row.previous.trim() ? { previous: row.previous.slice(-maxPreviousChars) } : {}),
     ...(seen ? { seen: { hinted: names(seen.hinted), loaded: names(seen.loaded) } } : {}),
+    ...(runIdOf(row.run) ? { run: runIdOf(row.run) } : {}),
+    ...(row.preload === "only" ? { preloadOnly: true as const } : {}),
   };
 }
+
+/** A host's own run or session id (never made up here): short, plain characters only, else none. */
+export const runIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+export const runIdOf = (value: unknown): string | undefined => (typeof value === "string" && runIdPattern.test(value) ? value : undefined);
 
 const predictBudgetMs = 3_500;
 

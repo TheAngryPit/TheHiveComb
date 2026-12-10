@@ -219,6 +219,17 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
 3. **Server chose a skill.** Compare `actions` before and after (an absent counter is zero). An increase in `hint` means the server recommended a skill; `search` means it suggested a search, sometimes with a shortlist; `quiet` means it gave no hint. These counters do not identify which skill the server recommended or prove that the agent used it.
 4. **Agent loaded the skill.** In the turn’s tool activity, look for a successful `load` from the `theangry-skills` MCP server (Claude Code or Codex) or `vault_load` (OpenClaw) returning `meeting-checklist`. The hint may not appear in the chat reply, and a checklist alone is not evidence that the vault was used. For your own vault, use a prompt that fits one of its skills and look for the matching load.
 
+## Optional: skill preload (off by default)
+
+With gateway hints on, you can let the gateway put a skill's SKILL.md in the prompt itself when Jev is sure that one skill is made for the request (p_fit and p_pick both at least 0.7), so the agent has it before its turn. It is off until you set it, for Claude Code and OpenClaw only (Codex never preloads):
+
+```sh
+./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action set --key-file "$GATEWAY_DIR/typesafe.key"
+./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action off
+```
+
+Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`. Every preload, vault load and native read leaves one receipt row (`skill_activation` in `usage.sqlite`: run id when the host gives one, skill, a digest of the whole skill folder, source, tool call id when the host gives one, whether the reply was delivered). It never holds the prompt or the key, and it does not change the usage ranking.
+
 ## Troubleshooting
 
 - **Only the generic vault reminder:** In Claude Code and Codex, the hook falls back to this reminder when it cannot get a hint. The key may be missing or invalid, or the local service may be down. In OpenClaw, a failed hint can leave only the plugin’s usual vault guidance. Check the key setup without printing the key:

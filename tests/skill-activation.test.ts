@@ -6,12 +6,13 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { UsageStore } from '../src/gateway/usage.js';
+import type { Reply } from './fixtures/gateway.js';
 import { bundleRevision, prompt, readActivations, withGateway } from './fixtures/preload-env.js';
 
 const sure = { pick: 'alpha-design', p: 0.95, anyFits: 0.95 };
 const toolUse = 'claudecode/toolUseId';
 
-const load = (env: { call: (method: string, params: unknown) => Promise<{ status: number; json: any }> }, name: string, meta: Record<string, unknown> = {}) =>
+const load = (env: { call: (method: string, params: unknown) => Promise<Reply> }, name: string, meta: Record<string, unknown> = {}) =>
   env.call('tools/call', { name: 'load', arguments: { name }, _meta: meta });
 
 test('a vault load leaves a receipt with the tool call id the host gave and a revision of the whole bundle', async () => {
@@ -83,9 +84,10 @@ test('receipts do not move the usage ranking, and nothing they add feeds a score
   await withGateway({ answer: sure, preload: true }, async (env) => {
     for (let i = 0; i < 3; i += 1) await load(env, 'beta-security');
     await env.activations(3);
+    const nowMs = Date.now();
     const scoresOf = async () => {
       const store = await UsageStore.openReadOnly(env.gatewayDir);
-      try { return [...(await store!.skillScores({ nowMs: Date.now(), harness: env.ids.claude })).entries()].sort(); } finally { store?.close(); }
+      try { return [...(await store!.skillScores({ nowMs, harness: env.ids.claude })).entries()].sort(); } finally { store?.close(); }
     };
     const useRows = () => {
       const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });

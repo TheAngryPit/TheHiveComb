@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { classify, type Classification } from "./categories.js";
@@ -270,6 +271,13 @@ export class OwnerVault {
       out.push({ path: resource.path, bytes });
     }
     return out;
+  }
+
+  async bundleRevision(skill: VaultSkill): Promise<string | null> {
+    const files = await this.files(skill, maxResourceBytes);
+    if (!files) return null;
+    const lines = files.map((file) => `${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`).sort().join("");
+    return `sha256:${createHash("sha256").update(lines).digest("hex")}`;
   }
 
   /** The skill a skill handle or one of its resource handles belongs to, if it is current. */

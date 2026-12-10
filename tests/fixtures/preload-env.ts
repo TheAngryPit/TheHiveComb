@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startGateway } from '../../src/gateway/server.js';
-import { cli, post, rpc } from './gateway.js';
+import { cli, post, rpc, type Reply } from './gateway.js';
 import { fakeSystemOne, privateKey, type Answering } from './system-one.js';
 
 export const viewKey = 'theangryskills/view';
@@ -22,8 +22,8 @@ export type Env = {
   keyFile: string;
   tokens: Record<Host, string>;
   ids: Record<Host, string>;
-  call: (method: string, params: unknown, host?: Host) => Promise<{ status: number; json: any }>;
-  hint: (params: unknown, host?: Host) => Promise<any>;
+  call: (method: string, params: unknown, host?: Host) => Promise<Reply>;
+  hint: (params: unknown, host?: Host) => Promise<Reply['json']>;
   activations: (expected: number) => Promise<Array<Record<string, unknown>>>;
 };
 

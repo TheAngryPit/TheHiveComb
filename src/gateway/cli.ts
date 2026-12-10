@@ -49,7 +49,7 @@ const usage = [
   "  thehivecomb v2 gateway enroll --host <name> --vault-root <dir> --gateway-dir <dir> --json",
   "      Make a harness token by hand (install does this for you).",
   "",
-  "Other operations: list, revoke, autostart-remove, hint, usage, scope, pins, assign, types, classify, index, skills.",
+  "Other operations: list, revoke, autostart-remove, hint, preload, usage, scope, pins, assign, types, classify, index, skills.",
   "To set everything up in one step: thehivecomb init",
   "",
 ].join("\n");
@@ -64,7 +64,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     process.stdout.write(usage);
     return operation === undefined ? 2 : 0;
   }
-  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "classify", "index", "pins", "scope", "types", "usage", "hint", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
+  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "classify", "index", "pins", "scope", "types", "usage", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -96,6 +96,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     usage: ["--action", "--days", "--host", "--limit", "--apply"],
     skills: ["--action", "--vault-root"],
     hint: ["--action", "--key-file", "--model", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--days", "--trigger", "--host"],
+    preload: ["--action", "--key-file", "--model", "--base-url"],
   };
   const given = [...flags.keys()].filter((flag) => flag !== "--json" && flag !== "--gateway-dir");
   const required = operation === "enroll" ? allowed.enroll!.filter((flag) => flag !== "--mode")
@@ -106,7 +107,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     : operation === "pins" || operation === "assign" ? ["--action", "--harness", "--vault-root"]
     : operation === "scope" ? ["--action", "--harness-id"]
     : operation === "usage" ? ["--action"]
-    : operation === "hint" ? ["--action"]
+    : operation === "hint" || operation === "preload" ? ["--action"]
     : operation === "types" || operation === "skills" ? ["--action", "--vault-root"] : [];
   if (given.some((flag) => !allowed[operation!]!.includes(flag)) || required.some((flag) => !flags.has(flag))) {
     return out("invalid_request", "invalid_arguments");
@@ -181,6 +182,26 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       } catch (error) {
         const reason = (error as Error)?.message;
         return out("invalid_request", typeof reason === "string" && /^hint_[a-z_]+$/.test(reason) ? reason : "hint_failed");
+      }
+      return out("invalid_request", "invalid_arguments");
+    }
+    if (operation === "preload") {
+      const { readPreloadConfig, removePreloadConfig, writePreloadConfig } = await import("./preload.js");
+      const action = flags.get("--action");
+      const setOnly = flags.has("--key-file") || flags.has("--model") || flags.has("--base-url");
+      try {
+        if (action === "show" && !setOnly) {
+          const config = await readPreloadConfig(gatewayDir);
+          return out("ok", config ? "preload_configured" : "preload_not_configured", { preload: config });
+        }
+        if (action === "set" && flags.has("--key-file")) {
+          const config = await writePreloadConfig(gatewayDir, { keyFile: flags.get("--key-file")!, model: flags.get("--model"), baseUrl: flags.get("--base-url") });
+          return out("ok", "preload_configured", { preload: config });
+        }
+        if (action === "off" && !setOnly) return out("ok", (await removePreloadConfig(gatewayDir)) ? "preload_removed" : "preload_not_configured");
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "";
+        return out("invalid_request", /^(hint|preload)_[a-z_]+$/.test(reason) ? reason : "preload_failed");
       }
       return out("invalid_request", "invalid_arguments");
     }
