@@ -220,6 +220,17 @@ test('with preload on, each decision is one ledger row that holds a hash of the 
   });
 });
 
+test('the ledger records what was returned: a repeat in the same session is a "no" with already_preloaded, not a second preload', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const first = await env.hint({ message: prompt, run: 'session-1' });
+    const second = await env.hint({ message: prompt, run: 'session-1' });
+    assert.equal(first.why, 'preload');
+    assert.notEqual(second.why, 'preload');
+    const rows: Array<Record<string, unknown>> = (await fs.readFile(path.join(env.gatewayDir, 'preload.jsonl'), 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    assert.deepEqual(rows.map((row) => [row.decision, row.why, row.skill]), [['preload', 'preload', 'alpha-design'], ['no', 'already_preloaded', null]]);
+  });
+});
+
 test('the flag is the preload.json file: absent is off, wrong is refused, and the CLI sets and removes it like the hint', async () => {
   await withGateway({ answer: sure, preload: false }, async (env) => {
     assert.equal(await readPreloadConfig(env.gatewayDir), null);
