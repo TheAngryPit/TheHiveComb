@@ -83,20 +83,20 @@ test('a trial whose skill source failed mid-run is recorded as infrastructure, l
   assert.ok([...latest.values()].every((row) => row.error === null && row.error_class === null));
 });
 
-const mixedModels = async (machine: Machine, name: string, rewrite: (row: Record<string, unknown>, at: number) => Record<string, unknown>) => {
+const mixedModels = async (machine: Machine, name: string, rewrite: (row: Record<string, unknown>) => Record<string, unknown>) => {
   const out = path.join(machine.scratch, name);
   const run = bench(machine, ['run', '--host', 'claude', '--arms', 'native,comb', '--trials', '2', '--tasks', 't1,t2,t3,t4,t5', '--out', out, ...flagsFor(machine)]);
   assert.equal(run.exit, 0, run.stdout + run.stderr);
   const differences = (body: Record<string, unknown>) => (Array.isArray(body.differences) ? body.differences.map(String) : []);
   assert.ok(differences(reportJson(machine, out)).some((line) => line.startsWith('native beats comb')), 'the control run calls a difference');
   const rows = await jsonLines(path.join(out, 'records.jsonl'));
-  await fs.writeFile(path.join(out, 'records.jsonl'), rows.map((row, at) => JSON.stringify(rewrite(row, at))).join('\n') + '\n');
+  await fs.writeFile(path.join(out, 'records.jsonl'), rows.map((row) => JSON.stringify(rewrite(row))).join('\n') + '\n');
   return { out, body: reportJson(machine, out), differences };
 };
 
 test('the report calls no difference when one arm ran on more than one model, and says why', async (t) => {
   const machine = await machineFor(t);
-  const { out, body, differences } = await mixedModels(machine, 'fallback', (row, at) => (row.arm === 'comb' && at === 1 ? { ...row, model: 'fallback-model' } : row));
+  const { out, body, differences } = await mixedModels(machine, 'fallback', (row) => (row.arm === 'comb' && row.task === 't1' && row.trial === 1 ? { ...row, model: 'fallback-model' } : row));
   assert.deepEqual(differences(body), []);
   assert.ok(Array.isArray(body.notes) && body.notes.some((note) => /No difference is called/.test(String(note)) && /more than one model/.test(String(note))));
   const markdown = await fs.readFile(path.join(out, 'report.md'), 'utf8');

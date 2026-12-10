@@ -39,6 +39,7 @@ export type Report = {
   min_turn_ms: number;
   arms: ArmReport[];
   differences: string[];
+  differences_withheld: string[];
   notes: string[];
   does_not_measure: string[];
 };
@@ -99,7 +100,9 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   const arms = manifest.arms.map((status) => armReport(status, records, targets, manifest.trials));
   const ran = arms.filter((arm) => arm.status === "run");
   const differences: string[] = [];
+  const countedModels = [...new Set(ran.flatMap((arm) => records.filter((record) => record.arm === arm.id && record.error_class !== "infrastructure" && targets.get(record.task)?.split === "test").map((record) => record.model)))].sort();
   const blockers = [
+    ...(countedModels.length > 1 ? [`the counted trials ran on more than one model (${countedModels.join(", ")}), whether within one arm or across arms, so they were not measured on the same model`] : []),
     ...ran.filter((arm) => arm.infrastructure_errors > 0).map((arm) => `${arm.id} has ${arm.infrastructure_errors} infrastructure error${arm.infrastructure_errors === 1 ? "" : "s"} (rerun with --retry-errors)`),
     ...(new Set(ran.map((arm) => `${arm.right_skill_loaded.n}/${arm.clean_miss.n}`)).size > 1 ? ["the arms do not have the same number of counted trials, so they were not measured on the same data"] : []),
   ];
@@ -129,7 +132,7 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
   if (models.length > 1) notes.push(`More than one model name appears in the records (${models.join(", ")}); the arms may not have used the same model.`);
   return {
     schema: "thehivecomb.bench.report.v1", suite: manifest.suite, host: manifest.host, host_version: manifest.host_version, models, date: manifest.created_at, command: manifest.command,
-    does_not_measure: doesNotMeasure(manifest, arms), finished: manifest.finished_at !== null, counted_split: "test", trials_per_task: manifest.trials, min_turn_ms: manifest.min_turn_ms, arms, differences, notes,
+    does_not_measure: doesNotMeasure(manifest, arms), finished: manifest.finished_at !== null, counted_split: "test", trials_per_task: manifest.trials, min_turn_ms: manifest.min_turn_ms, arms, differences, differences_withheld: blockers, notes,
   };
 }
 
@@ -175,7 +178,7 @@ export function reportMarkdown(report: Report): string {
     if (arm.status !== "run" || report.trials_per_task < 2) continue;
     lines.push(arm.agreement === null ? `- ${arm.id}: no task has two counted trials` : `- ${arm.id}: every trial agrees on ${arm.agreement.agreeing} of ${arm.agreement.tasks} tasks (${percent(arm.agreement.agreeing / arm.agreement.tasks)}); a trial agrees when it either loads the target or, on a no-target task, loads nothing`);
   }
-  lines.push("", "## Differences called", "", ...(report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
+  lines.push("", "## Differences called", "", ...(report.differences_withheld.length > 0 ? report.differences_withheld.map((line) => `- withheld: ${line}`) : report.differences.length > 0 ? report.differences.map((line) => `- ${line}`) : ["- none"]));
   lines.push("", "## What this does not measure", "", ...report.does_not_measure.map((line) => `- ${line}`));
   lines.push("", "## Notes", "", ...(report.notes.length > 0 ? report.notes.map((line) => `- ${line}`) : ["- none"]), "");
   return lines.join("\n");

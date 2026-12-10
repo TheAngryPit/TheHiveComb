@@ -12,9 +12,10 @@ export type Parsed = {
   turns: number;
   tokens: number | null;
   mcpServers: Array<{ name: string; status: string }> | null;
+  failedCalls: Array<{ call: string; message: string }>;
 };
 
-const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null });
+const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, failedCalls: [] });
 
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -45,6 +46,7 @@ function blockText(value: unknown): string {
 function parseClaude(events: unknown[]): Parsed {
   const parsed = blank();
   let lastAssistant = "";
+  const names = new Map<string, string>();
   for (const event of events) {
     if (!isRecord(event)) continue;
     if (event.type === "system" && typeof event.model === "string") parsed.model = event.model;
@@ -57,13 +59,19 @@ function parseClaude(events: unknown[]): Parsed {
       const text = content.filter(isRecord).filter((block) => block.type === "text").map((block) => blockText(block)).join("");
       if (text !== "") lastAssistant = text;
       parsed.turns += 1;
-      for (const block of content.filter(isRecord)) if (block.type === "tool_use") { parsed.toolCalls += 1; parsed.calls.push(String(block.name)); }
+      for (const block of content.filter(isRecord)) if (block.type === "tool_use") {
+        parsed.toolCalls += 1;
+        parsed.calls.push(String(block.name));
+        if (typeof block.id === "string") names.set(block.id, String(block.name));
+      }
     }
     if (event.type === "user") {
       if (typeof message?.content === "string") parsed.outputs.push(message.content);
       for (const block of content.filter(isRecord)) {
-        if (block.type === "tool_result") parsed.outputs.push(blockText(block.content));
-        else if (block.type === "text") parsed.outputs.push(blockText(block));
+        if (block.type === "tool_result") {
+          parsed.outputs.push(blockText(block.content));
+          if (block.is_error === true) parsed.failedCalls.push({ call: names.get(String(block.tool_use_id)) ?? "unknown", message: blockText(block.content).slice(0, 200) });
+        } else if (block.type === "text") parsed.outputs.push(blockText(block));
       }
     }
     if (event.type === "result") {
@@ -100,7 +108,12 @@ function parseCodex(events: unknown[]): Parsed {
     if (item.type === "agent_message" || item.type === "reasoning" || (typeof item.type === "string" && codexTools.has(item.type))) parsed.turns += 1;
     if (typeof item.type === "string" && codexTools.has(item.type)) {
       parsed.toolCalls += 1;
-      parsed.calls.push(item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type);
+      const call = item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type;
+      parsed.calls.push(call);
+      if (item.type === "mcp_tool_call" && (item.status === "failed" || (item.error !== undefined && item.error !== null))) {
+        const message = isRecord(item.error) && typeof item.error.message === "string" ? item.error.message : typeof item.error === "string" ? item.error : "the call failed";
+        parsed.failedCalls.push({ call, message: message.slice(0, 200) });
+      }
       if (typeof item.aggregated_output === "string") parsed.outputs.push(item.aggregated_output);
       if (isRecord(item.result)) {
         parsed.outputs.push(blockText(item.result.content));
