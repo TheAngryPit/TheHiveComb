@@ -186,7 +186,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       return out("invalid_request", "invalid_arguments");
     }
     if (operation === "preload") {
-      const { readPreloadConfig, removePreloadConfig, writePreloadConfig } = await import("./preload.js");
+      const { readPreloadConfig, removePreloadConfig, staleClaudeHook, writePreloadConfig } = await import("./preload.js");
       const action = flags.get("--action");
       const setOnly = flags.has("--key-file") || flags.has("--model") || flags.has("--base-url");
       try {
@@ -196,7 +196,8 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
         }
         if (action === "set" && flags.has("--key-file")) {
           const config = await writePreloadConfig(gatewayDir, { keyFile: flags.get("--key-file")!, model: flags.get("--model"), baseUrl: flags.get("--base-url") });
-          return out("ok", "preload_configured", { preload: config });
+          const stale = await staleClaudeHook(gatewayDir);
+          return out("ok", "preload_configured", { preload: config, ...(stale ? { warnings: [stale] } : {}) });
         }
         if (action === "off" && !setOnly) return out("ok", (await removePreloadConfig(gatewayDir)) ? "preload_removed" : "preload_not_configured");
       } catch (error) {

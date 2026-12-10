@@ -158,6 +158,23 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   return { status: "preload", skill: decision.skill, text: preloadText(decision.skill, body, { p_fit: decision.p_fit, p_pick: decision.p_pick }), p_fit: decision.p_fit, p_pick: decision.p_pick, model: asked.result.model };
 }
 
+/**
+ * A warning when the Claude hook installed by an older build sends no run id, so a session could never be told apart and the same skill
+ * would be preloaded on every turn. Null when there is no Claude install, or its hook is current.
+ */
+export async function staleClaudeHook(gatewayDir: string): Promise<string | null> {
+  try {
+    const receipt: unknown = JSON.parse(await fs.readFile(path.join(gatewayDir, "installs", "claude.json"), "utf8"));
+    const pluginDir = isRecord(receipt) && typeof receipt.plugin_dir === "string" ? receipt.plugin_dir : null;
+    if (pluginDir === null) return null;
+    const hook = await fs.readFile(path.join(pluginDir, "hooks", "hint.mjs"), "utf8");
+    if (hook.includes("session_id")) return null;
+  } catch {
+    return null;
+  }
+  return "claude_hook_without_run: the installed Claude Code hook sends no session id, so preload cannot tell turns of one session apart and would add the same skill every turn. Reinstall it: thehivecomb v2 gateway install --target claude --apply";
+}
+
 export const preloadedTtlMs = 2 * 60 * 60 * 1000;
 export const preloadedMaxEntries = 5_000;
 

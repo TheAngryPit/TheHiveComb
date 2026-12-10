@@ -27,7 +27,7 @@ export type HintConfig = { provider: "typesafe"; model: string; key_file: string
 export type PredictConfig = { model: string; base_url: string; key_file?: string };
 /** What the harness's conversation was already hinted and loaded, by skill name: neither is offered again. */
 export type Seen = { hinted: string[]; loaded: string[] };
-export type HintRequest = { message: string; previous?: string; seen?: Seen; run?: string; preloadOnly?: true };
+export type HintRequest = { message: string; previous?: string; seen?: Seen; run?: string; preloadOnly?: true; preloadSkip?: true };
 export type HintSignals = { gates: Record<string, number | null>; candidates: Array<{ name: string; p: number; rerank_p?: number; fits?: number }>; pick?: string | null; predict?: { skill: string | null; menu: string[] } | null; repeat?: string };
 export type HintAnswer =
   | { status: "ok"; action: "hint" | "search" | "quiet"; skill?: string; rival?: string; about?: Record<string, string>; leads?: string[]; why?: string; text: string | null; model: string | null; rubric_version: string; calls: number; signals?: HintSignals; predict_model?: string }
@@ -192,6 +192,7 @@ export function parseHintRequest(params: unknown): HintRequest | null {
     ...(seen ? { seen: { hinted: names(seen.hinted), loaded: names(seen.loaded) } } : {}),
     ...(runIdOf(row.run) ? { run: runIdOf(row.run) } : {}),
     ...(row.preload === "only" ? { preloadOnly: true as const } : {}),
+    ...(row.preload === "skip" ? { preloadSkip: true as const } : {}),
   };
 }
 

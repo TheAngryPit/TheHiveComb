@@ -230,6 +230,10 @@ With gateway hints on, you can let the gateway put a skill's SKILL.md in the pro
 
 Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`. Every preload, vault load and native read leaves one receipt row (`skill_activation` in `usage.sqlite`: run id when the host gives one, skill, a digest of the whole skill folder, source, tool call id when the host gives one, whether the reply was delivered). It never holds the prompt or the key, and it does not change the usage ranking.
 
+Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
+
+The usage store moves to schema 7 the first time this build opens it. A build from before receipts then refuses it (`usage_store_version`) until the store is migrated back; keep a copy of `usage.sqlite` first if you may return to the older build.
+
 ## Troubleshooting
 
 - **Only the generic vault reminder:** In Claude Code and Codex, the hook falls back to this reminder when it cannot get a hint. The key may be missing or invalid, or the local service may be down. In OpenClaw, a failed hint can leave only the plugin’s usual vault guidance. Check the key setup without printing the key:

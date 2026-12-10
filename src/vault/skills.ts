@@ -275,9 +275,10 @@ export class OwnerVault {
 
   async bundleRevision(skill: VaultSkill): Promise<string | null> {
     const files = await this.files(skill, maxResourceBytes);
-    if (!files) return null;
-    const lines = files.map((file) => `${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`).sort().join("");
-    return `sha256:${createHash("sha256").update(lines).digest("hex")}`;
+    const lines = files
+      ? files.map((file) => `${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`)
+      : [`SKILL.md\0${createHash("sha256").update(skill.body).digest("hex")}\n`, ...skill.resources.map((resource) => `${resource.path}\0size:${resource.size}\n`)];
+    return `sha256:${createHash("sha256").update(lines.sort().join("")).digest("hex")}`;
   }
 
   /** The skill a skill handle or one of its resource handles belongs to, if it is current. */

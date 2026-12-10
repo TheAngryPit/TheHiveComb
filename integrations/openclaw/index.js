@@ -341,7 +341,8 @@ async function skillHint(api, event, ctx) {
     let decision = null;
     let text = null;
     let via = null;
-    if (config.preload && config.hintSource !== "native") {
+    const preloadAsked = config.preload && config.hintSource !== "native";
+    if (preloadAsked) {
       try {
         const preloaded = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
         if (preloaded?.status === "ok" && preloaded.why === "preload" && typeof preloaded.text === "string" && preloaded.text) {
@@ -366,7 +367,7 @@ async function skillHint(api, event, ctx) {
     }
     if (!decision && viaGateway) {
       // The gateway's own hint (theangry-skills v2 gateway hint): the same rubric, asked by the gateway with the operator's key.
-      const answer = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...hostIds(ctx), ...origin }, signal, view))?.result;
+      const answer = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...hostIds(ctx), ...(preloadAsked ? { preload: "skip" } : {}), ...origin }, signal, view))?.result;
       if (answer?.status === "ok") {
         decision = { action: answer.action, ...(answer.skill ? { skill: answer.skill } : {}), ...(answer.leads ? { leads: answer.leads } : {}), ...(answer.why ? { why: answer.why } : {}) };
         text = typeof answer.text === "string" && answer.text ? answer.text : null;
