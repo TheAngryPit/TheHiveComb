@@ -4,6 +4,7 @@ import path from "node:path";
 import { hostHome } from "../home.js";
 import { isolationProblem } from "./isolation.js";
 import { installClaude } from "../gateway/install.js";
+import { readRegistry } from "../gateway/registry.js";
 import { writeHintConfig } from "../gateway/hint.js";
 import { preloadConfigFile, preloadLedgerFile, writePreloadConfig } from "../gateway/preload.js";
 import { installCodex } from "../gateway/install-codex.js";
@@ -117,7 +118,7 @@ async function startGateway(context: ArmContext, prepared: Prepared): Promise<Ga
   return { child, port: row.port, gatewayDir, vault };
 }
 
-async function setupComb(context: ArmContext, hook: boolean, configure?: (gateway: Gateway) => Promise<string[]>): Promise<ArmRuntime> {
+async function setupComb(context: ArmContext, hook: boolean, configure?: (gateway: Gateway) => Promise<string[]>, afterInstall?: (gateway: Gateway) => Promise<void>): Promise<ArmRuntime> {
   const prepared = await prepare(context);
   const bin = hostBin(context);
   const gateway = await startGateway(context, prepared);
@@ -131,6 +132,7 @@ async function setupComb(context: ArmContext, hook: boolean, configure?: (gatewa
       ? await installClaude({ ...shared, claudeConfigDir: prepared.configDir, claudeBin: bin }, true)
       : await installCodex({ ...shared, codexHome: prepared.configDir, codexBin: bin }, true);
     if (result.status !== "ok") throw new Error(`install_${result.status}_${result.reason}`);
+    if (afterInstall) await afterInstall(gateway);
     if (!hook) {
       if (context.host === "claude") await fs.rm(path.join(prepared.configDir, "skills", pluginName, "hooks"), { recursive: true, force: true });
       else await fs.rm(path.join(prepared.configDir, "hooks.json"), { force: true });
@@ -168,9 +170,11 @@ async function configurePreload(context: ArmContext, gateway: Gateway): Promise<
   return [copy, path.join(gateway.gatewayDir, preloadConfigFile), path.join(gateway.gatewayDir, preloadLedgerFile)];
 }
 
-async function seedRankedHistory(context: ArmContext, gateway: Gateway): Promise<string[]> {
-  await seedHistory(gateway.gatewayDir, rankedHistoryRows(context.suite));
-  return [];
+async function seedRankedHistory(context: ArmContext, gateway: Gateway): Promise<void> {
+  const enrolled = await readRegistry(gateway.gatewayDir);
+  const own = enrolled[0];
+  if (own === undefined || enrolled.length !== 1) throw new Error(`ranked_history_needs_one_harness_found_${enrolled.length}`);
+  await seedHistory(gateway.gatewayDir, rankedHistoryRows(context.suite), { host: own.host, id: own.id });
 }
 
 const combHookAvailability = (host: HostId): Availability => host === "codex"
@@ -335,7 +339,7 @@ export const adapters: ArmAdapter[] = [
   {
     id: "comb-ranked", summary: "comb-hook with a usage history seeded from the dev split, so the gateway's use ranking has something to act on",
     availability: rankedAvailability,
-    setup: (context) => setupComb(context, true, (gateway) => seedRankedHistory(context, gateway)),
+    setup: (context) => setupComb(context, true, undefined, (gateway) => seedRankedHistory(context, gateway)),
   },
   {
     id: "executor", summary: "Executor over MCP through its skills tool, with Executor's own server instructions",

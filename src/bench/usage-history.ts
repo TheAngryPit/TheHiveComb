@@ -65,16 +65,15 @@ export function rankedHistoryRows(suite: Suite, seed: number = rankedHistorySeed
     .sort((a, b) => b.agoMs - a.agoMs || a.folder.localeCompare(b.folder));
 }
 
-/** The host and harness id the history is written under. The id is well formed but never enrolled in the arm's gateway, so the arm's own harness has no history and the gateway ranks by everyone's. */
-export const priorHistoryHost = "claude";
-export const priorHistoryHarness = `${priorHistoryHost}-${createHash("sha256").update("thehivecomb.bench.comb-ranked.prior-harness").digest("hex").slice(0, 16)}`;
+/** The harness a history is written under: its host and the id the gateway enrolled it with. */
+export type HistoryHarness = { host: string; id: string };
 
-/** Writes the rows into the gateway's own usage store as loads, `nowMs` minus each row's age. A row the store refuses is an error, never skipped. */
-export async function seedHistory(gatewayDir: string, rows: HistoryRow[], nowMs: number = Date.now()): Promise<void> {
+/** Writes the rows into the gateway's own usage store as loads of `harness`, `nowMs` minus each row's age. A row the store refuses is an error, never skipped. */
+export async function seedHistory(gatewayDir: string, rows: HistoryRow[], harness: HistoryHarness, nowMs: number = Date.now()): Promise<void> {
   const store = await UsageStore.openWritable(gatewayDir);
   try {
     const before = store.count();
-    for (const row of rows) store.record({ host: priorHistoryHost, harness: priorHistoryHarness, folder: row.folder, hash: row.hash, op: "load" }, nowMs - row.agoMs);
+    for (const row of rows) store.record({ host: harness.host, harness: harness.id, folder: row.folder, hash: row.hash, op: "load" }, nowMs - row.agoMs);
     if (store.count() - before !== rows.length) throw new Error("ranked_history_rejected");
   } finally {
     store.close();
