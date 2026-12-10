@@ -103,6 +103,6 @@ export async function withGateway(options: { answer: Answering & { status?: numb
   } finally {
     await gateway.close();
     await model.close();
-    await fs.rm(base, { recursive: true, force: true });
+    await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }

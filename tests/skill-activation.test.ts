@@ -96,7 +96,7 @@ test('receipts do not move the usage ranking, and nothing they add feeds a score
     const before = { scores: await scoresOf(), uses: useRows() };
     assert.deepEqual(before.uses.map((row) => row.folder), ['beta-security', 'beta-security', 'beta-security']);
     assert.deepEqual(before.scores.map(([folder]) => folder), ['beta-security']);
-    for (let i = 0; i < 4; i += 1) assert.equal((await env.hint({ message: `${prompt} ${i}`, run: 'r' })).why, 'preload');
+    for (let i = 0; i < 4; i += 1) assert.equal((await env.hint({ message: `${prompt} ${i}`, run: `r${i}` })).why, 'preload');
     await env.activations(7);
     assert.deepEqual(await scoresOf(), before.scores, 'four preloads of alpha-design changed no score');
     assert.deepEqual(useRows(), before.uses, 'and added no use');

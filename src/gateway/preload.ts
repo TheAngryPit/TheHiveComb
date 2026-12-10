@@ -158,6 +158,40 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   return { status: "preload", skill: decision.skill, text: preloadText(decision.skill, body, { p_fit: decision.p_fit, p_pick: decision.p_pick }), p_fit: decision.p_fit, p_pick: decision.p_pick, model: asked.result.model };
 }
 
+export const preloadedTtlMs = 2 * 60 * 60 * 1000;
+export const preloadedMaxEntries = 5_000;
+
+/**
+ * Which skills were already preloaded into which session, and at which revision, so a long session carries a skill's text once. In
+ * memory, bounded by a TTL and a size: a restart forgets, and a forgotten skill is merely preloaded once more. A session with no run
+ * id is never tracked.
+ */
+export function preloadedLedger(now: () => number = Date.now) {
+  const entries = new Map<string, number>();
+  const keyOf = (harness: string, run: string, folder: string, revision: string) => `${harness}\0${run}\0${folder}\0${revision}`;
+  const prune = () => {
+    const cutoff = now() - preloadedTtlMs;
+    for (const [key, at] of entries) {
+      if (at > cutoff && entries.size <= preloadedMaxEntries) break;
+      entries.delete(key);
+    }
+  };
+  return {
+    has(harness: string, run: string | null | undefined, folder: string, revision: string | null): boolean {
+      if (!run || revision === null) return false;
+      const at = entries.get(keyOf(harness, run, folder, revision));
+      return at !== undefined && now() - at < preloadedTtlMs;
+    },
+    note(harness: string, run: string | null | undefined, folder: string, revision: string | null): void {
+      if (!run || revision === null) return;
+      const key = keyOf(harness, run, folder, revision);
+      entries.delete(key);
+      entries.set(key, now());
+      prune();
+    },
+  };
+}
+
 /**
  * The preload for one hint, or null when preload is off (no `preload.json`): then nothing is asked and nothing else changes. A config
  * that is there but cannot be read is an `error`, which falls back like any other.

@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
-import { preloadAnswer, preloadBudgetMs, runPreload } from "./preload.js";
+import { preloadAnswer, preloadBudgetMs, preloadedLedger, runPreload } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill, VaultSkill } from "../vault/skills.js";
 
@@ -145,6 +145,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
   const hintLimit = hintLimiter();
   const vaults = new Map<string, OwnerVault>();
   const usage = usageRecorder(options.gatewayDir);
+  const preloadedSkills = preloadedLedger();
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const receipts: Receipt[] = [];
@@ -158,6 +159,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       void delivery.then(async (delivered) => {
         for (const receipt of receipts) {
           const revision = await receipt.vault.bundleRevision(receipt.skill).catch(() => null);
+          if (receipt.source === "preload" && delivered) preloadedSkills.note(receipt.harness, receipt.run, receipt.skill.folder, revision);
           usage.recordActivation({
             host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, revision, source: receipt.source, delivered,
             run: receipt.run, toolCall: receipt.toolCall, activation: randomUUID(),
@@ -292,7 +294,9 @@ export async function startGateway(options: { gatewayDir: string; port: number }
             bodyOf: (name) => work.skillOf(folders.get(name) ?? "")?.body.toString("utf8") ?? null,
           })
           : null;
-        const skill = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
+        const chosen = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
+        const repeated = chosen !== null && preloadedSkills.has(work.harness, request.run, chosen.folder, await work.vault.bundleRevision(chosen).catch(() => null));
+        const skill = repeated ? null : chosen;
         if (preloaded?.status === "preload" && skill) {
           result = preloadAnswer(preloaded);
           receipts.push({ vault: work.vault, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
