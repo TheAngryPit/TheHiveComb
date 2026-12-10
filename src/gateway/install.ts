@@ -168,6 +168,11 @@ function registrationUnchanged(text: string, receipt: Receipt): boolean {
   return shown !== undefined && hashToken(shown) === receipt.token_sha256;
 }
 
+function serverAbsent(bin: string, receipt: Receipt): boolean {
+  const listed = runClaude(bin, ["mcp", "list"], receipt.claude_config_dir);
+  return listed.ok && !listed.text.split("\n").some((line) => line.startsWith(`${receipt.mcp_name}: `));
+}
+
 /** Removes only what the receipt lists and only if it is still ours; anything the operator changed since is left and reported. */
 export async function uninstallClaude(options: InstallOptions): Promise<InstallResult> {
   const opened = await openUninstall(options.gatewayDir, "claude", parseReceipt, { asked: options.claudeConfigDir, installed: (receipt) => receipt.claude_config_dir, mismatch: "config_dir_mismatch" });
@@ -180,6 +185,13 @@ export async function uninstallClaude(options: InstallOptions): Promise<InstallR
   const kept: string[] = [];
 
   const current = runClaude(bin, ["mcp", "get", receipt.mcp_name], receipt.claude_config_dir);
+  if (!current.ok && !serverAbsent(bin, receipt)) {
+    const rerun = commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", "claude", "--gateway-dir", gatewayDir, ...(receipt.claude_config_dir ? ["--claude-config-dir", receipt.claude_config_dir] : []), "--claude-bin", bin, "--json"]);
+    return {
+      status: "unavailable", reason: "mcp_server_unconfirmed", mcp_name: receipt.mcp_name, kept: ["receipt"],
+      next: `Claude Code did not confirm whether ${receipt.mcp_name} is still registered, so nothing was removed and the receipt was kept. Run \`claude mcp list\`. If ${receipt.mcp_name} is listed, run \`claude mcp remove ${receipt.mcp_name} --scope user\`. Then run: ${rerun}`,
+    };
+  }
   if (!current.ok) removed.push("mcp_server_already_gone");
   else if (!registrationUnchanged(current.text, receipt)) kept.push("mcp_server_changed_kept");
   else if (runClaude(bin, ["mcp", "remove", receipt.mcp_name, "--scope", "user"], receipt.claude_config_dir).ok) removed.push("mcp_server");
