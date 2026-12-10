@@ -38,7 +38,8 @@ export async function readRecords(runDir: string): Promise<TrialRecord[]> {
     if (line.trim() === "") continue;
     let row: unknown;
     try { row = JSON.parse(line); } catch { continue; }
-    if (isTrialRecord(row)) records.push(row);
+    const current = isRecord(row) && !("hook_fired" in row) ? { ...row, hook_fired: null } : row;
+    if (isTrialRecord(current)) records.push(current);
   }
   return records;
 }
