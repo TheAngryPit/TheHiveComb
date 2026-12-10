@@ -290,7 +290,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         const folders = new Map(work.skills.map((skill) => [skill.name, skill.folder]));
         const preloaded = preloadHosts.has(work.host) && personStarted(work.trigger) && !request.preloadSkip
           ? await runPreload({
-            gatewayDir: options.gatewayDir, message: request.message, skills: work.skills, seen: request.seen, signal: AbortSignal.timeout(preloadBudgetMs),
+            gatewayDir: options.gatewayDir, message: request.message, skills: work.skills, seen: request.seen, harness: work.harness, signal: AbortSignal.timeout(preloadBudgetMs),
             bodyOf: (name) => work.skillOf(folders.get(name) ?? "")?.body.toString("utf8") ?? null,
           })
           : null;
