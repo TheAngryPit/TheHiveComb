@@ -26,7 +26,7 @@ test('the shipped suite follows the rules it was pre-registered under', async ()
 test('suite check reports a suite whose prompts give the answer away', async (t) => {
   const machine = await machineFor(t);
   const ok = bench(machine, ['suite', '--suite', machine.suite]);
-  assert.match(ok.stderr, /v1 needs 40 to 60/);
+  assert.match(ok.stderr, /a suite needs 40 to 100/);
   assert.equal(ok.exit, 1);
   const shipped = bench(machine, ['suite']);
   assert.equal(shipped.exit, 0, shipped.stderr);
