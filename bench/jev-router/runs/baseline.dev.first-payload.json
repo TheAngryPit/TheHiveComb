@@ -1,0 +1,34 @@
+{
+ "task": "d01",
+ "payload": {
+  "state": {
+   "request": "All our CI jobs started failing this morning while pulling node:20 from Docker Hub, with a 429 in the log. Nothing changed in our repo and the tests never even start."
+  },
+  "questions": {
+   "is_task": {
+    "type": "boolean",
+    "instructions": "Does `request` ask the agent to do a piece of work, such as writing, building, reviewing, fixing, planning, researching or operating something?",
+    "criteria": {
+     "true": "The operator asks for work to be done, for example \"draft the release notes\" or \"find out why the build fails\". A short follow-up such as \"try again\" counts when `previous_reply` shows the work it continues.",
+     "false": "The operator chats, thanks, agrees, or asks a quick fact any assistant answers in a sentence, for example \"thanks!\" or \"what time is it in Tokyo?\"."
+    }
+   },
+   "missing_context": {
+    "type": "boolean",
+    "instructions": "Does `request` leave unsaid what kind of work it wants, because it only answers or points back at an earlier message that `previous_reply` does not show?",
+    "criteria": {
+     "true": "The request is only a reply or a pointer, such as \"yes, do it\", \"looks good, go ahead\", \"no, the other one\" or \"can you try again?\", and nothing supplied shows what work it means.",
+     "false": "The request says what kind of work it wants, even when it mentions files, notes or earlier work the agent can look up, for example \"split the spec I just finished into tickets\"; or `previous_reply` shows what it refers to."
+    }
+   },
+   "prose": {
+    "type": "boolean",
+    "instructions": "Could a knowledgeable generalist fully satisfy `request` in a few sentences of prose, with no tools, no documentation, and no access to the user's files or accounts?"
+   },
+   "named": {
+    "type": "boolean",
+    "instructions": "Does `request` ask for a specific named tool, format, template or method to be used, rather than for general help?"
+   }
+  }
+ }
+}

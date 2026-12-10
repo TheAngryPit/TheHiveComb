@@ -1,0 +1,1067 @@
+{
+ "task": "d01",
+ "payload": {
+  "state": {
+   "request": "All our CI jobs started failing this morning while pulling node:20 from Docker Hub, with a 429 in the log. Nothing changed in our repo and the tests never even start.",
+   "skills": {
+    "add-observability": {
+     "does": "Add logging, metrics and tracing to a service so problems can be found without a debugger.",
+     "use_when": "a service is a black box in production or an incident showed there was nothing to look at."
+    },
+    "analyze-ab-test": {
+     "does": "Analyze an A/B experiment: check that assignment was random and balanced, compute the effect with a confidence interval, test significance correctly, and say whether to ship.",
+     "use_when": "an experiment has run and someone asks whether the variant won or whether to stop it.",
+     "not_for": "writing a general reporting query."
+    },
+    "analyze-stack-trace": {
+     "does": "Read a stack trace or crash log, find the frame that matters and explain the likely cause.",
+     "use_when": "someone pastes an exception or crash output and asks what it means."
+    },
+    "audit-ui-accessibility": {
+     "does": "Audit a web page or component for accessibility problems: keyboard use, focus, labels, contrast and screen readers.",
+     "use_when": "shipping UI that must work for people who do not use a mouse or cannot see the screen well."
+    },
+    "automate-manual-ops-task": {
+     "does": "Replace a recurring manual operations chore with a script or scheduled job that does it safely: idempotent steps, built-in checks, a dry run and an alert when it fails.",
+     "use_when": "someone repeats the same restart, cleanup or renewal by hand and the goal is that nobody has to.",
+     "not_for": "writing instructions for a person to follow."
+    },
+    "backport-hotfix": {
+     "does": "Move a fix from the main branch onto an older release branch safely and cut a patch release from it.",
+     "use_when": "a bug in a shipped version must be fixed without taking everything that has landed since."
+    },
+    "bisect-regression": {
+     "does": "Find the exact commit that introduced a regression with git bisect and a small reproduction script.",
+     "use_when": "something used to work and now does not, and the range of suspect commits is large."
+    },
+    "break-down-epic": {
+     "does": "Split a large feature or epic into small tickets that can each ship and be tested on their own: thin vertical slices, ordered by dependency and risk, each with a clear done condition.",
+     "use_when": "a big piece of work has to become a backlog the team can start on.",
+     "not_for": "saying how long the work will take."
+    },
+    "check-api-breaking-changes": {
+     "does": "Compare two versions of an API or library interface and list changes that would break existing consumers.",
+     "use_when": "a diff touches a public endpoint, schema or exported function and someone asks whether it is safe to ship."
+    },
+    "clean-messy-csv": {
+     "does": "Clean a messy CSV export: fix encodings and delimiters, normalize dates and numbers, trim and dedupe rows, and report what changed.",
+     "use_when": "a spreadsheet or export has to become reliable data before it is loaded anywhere."
+    },
+    "clean-up-feature-flags": {
+     "does": "Remove feature flags that have done their job: find flags fully on or fully off for a long time, delete the dead code path and its tests, and retire the flag in the flag service.",
+     "use_when": "flag checks pile up in the code or a launched feature still sits behind a flag.",
+     "not_for": "planning how to roll out a new feature."
+    },
+    "convert-module-to-typescript": {
+     "does": "Convert a JavaScript module to TypeScript one file at a time without breaking the build: rename, type the boundaries, tighten gradually.",
+     "use_when": "a project is adopting types or a single module needs them."
+    },
+    "cut-release": {
+     "does": "Run the mechanical steps of shipping a version: choose the version number, update version files, tag, build artifacts and publish.",
+     "use_when": "someone says it is time to ship, tag or publish a new version of a package or app."
+    },
+    "debug-ci-runner-failure": {
+     "does": "Diagnose CI jobs that fail for reasons outside the code under test: a runner out of disk or memory, network timeouts, rate-limited registries, stale caches or a changed base image.",
+     "use_when": "many unrelated jobs or tests fail at once, failures follow one runner pool, or a pipeline breaks with no code change.",
+     "not_for": "one test whose own logic is nondeterministic."
+    },
+    "debug-container-crash": {
+     "does": "Find why a container keeps crashing or restarting under Docker or Kubernetes: exit codes, OOM kills, failing probes, missing configuration or a wrong entrypoint.",
+     "use_when": "a pod is in CrashLoopBackOff, a container exits right after it starts, or it restarts under load.",
+     "not_for": "writing or slimming the image itself."
+    },
+    "debug-flaky-test": {
+     "does": "Find why a test passes sometimes and fails sometimes and make it deterministic.",
+     "use_when": "a test fails in CI but not locally, or fails one run in twenty."
+    },
+    "debug-slow-query": {
+     "does": "Diagnose and speed up a slow database query using its execution plan: find the scan, the bad join or the missing index.",
+     "use_when": "one query is slow or a page is slow because of the database."
+    },
+    "define-slos": {
+     "does": "Define service level objectives for a service: choose indicators users feel, set targets and windows, compute error budgets, and agree what happens when the budget runs out.",
+     "use_when": "a team argues about reliability without numbers, or wants alerts tied to user impact.",
+     "not_for": "adding logs, metrics and traces to a service."
+    },
+    "design-csv-import-feature": {
+     "does": "Design a CSV or spreadsheet import feature inside your product for end users: upload, column mapping, row-level validation errors, preview, partial success and undo.",
+     "use_when": "customers need to bring their own files into the app themselves.",
+     "not_for": "cleaning one particular file by hand."
+    },
+    "design-oncall-rotation": {
+     "does": "Set up or repair an on-call rotation: who is on call when, shift length, primary and backup, escalation policy, handover time, swaps and compensation.",
+     "use_when": "a team is starting on-call, the schedule is burning people out, or pages go unanswered.",
+     "not_for": "writing the note at the end of one shift."
+    },
+    "design-rest-endpoint": {
+     "does": "Design a new HTTP API endpoint or resource: URL, methods, request and response shapes, status codes, pagination and errors, consistent with the existing API. Use before building something others will integrate against."
+    },
+    "document-api-endpoint": {
+     "does": "Write reference documentation for one HTTP endpoint: purpose, authentication, parameters, example requests and responses, and every error it can return.",
+     "use_when": "an endpoint exists and consumers need a precise reference."
+    },
+    "draft-deprecation-notice": {
+     "does": "Announce ahead of time that a feature, endpoint, platform or version will be removed: what is going away, when, why, what to use instead and how to get help. Use weeks or months before a removal so users can move.",
+     "not_for": "summarizing what is in a release that has shipped."
+    },
+    "draft-status-page-update": {
+     "does": "Write the public status page or customer email during an incident: what is affected, what we know, what we are doing, when the next update is.",
+     "use_when": "customers are waiting for word during or right after an outage."
+    },
+    "edit-prose-for-clarity": {
+     "does": "Edit a piece of technical writing for clarity and concision without changing its meaning: shorter sentences, active voice, one idea per paragraph.",
+     "use_when": "a draft is correct but hard to read."
+    },
+    "estimate-task": {
+     "does": "Produce an honest estimate for a task: break it into pieces, state uncertainty and name what could change it.",
+     "use_when": "asked how long something will take or how big it is."
+    },
+    "evaluate-technology-options": {
+     "does": "Run a structured evaluation of two or more technologies before a team chooses one: weighted criteria, a small spike on each, and a scored comparison with a recommendation.",
+     "use_when": "the choice is still open, expensive to reverse, and the team needs evidence rather than opinions.",
+     "not_for": "recording a decision already made, and not for a quick personal preference."
+    },
+    "fix-timezone-bugs": {
+     "does": "Find and fix bugs caused by time zones, daylight saving and mixed local and UTC timestamps.",
+     "use_when": "dates are off by hours or a day, events run twice or not at all around clock changes, or reports disagree by region."
+    },
+    "internationalize-ui": {
+     "does": "Prepare an application for other languages and regions: extract strings, add translations, and format dates, numbers, currencies and plurals by locale, including right-to-left scripts.",
+     "use_when": "the product is launching in new countries or users see English text or US formats in their own language.",
+     "not_for": "wrong times caused by time zones or daylight saving."
+    },
+    "manage-env-secrets": {
+     "does": "Organize configuration and secrets for an application across local, staging and production: what goes in the environment, what goes in a secret store, and how to rotate.",
+     "use_when": "keys are committed, shared in chat, or differ between machines."
+    },
+    "onboard-new-developer": {
+     "does": "Create an onboarding checklist and first-week plan for a new developer joining a team: access, setup, first change, people to meet.",
+     "use_when": "someone is starting soon and the team wants it to go smoothly."
+    },
+    "plan-database-cutover": {
+     "does": "Plan moving an application's data from one database system to another, such as MongoDB to Postgres or a self-run server to a managed service: copy, change capture or dual writes, parity checks, cutover and rollback.",
+     "use_when": "the data store itself is being replaced.",
+     "not_for": "changing columns or tables inside the database you already run."
+    },
+    "plan-db-migration": {
+     "does": "Plan a schema change on a live database without downtime: expand, backfill, switch, contract.",
+     "use_when": "someone wants to add, rename, split or drop a column or table that production traffic is using."
+    },
+    "plan-feature-flag-rollout": {
+     "does": "Plan a gradual rollout of a feature behind a flag: who gets it when, what to watch, and how to turn it off.",
+     "use_when": "a risky or user-visible feature is about to ship and should not go to everyone at once."
+    },
+    "profile-slow-endpoint": {
+     "does": "Find where the time goes in a slow HTTP endpoint or page across the whole request: middleware, handler code, many small queries, calls to other services, serialization and pool waits.",
+     "use_when": "a route is slow and nobody knows yet which part is slow.",
+     "not_for": "tuning one SQL statement already known to be the problem."
+    },
+    "reconcile-two-datasets": {
+     "does": "Compare two lists of records from different systems and explain every difference: missing on either side, mismatched values, duplicates.",
+     "use_when": "totals disagree between a billing system and a database, or an import must be checked against its source."
+    },
+    "rename-across-codebase": {
+     "does": "Rename a function, type, file, config key or concept everywhere it appears, including docs, tests, scripts and string references.",
+     "use_when": "a name is wrong or misleading and has spread through many files."
+    },
+    "reproduce-bug-report": {
+     "does": "Turn a vague bug report into a minimal, reliable reproduction with exact steps, versions and expected versus actual results.",
+     "use_when": "an issue comes in that nobody on the team has reproduced yet."
+    },
+    "respond-to-review-comments": {
+     "does": "Work through the review comments on your own pull request: sort them, fix what is right, push back clearly where you disagree, and reply to every thread.",
+     "use_when": "you wrote the change and a reviewer has left feedback.",
+     "not_for": "reviewing someone else's change."
+    },
+    "review-pull-request": {
+     "does": "Review a teammate's pull request for correctness, readability and risk, and leave comments sorted by how much they matter.",
+     "use_when": "asked to look over, approve or critique a code change before it merges."
+    },
+    "review-security-diff": {
+     "does": "Security-focused review of a code diff: authorization gaps, injection, unsafe deserialization, leaked secrets and weak crypto.",
+     "use_when": "a change touches login, permissions, user input, file upload or anything that handles credentials."
+    },
+    "review-test-quality": {
+     "does": "Audit the tests in a change for usefulness: do they fail when the code breaks, do they assert behavior, are they stable.",
+     "use_when": "asked whether the tests are good enough, not whether the code is."
+    },
+    "roll-back-deploy": {
+     "does": "Undo a bad production deploy quickly and safely: decide between rollback and fix-forward, restore the previous version, and check that data written in between is still valid.",
+     "use_when": "a release is hurting users right now."
+    },
+    "rotate-leaked-credential": {
+     "does": "Respond to one leaked credential right now: revoke or rotate it, deploy the replacement, check logs for misuse and remove it from history and caches.",
+     "use_when": "a key, token or password has just been exposed in a commit, log, screenshot, paste or chat.",
+     "not_for": "designing how secrets are stored across environments."
+    },
+    "run-project-retrospective": {
+     "does": "Run a retrospective on a project, sprint or launch that went badly or slowly: gather everyone's view, find the patterns and agree on a few changes to how the team works.",
+     "use_when": "the work itself went wrong (missed dates, rework, friction between people) rather than a production system failing.",
+     "not_for": "writing up an outage or incident."
+    },
+    "run-threat-model": {
+     "does": "Threat-model a feature or system at design time: assets, entry points, trust boundaries, likely attacks (STRIDE) and the mitigations to put into the plan.",
+     "use_when": "there is a design doc or diagram but little or no code yet.",
+     "not_for": "reviewing a finished code diff."
+    },
+    "set-up-ci-pipeline": {
+     "does": "Create a continuous integration pipeline for a repository from scratch: install, lint, test, build, with caching and a required check on pull requests.",
+     "use_when": "a project has no CI or CI is a hand-run script."
+    },
+    "set-up-release-automation": {
+     "does": "Automate releases so version numbers, changelogs, tags and publishing come from merged pull requests without manual steps: conventional commits or labels, a release pull request, and CI publishing with a scoped token.",
+     "use_when": "releasing is a manual chore that people skip or get wrong.",
+     "not_for": "shipping one version by hand today."
+    },
+    "speed-up-ci": {
+     "does": "Make a slow CI pipeline faster by measuring where the time goes and cutting it: caching, parallelism, skipping unchanged work.",
+     "use_when": "pull requests wait too long for checks."
+    },
+    "split-large-pull-request": {
+     "does": "Break a large pull request into a sequence of small ones that each build, pass tests and can be reviewed on their own: mechanical changes first, then the behavior change, then cleanup.",
+     "use_when": "a branch is too big to review or reviewers have stalled on it.",
+     "not_for": "writing the description of a branch as it stands."
+    },
+    "summarize-meeting-actions": {
+     "does": "Turn rough meeting notes or a transcript into decisions, action items with owners and dates, and open questions.",
+     "use_when": "a meeting happened and the team needs the follow-ups written down."
+    },
+    "symbolicate-crash-report": {
+     "does": "Turn an unreadable crash report into real file names and line numbers: apply source maps to minified JavaScript, or dSYM and ProGuard mappings to native and mobile crashes.",
+     "use_when": "a stack trace shows minified names, memory addresses or obfuscated frames.",
+     "not_for": "explaining a stack trace that is already readable."
+    },
+    "tighten-typescript-strictness": {
+     "does": "Turn on stricter TypeScript settings in a codebase that is already TypeScript (strict, noImplicitAny, strictNullChecks, noUncheckedIndexedAccess) one flag and one folder at a time, and drive out `any`.",
+     "use_when": "the code is typed but the types are loose.",
+     "not_for": "converting JavaScript files to TypeScript."
+    },
+    "triage-alert": {
+     "does": "Decide how serious a firing alert is and what to do first: check scope, user impact and recent changes, then page, mitigate or snooze.",
+     "use_when": "an alert fires and someone has to decide whether it is real."
+    },
+    "triage-dependency-vulnerability": {
+     "does": "Assess a security advisory or scanner alert about a third-party package: is the vulnerable code reachable in how we use it, how bad is it for us, and what is the smallest safe fix (patch bump, override or mitigation).",
+     "use_when": "Dependabot, npm audit, a scanner or a CVE notice flags a dependency.",
+     "not_for": "planning a deliberate major-version upgrade."
+    },
+    "triage-github-issues": {
+     "does": "Triage a backlog of incoming issues: classify, deduplicate, ask for missing information, label and prioritize.",
+     "use_when": "a project has a pile of unsorted issues or a maintainer needs to get to inbox zero."
+    },
+    "tune-noisy-alerts": {
+     "does": "Reduce noise across a team's alerting: find alerts that fire often without anyone acting, fix thresholds and durations, merge duplicates and replace cause alerts with user-impact alerts.",
+     "use_when": "on-call is paged so often that people ignore pages.",
+     "not_for": "deciding what to do about one alert that is firing right now."
+    },
+    "upgrade-major-dependency": {
+     "does": "Upgrade a library across a major version: read the migration guide, find every affected call site, and land the change in steps that keep the build green.",
+     "use_when": "a dependency bump breaks things or a deprecation deadline is near."
+    },
+    "write-analytics-sql": {
+     "does": "Turn a business question into a correct SQL query for reporting: define the metric, find the tables, write the query and sanity-check the numbers.",
+     "use_when": "someone asks how many, how much or how often over a database."
+    },
+    "write-architecture-decision-record": {
+     "does": "Record an important technical decision in a short ADR: the context, the options considered, the choice and its consequences.",
+     "use_when": "the team has decided or is about to decide something that will be hard to reverse and future readers will ask why."
+    },
+    "write-changelog-entry": {
+     "does": "Add one entry to an existing CHANGELOG.md in keep-a-changelog style for a single change, under the right heading and version.",
+     "use_when": "a pull request needs its line in the changelog, not a full release write-up."
+    },
+    "write-commit-message": {
+     "does": "Write a clear commit message for a staged change: a short imperative subject and a body that explains why.",
+     "use_when": "committing and the message should help a future reader."
+    },
+    "write-contributing-guide": {
+     "does": "Write CONTRIBUTING.md for a project: how to propose a change, branch and commit conventions, how to run tests and linters, what reviewers expect and who merges.",
+     "use_when": "contributors keep opening pull requests that miss the project's rules.",
+     "not_for": "the README that tells someone what the project is and how to run it."
+    },
+    "write-customer-incident-email": {
+     "does": "Write the follow-up to one affected customer after an incident is over: what happened to them, the impact on their account, the cause in plain terms, what we are changing and any credit. Use for a direct letter to a specific customer or account, days after the incident.",
+     "not_for": "public updates while an incident is still going on."
+    },
+    "write-data-purge-job": {
+     "does": "Write a recurring job that deletes or archives old data by a retention rule: small batches ordered by an index, archive before delete, a dry-run mode and monitoring.",
+     "use_when": "tables grow forever, events must go after N days, or a privacy rule requires deletion.",
+     "not_for": "a one-off correction or fill of existing rows."
+    },
+    "write-dockerfile": {
+     "does": "Write a small, secure, fast-building Dockerfile for an application: multi-stage build, pinned base image, non-root user, layer caching.",
+     "use_when": "an app needs to be containerized or its image is huge or slow to build."
+    },
+    "write-error-messages": {
+     "does": "Write or rewrite the error and validation messages users see in a product, app or CLI: what happened, why if it helps, and what to do next, in plain words and one consistent voice.",
+     "use_when": "users are confused by in-app errors, form validation or command failure output.",
+     "not_for": "editing documentation prose."
+    },
+    "write-incident-timeline": {
+     "does": "Build an accurate, timestamped timeline of an incident from logs, chat messages, alerts and deploy history.",
+     "use_when": "an outage is over and the sequence of events needs to be written down before memory fades."
+    },
+    "write-integration-tests": {
+     "does": "Write integration tests that run real collaborators together (a real database, HTTP stack, queue or file system) with their own setup and cleanup.",
+     "use_when": "the risk is in how parts connect, such as SQL, migrations, serialization or contracts between services, which tests with mocks cannot catch.",
+     "not_for": "testing one function in isolation."
+    },
+    "write-migration-guide": {
+     "does": "Write the upgrade guide for people who use your library, SDK, CLI or API and must move to your new major version: each breaking change, why it changed and the exact edit to make.",
+     "use_when": "you maintain the thing and the breaking changes are already decided.",
+     "not_for": "judging whether a change breaks consumers, and not for upgrading a dependency you use."
+    },
+    "write-oncall-handoff": {
+     "does": "Write the handoff note between on-call shifts: open incidents, flaky alerts, things to watch and pending follow-ups. Use at the end of an on-call rotation or shift."
+    },
+    "write-openapi-spec": {
+     "does": "Write or complete an OpenAPI description of an existing HTTP API so that docs, clients and validation can be generated from it.",
+     "use_when": "an API has no machine-readable spec or the spec has drifted from the code."
+    },
+    "write-operations-runbook": {
+     "does": "Write a runbook an on-call engineer can follow at 3 a.m. for a specific operational task or failure: symptoms, checks, exact commands, and when to escalate.",
+     "use_when": "a recurring ops procedure lives only in someone's head."
+    },
+    "write-postmortem": {
+     "does": "Write a blameless postmortem for a finished incident: impact, root causes, what went well, what went badly and dated follow-up actions with owners. Use after the timeline exists and the team needs the learning document."
+    },
+    "write-pr-description": {
+     "does": "Turn a branch's diff and commit log into a pull request description a reviewer can act on: what changed, why, how it was tested and what to look at.",
+     "use_when": "a change is ready to open and has no description yet."
+    },
+    "write-project-readme": {
+     "does": "Write a README that gets a stranger from zero to running the project and finding the rest of the docs.",
+     "use_when": "a repository has no README or the current one is out of date or unusable."
+    },
+    "write-release-notes": {
+     "does": "Write the human-facing notes for a release from the merged pull requests: what users can now do, what changed for them and what they must do to upgrade.",
+     "use_when": "a version is out or about to go out and users need to know what is in it."
+    },
+    "write-sql-backfill": {
+     "does": "Write a safe, resumable script that fixes or fills a large number of existing rows in batches.",
+     "use_when": "data in a big table must be corrected or populated after the fact and a single UPDATE would lock it."
+    },
+    "write-unit-tests": {
+     "does": "Write focused unit tests for a function or class: cover normal use, edge cases and failures, with clear names.",
+     "use_when": "code exists without tests, or a new function needs them."
+    },
+    "write-user-story": {
+     "does": "Turn a feature request into a user story with acceptance criteria that a developer can build and a tester can check.",
+     "use_when": "a request is vague, large or phrased as a solution and work is about to start."
+    }
+   }
+  },
+  "questions": {
+   "pick_a": {
+    "type": "choice",
+    "instructions": "Which of these skills is made for the work that `request` asks for?",
+    "criteria": {
+     "add-observability": {
+      "does": "Add logging, metrics and tracing to a service so problems can be found without a debugger.",
+      "use_when": "a service is a black box in production or an incident showed there was nothing to look at."
+     },
+     "analyze-ab-test": {
+      "does": "Analyze an A/B experiment: check that assignment was random and balanced, compute the effect with a confidence interval, test significance correctly, and say whether to ship.",
+      "use_when": "an experiment has run and someone asks whether the variant won or whether to stop it.",
+      "not_for": "writing a general reporting query."
+     },
+     "analyze-stack-trace": {
+      "does": "Read a stack trace or crash log, find the frame that matters and explain the likely cause.",
+      "use_when": "someone pastes an exception or crash output and asks what it means."
+     },
+     "audit-ui-accessibility": {
+      "does": "Audit a web page or component for accessibility problems: keyboard use, focus, labels, contrast and screen readers.",
+      "use_when": "shipping UI that must work for people who do not use a mouse or cannot see the screen well."
+     },
+     "automate-manual-ops-task": {
+      "does": "Replace a recurring manual operations chore with a script or scheduled job that does it safely: idempotent steps, built-in checks, a dry run and an alert when it fails.",
+      "use_when": "someone repeats the same restart, cleanup or renewal by hand and the goal is that nobody has to.",
+      "not_for": "writing instructions for a person to follow."
+     },
+     "backport-hotfix": {
+      "does": "Move a fix from the main branch onto an older release branch safely and cut a patch release from it.",
+      "use_when": "a bug in a shipped version must be fixed without taking everything that has landed since."
+     },
+     "bisect-regression": {
+      "does": "Find the exact commit that introduced a regression with git bisect and a small reproduction script.",
+      "use_when": "something used to work and now does not, and the range of suspect commits is large."
+     },
+     "break-down-epic": {
+      "does": "Split a large feature or epic into small tickets that can each ship and be tested on their own: thin vertical slices, ordered by dependency and risk, each with a clear done condition.",
+      "use_when": "a big piece of work has to become a backlog the team can start on.",
+      "not_for": "saying how long the work will take."
+     },
+     "check-api-breaking-changes": {
+      "does": "Compare two versions of an API or library interface and list changes that would break existing consumers.",
+      "use_when": "a diff touches a public endpoint, schema or exported function and someone asks whether it is safe to ship."
+     },
+     "clean-messy-csv": {
+      "does": "Clean a messy CSV export: fix encodings and delimiters, normalize dates and numbers, trim and dedupe rows, and report what changed.",
+      "use_when": "a spreadsheet or export has to become reliable data before it is loaded anywhere."
+     },
+     "clean-up-feature-flags": {
+      "does": "Remove feature flags that have done their job: find flags fully on or fully off for a long time, delete the dead code path and its tests, and retire the flag in the flag service.",
+      "use_when": "flag checks pile up in the code or a launched feature still sits behind a flag.",
+      "not_for": "planning how to roll out a new feature."
+     },
+     "convert-module-to-typescript": {
+      "does": "Convert a JavaScript module to TypeScript one file at a time without breaking the build: rename, type the boundaries, tighten gradually.",
+      "use_when": "a project is adopting types or a single module needs them."
+     },
+     "cut-release": {
+      "does": "Run the mechanical steps of shipping a version: choose the version number, update version files, tag, build artifacts and publish.",
+      "use_when": "someone says it is time to ship, tag or publish a new version of a package or app."
+     },
+     "debug-ci-runner-failure": {
+      "does": "Diagnose CI jobs that fail for reasons outside the code under test: a runner out of disk or memory, network timeouts, rate-limited registries, stale caches or a changed base image.",
+      "use_when": "many unrelated jobs or tests fail at once, failures follow one runner pool, or a pipeline breaks with no code change.",
+      "not_for": "one test whose own logic is nondeterministic."
+     },
+     "debug-container-crash": {
+      "does": "Find why a container keeps crashing or restarting under Docker or Kubernetes: exit codes, OOM kills, failing probes, missing configuration or a wrong entrypoint.",
+      "use_when": "a pod is in CrashLoopBackOff, a container exits right after it starts, or it restarts under load.",
+      "not_for": "writing or slimming the image itself."
+     },
+     "debug-flaky-test": {
+      "does": "Find why a test passes sometimes and fails sometimes and make it deterministic.",
+      "use_when": "a test fails in CI but not locally, or fails one run in twenty."
+     },
+     "debug-slow-query": {
+      "does": "Diagnose and speed up a slow database query using its execution plan: find the scan, the bad join or the missing index.",
+      "use_when": "one query is slow or a page is slow because of the database."
+     },
+     "define-slos": {
+      "does": "Define service level objectives for a service: choose indicators users feel, set targets and windows, compute error budgets, and agree what happens when the budget runs out.",
+      "use_when": "a team argues about reliability without numbers, or wants alerts tied to user impact.",
+      "not_for": "adding logs, metrics and traces to a service."
+     },
+     "design-csv-import-feature": {
+      "does": "Design a CSV or spreadsheet import feature inside your product for end users: upload, column mapping, row-level validation errors, preview, partial success and undo.",
+      "use_when": "customers need to bring their own files into the app themselves.",
+      "not_for": "cleaning one particular file by hand."
+     },
+     "design-oncall-rotation": {
+      "does": "Set up or repair an on-call rotation: who is on call when, shift length, primary and backup, escalation policy, handover time, swaps and compensation.",
+      "use_when": "a team is starting on-call, the schedule is burning people out, or pages go unanswered.",
+      "not_for": "writing the note at the end of one shift."
+     },
+     "design-rest-endpoint": {
+      "does": "Design a new HTTP API endpoint or resource: URL, methods, request and response shapes, status codes, pagination and errors, consistent with the existing API. Use before building something others will integrate against."
+     },
+     "document-api-endpoint": {
+      "does": "Write reference documentation for one HTTP endpoint: purpose, authentication, parameters, example requests and responses, and every error it can return.",
+      "use_when": "an endpoint exists and consumers need a precise reference."
+     },
+     "draft-deprecation-notice": {
+      "does": "Announce ahead of time that a feature, endpoint, platform or version will be removed: what is going away, when, why, what to use instead and how to get help. Use weeks or months before a removal so users can move.",
+      "not_for": "summarizing what is in a release that has shipped."
+     },
+     "draft-status-page-update": {
+      "does": "Write the public status page or customer email during an incident: what is affected, what we know, what we are doing, when the next update is.",
+      "use_when": "customers are waiting for word during or right after an outage."
+     },
+     "edit-prose-for-clarity": {
+      "does": "Edit a piece of technical writing for clarity and concision without changing its meaning: shorter sentences, active voice, one idea per paragraph.",
+      "use_when": "a draft is correct but hard to read."
+     },
+     "estimate-task": {
+      "does": "Produce an honest estimate for a task: break it into pieces, state uncertainty and name what could change it.",
+      "use_when": "asked how long something will take or how big it is."
+     },
+     "evaluate-technology-options": {
+      "does": "Run a structured evaluation of two or more technologies before a team chooses one: weighted criteria, a small spike on each, and a scored comparison with a recommendation.",
+      "use_when": "the choice is still open, expensive to reverse, and the team needs evidence rather than opinions.",
+      "not_for": "recording a decision already made, and not for a quick personal preference."
+     },
+     "fix-timezone-bugs": {
+      "does": "Find and fix bugs caused by time zones, daylight saving and mixed local and UTC timestamps.",
+      "use_when": "dates are off by hours or a day, events run twice or not at all around clock changes, or reports disagree by region."
+     },
+     "internationalize-ui": {
+      "does": "Prepare an application for other languages and regions: extract strings, add translations, and format dates, numbers, currencies and plurals by locale, including right-to-left scripts.",
+      "use_when": "the product is launching in new countries or users see English text or US formats in their own language.",
+      "not_for": "wrong times caused by time zones or daylight saving."
+     },
+     "manage-env-secrets": {
+      "does": "Organize configuration and secrets for an application across local, staging and production: what goes in the environment, what goes in a secret store, and how to rotate.",
+      "use_when": "keys are committed, shared in chat, or differ between machines."
+     },
+     "onboard-new-developer": {
+      "does": "Create an onboarding checklist and first-week plan for a new developer joining a team: access, setup, first change, people to meet.",
+      "use_when": "someone is starting soon and the team wants it to go smoothly."
+     },
+     "plan-database-cutover": {
+      "does": "Plan moving an application's data from one database system to another, such as MongoDB to Postgres or a self-run server to a managed service: copy, change capture or dual writes, parity checks, cutover and rollback.",
+      "use_when": "the data store itself is being replaced.",
+      "not_for": "changing columns or tables inside the database you already run."
+     },
+     "plan-db-migration": {
+      "does": "Plan a schema change on a live database without downtime: expand, backfill, switch, contract.",
+      "use_when": "someone wants to add, rename, split or drop a column or table that production traffic is using."
+     },
+     "plan-feature-flag-rollout": {
+      "does": "Plan a gradual rollout of a feature behind a flag: who gets it when, what to watch, and how to turn it off.",
+      "use_when": "a risky or user-visible feature is about to ship and should not go to everyone at once."
+     },
+     "profile-slow-endpoint": {
+      "does": "Find where the time goes in a slow HTTP endpoint or page across the whole request: middleware, handler code, many small queries, calls to other services, serialization and pool waits.",
+      "use_when": "a route is slow and nobody knows yet which part is slow.",
+      "not_for": "tuning one SQL statement already known to be the problem."
+     },
+     "reconcile-two-datasets": {
+      "does": "Compare two lists of records from different systems and explain every difference: missing on either side, mismatched values, duplicates.",
+      "use_when": "totals disagree between a billing system and a database, or an import must be checked against its source."
+     },
+     "rename-across-codebase": {
+      "does": "Rename a function, type, file, config key or concept everywhere it appears, including docs, tests, scripts and string references.",
+      "use_when": "a name is wrong or misleading and has spread through many files."
+     },
+     "reproduce-bug-report": {
+      "does": "Turn a vague bug report into a minimal, reliable reproduction with exact steps, versions and expected versus actual results.",
+      "use_when": "an issue comes in that nobody on the team has reproduced yet."
+     },
+     "respond-to-review-comments": {
+      "does": "Work through the review comments on your own pull request: sort them, fix what is right, push back clearly where you disagree, and reply to every thread.",
+      "use_when": "you wrote the change and a reviewer has left feedback.",
+      "not_for": "reviewing someone else's change."
+     },
+     "review-pull-request": {
+      "does": "Review a teammate's pull request for correctness, readability and risk, and leave comments sorted by how much they matter.",
+      "use_when": "asked to look over, approve or critique a code change before it merges."
+     },
+     "review-security-diff": {
+      "does": "Security-focused review of a code diff: authorization gaps, injection, unsafe deserialization, leaked secrets and weak crypto.",
+      "use_when": "a change touches login, permissions, user input, file upload or anything that handles credentials."
+     },
+     "review-test-quality": {
+      "does": "Audit the tests in a change for usefulness: do they fail when the code breaks, do they assert behavior, are they stable.",
+      "use_when": "asked whether the tests are good enough, not whether the code is."
+     },
+     "roll-back-deploy": {
+      "does": "Undo a bad production deploy quickly and safely: decide between rollback and fix-forward, restore the previous version, and check that data written in between is still valid.",
+      "use_when": "a release is hurting users right now."
+     },
+     "rotate-leaked-credential": {
+      "does": "Respond to one leaked credential right now: revoke or rotate it, deploy the replacement, check logs for misuse and remove it from history and caches.",
+      "use_when": "a key, token or password has just been exposed in a commit, log, screenshot, paste or chat.",
+      "not_for": "designing how secrets are stored across environments."
+     },
+     "run-project-retrospective": {
+      "does": "Run a retrospective on a project, sprint or launch that went badly or slowly: gather everyone's view, find the patterns and agree on a few changes to how the team works.",
+      "use_when": "the work itself went wrong (missed dates, rework, friction between people) rather than a production system failing.",
+      "not_for": "writing up an outage or incident."
+     },
+     "run-threat-model": {
+      "does": "Threat-model a feature or system at design time: assets, entry points, trust boundaries, likely attacks (STRIDE) and the mitigations to put into the plan.",
+      "use_when": "there is a design doc or diagram but little or no code yet.",
+      "not_for": "reviewing a finished code diff."
+     },
+     "set-up-ci-pipeline": {
+      "does": "Create a continuous integration pipeline for a repository from scratch: install, lint, test, build, with caching and a required check on pull requests.",
+      "use_when": "a project has no CI or CI is a hand-run script."
+     },
+     "set-up-release-automation": {
+      "does": "Automate releases so version numbers, changelogs, tags and publishing come from merged pull requests without manual steps: conventional commits or labels, a release pull request, and CI publishing with a scoped token.",
+      "use_when": "releasing is a manual chore that people skip or get wrong.",
+      "not_for": "shipping one version by hand today."
+     },
+     "speed-up-ci": {
+      "does": "Make a slow CI pipeline faster by measuring where the time goes and cutting it: caching, parallelism, skipping unchanged work.",
+      "use_when": "pull requests wait too long for checks."
+     },
+     "split-large-pull-request": {
+      "does": "Break a large pull request into a sequence of small ones that each build, pass tests and can be reviewed on their own: mechanical changes first, then the behavior change, then cleanup.",
+      "use_when": "a branch is too big to review or reviewers have stalled on it.",
+      "not_for": "writing the description of a branch as it stands."
+     },
+     "summarize-meeting-actions": {
+      "does": "Turn rough meeting notes or a transcript into decisions, action items with owners and dates, and open questions.",
+      "use_when": "a meeting happened and the team needs the follow-ups written down."
+     },
+     "symbolicate-crash-report": {
+      "does": "Turn an unreadable crash report into real file names and line numbers: apply source maps to minified JavaScript, or dSYM and ProGuard mappings to native and mobile crashes.",
+      "use_when": "a stack trace shows minified names, memory addresses or obfuscated frames.",
+      "not_for": "explaining a stack trace that is already readable."
+     },
+     "tighten-typescript-strictness": {
+      "does": "Turn on stricter TypeScript settings in a codebase that is already TypeScript (strict, noImplicitAny, strictNullChecks, noUncheckedIndexedAccess) one flag and one folder at a time, and drive out `any`.",
+      "use_when": "the code is typed but the types are loose.",
+      "not_for": "converting JavaScript files to TypeScript."
+     },
+     "triage-alert": {
+      "does": "Decide how serious a firing alert is and what to do first: check scope, user impact and recent changes, then page, mitigate or snooze.",
+      "use_when": "an alert fires and someone has to decide whether it is real."
+     },
+     "triage-dependency-vulnerability": {
+      "does": "Assess a security advisory or scanner alert about a third-party package: is the vulnerable code reachable in how we use it, how bad is it for us, and what is the smallest safe fix (patch bump, override or mitigation).",
+      "use_when": "Dependabot, npm audit, a scanner or a CVE notice flags a dependency.",
+      "not_for": "planning a deliberate major-version upgrade."
+     },
+     "triage-github-issues": {
+      "does": "Triage a backlog of incoming issues: classify, deduplicate, ask for missing information, label and prioritize.",
+      "use_when": "a project has a pile of unsorted issues or a maintainer needs to get to inbox zero."
+     },
+     "tune-noisy-alerts": {
+      "does": "Reduce noise across a team's alerting: find alerts that fire often without anyone acting, fix thresholds and durations, merge duplicates and replace cause alerts with user-impact alerts.",
+      "use_when": "on-call is paged so often that people ignore pages.",
+      "not_for": "deciding what to do about one alert that is firing right now."
+     },
+     "upgrade-major-dependency": {
+      "does": "Upgrade a library across a major version: read the migration guide, find every affected call site, and land the change in steps that keep the build green.",
+      "use_when": "a dependency bump breaks things or a deprecation deadline is near."
+     },
+     "write-analytics-sql": {
+      "does": "Turn a business question into a correct SQL query for reporting: define the metric, find the tables, write the query and sanity-check the numbers.",
+      "use_when": "someone asks how many, how much or how often over a database."
+     },
+     "write-architecture-decision-record": {
+      "does": "Record an important technical decision in a short ADR: the context, the options considered, the choice and its consequences.",
+      "use_when": "the team has decided or is about to decide something that will be hard to reverse and future readers will ask why."
+     },
+     "write-changelog-entry": {
+      "does": "Add one entry to an existing CHANGELOG.md in keep-a-changelog style for a single change, under the right heading and version.",
+      "use_when": "a pull request needs its line in the changelog, not a full release write-up."
+     },
+     "write-commit-message": {
+      "does": "Write a clear commit message for a staged change: a short imperative subject and a body that explains why.",
+      "use_when": "committing and the message should help a future reader."
+     },
+     "write-contributing-guide": {
+      "does": "Write CONTRIBUTING.md for a project: how to propose a change, branch and commit conventions, how to run tests and linters, what reviewers expect and who merges.",
+      "use_when": "contributors keep opening pull requests that miss the project's rules.",
+      "not_for": "the README that tells someone what the project is and how to run it."
+     },
+     "write-customer-incident-email": {
+      "does": "Write the follow-up to one affected customer after an incident is over: what happened to them, the impact on their account, the cause in plain terms, what we are changing and any credit. Use for a direct letter to a specific customer or account, days after the incident.",
+      "not_for": "public updates while an incident is still going on."
+     },
+     "write-data-purge-job": {
+      "does": "Write a recurring job that deletes or archives old data by a retention rule: small batches ordered by an index, archive before delete, a dry-run mode and monitoring.",
+      "use_when": "tables grow forever, events must go after N days, or a privacy rule requires deletion.",
+      "not_for": "a one-off correction or fill of existing rows."
+     },
+     "write-dockerfile": {
+      "does": "Write a small, secure, fast-building Dockerfile for an application: multi-stage build, pinned base image, non-root user, layer caching.",
+      "use_when": "an app needs to be containerized or its image is huge or slow to build."
+     },
+     "write-error-messages": {
+      "does": "Write or rewrite the error and validation messages users see in a product, app or CLI: what happened, why if it helps, and what to do next, in plain words and one consistent voice.",
+      "use_when": "users are confused by in-app errors, form validation or command failure output.",
+      "not_for": "editing documentation prose."
+     },
+     "write-incident-timeline": {
+      "does": "Build an accurate, timestamped timeline of an incident from logs, chat messages, alerts and deploy history.",
+      "use_when": "an outage is over and the sequence of events needs to be written down before memory fades."
+     },
+     "write-integration-tests": {
+      "does": "Write integration tests that run real collaborators together (a real database, HTTP stack, queue or file system) with their own setup and cleanup.",
+      "use_when": "the risk is in how parts connect, such as SQL, migrations, serialization or contracts between services, which tests with mocks cannot catch.",
+      "not_for": "testing one function in isolation."
+     },
+     "write-migration-guide": {
+      "does": "Write the upgrade guide for people who use your library, SDK, CLI or API and must move to your new major version: each breaking change, why it changed and the exact edit to make.",
+      "use_when": "you maintain the thing and the breaking changes are already decided.",
+      "not_for": "judging whether a change breaks consumers, and not for upgrading a dependency you use."
+     },
+     "write-oncall-handoff": {
+      "does": "Write the handoff note between on-call shifts: open incidents, flaky alerts, things to watch and pending follow-ups. Use at the end of an on-call rotation or shift."
+     },
+     "write-openapi-spec": {
+      "does": "Write or complete an OpenAPI description of an existing HTTP API so that docs, clients and validation can be generated from it.",
+      "use_when": "an API has no machine-readable spec or the spec has drifted from the code."
+     },
+     "write-operations-runbook": {
+      "does": "Write a runbook an on-call engineer can follow at 3 a.m. for a specific operational task or failure: symptoms, checks, exact commands, and when to escalate.",
+      "use_when": "a recurring ops procedure lives only in someone's head."
+     },
+     "write-postmortem": {
+      "does": "Write a blameless postmortem for a finished incident: impact, root causes, what went well, what went badly and dated follow-up actions with owners. Use after the timeline exists and the team needs the learning document."
+     },
+     "write-pr-description": {
+      "does": "Turn a branch's diff and commit log into a pull request description a reviewer can act on: what changed, why, how it was tested and what to look at.",
+      "use_when": "a change is ready to open and has no description yet."
+     },
+     "write-project-readme": {
+      "does": "Write a README that gets a stranger from zero to running the project and finding the rest of the docs.",
+      "use_when": "a repository has no README or the current one is out of date or unusable."
+     },
+     "write-release-notes": {
+      "does": "Write the human-facing notes for a release from the merged pull requests: what users can now do, what changed for them and what they must do to upgrade.",
+      "use_when": "a version is out or about to go out and users need to know what is in it."
+     },
+     "write-sql-backfill": {
+      "does": "Write a safe, resumable script that fixes or fills a large number of existing rows in batches.",
+      "use_when": "data in a big table must be corrected or populated after the fact and a single UPDATE would lock it."
+     },
+     "write-unit-tests": {
+      "does": "Write focused unit tests for a function or class: cover normal use, edge cases and failures, with clear names.",
+      "use_when": "code exists without tests, or a new function needs them."
+     },
+     "write-user-story": {
+      "does": "Turn a feature request into a user story with acceptance criteria that a developer can build and a tester can check.",
+      "use_when": "a request is vague, large or phrased as a solution and work is about to start."
+     }
+    }
+   },
+   "pick_b": {
+    "type": "choice",
+    "instructions": "Which of these skills is made for the work that `request` asks for?",
+    "criteria": {
+     "write-user-story": {
+      "does": "Turn a feature request into a user story with acceptance criteria that a developer can build and a tester can check.",
+      "use_when": "a request is vague, large or phrased as a solution and work is about to start."
+     },
+     "write-unit-tests": {
+      "does": "Write focused unit tests for a function or class: cover normal use, edge cases and failures, with clear names.",
+      "use_when": "code exists without tests, or a new function needs them."
+     },
+     "write-sql-backfill": {
+      "does": "Write a safe, resumable script that fixes or fills a large number of existing rows in batches.",
+      "use_when": "data in a big table must be corrected or populated after the fact and a single UPDATE would lock it."
+     },
+     "write-release-notes": {
+      "does": "Write the human-facing notes for a release from the merged pull requests: what users can now do, what changed for them and what they must do to upgrade.",
+      "use_when": "a version is out or about to go out and users need to know what is in it."
+     },
+     "write-project-readme": {
+      "does": "Write a README that gets a stranger from zero to running the project and finding the rest of the docs.",
+      "use_when": "a repository has no README or the current one is out of date or unusable."
+     },
+     "write-pr-description": {
+      "does": "Turn a branch's diff and commit log into a pull request description a reviewer can act on: what changed, why, how it was tested and what to look at.",
+      "use_when": "a change is ready to open and has no description yet."
+     },
+     "write-postmortem": {
+      "does": "Write a blameless postmortem for a finished incident: impact, root causes, what went well, what went badly and dated follow-up actions with owners. Use after the timeline exists and the team needs the learning document."
+     },
+     "write-operations-runbook": {
+      "does": "Write a runbook an on-call engineer can follow at 3 a.m. for a specific operational task or failure: symptoms, checks, exact commands, and when to escalate.",
+      "use_when": "a recurring ops procedure lives only in someone's head."
+     },
+     "write-openapi-spec": {
+      "does": "Write or complete an OpenAPI description of an existing HTTP API so that docs, clients and validation can be generated from it.",
+      "use_when": "an API has no machine-readable spec or the spec has drifted from the code."
+     },
+     "write-oncall-handoff": {
+      "does": "Write the handoff note between on-call shifts: open incidents, flaky alerts, things to watch and pending follow-ups. Use at the end of an on-call rotation or shift."
+     },
+     "write-migration-guide": {
+      "does": "Write the upgrade guide for people who use your library, SDK, CLI or API and must move to your new major version: each breaking change, why it changed and the exact edit to make.",
+      "use_when": "you maintain the thing and the breaking changes are already decided.",
+      "not_for": "judging whether a change breaks consumers, and not for upgrading a dependency you use."
+     },
+     "write-integration-tests": {
+      "does": "Write integration tests that run real collaborators together (a real database, HTTP stack, queue or file system) with their own setup and cleanup.",
+      "use_when": "the risk is in how parts connect, such as SQL, migrations, serialization or contracts between services, which tests with mocks cannot catch.",
+      "not_for": "testing one function in isolation."
+     },
+     "write-incident-timeline": {
+      "does": "Build an accurate, timestamped timeline of an incident from logs, chat messages, alerts and deploy history.",
+      "use_when": "an outage is over and the sequence of events needs to be written down before memory fades."
+     },
+     "write-error-messages": {
+      "does": "Write or rewrite the error and validation messages users see in a product, app or CLI: what happened, why if it helps, and what to do next, in plain words and one consistent voice.",
+      "use_when": "users are confused by in-app errors, form validation or command failure output.",
+      "not_for": "editing documentation prose."
+     },
+     "write-dockerfile": {
+      "does": "Write a small, secure, fast-building Dockerfile for an application: multi-stage build, pinned base image, non-root user, layer caching.",
+      "use_when": "an app needs to be containerized or its image is huge or slow to build."
+     },
+     "write-data-purge-job": {
+      "does": "Write a recurring job that deletes or archives old data by a retention rule: small batches ordered by an index, archive before delete, a dry-run mode and monitoring.",
+      "use_when": "tables grow forever, events must go after N days, or a privacy rule requires deletion.",
+      "not_for": "a one-off correction or fill of existing rows."
+     },
+     "write-customer-incident-email": {
+      "does": "Write the follow-up to one affected customer after an incident is over: what happened to them, the impact on their account, the cause in plain terms, what we are changing and any credit. Use for a direct letter to a specific customer or account, days after the incident.",
+      "not_for": "public updates while an incident is still going on."
+     },
+     "write-contributing-guide": {
+      "does": "Write CONTRIBUTING.md for a project: how to propose a change, branch and commit conventions, how to run tests and linters, what reviewers expect and who merges.",
+      "use_when": "contributors keep opening pull requests that miss the project's rules.",
+      "not_for": "the README that tells someone what the project is and how to run it."
+     },
+     "write-commit-message": {
+      "does": "Write a clear commit message for a staged change: a short imperative subject and a body that explains why.",
+      "use_when": "committing and the message should help a future reader."
+     },
+     "write-changelog-entry": {
+      "does": "Add one entry to an existing CHANGELOG.md in keep-a-changelog style for a single change, under the right heading and version.",
+      "use_when": "a pull request needs its line in the changelog, not a full release write-up."
+     },
+     "write-architecture-decision-record": {
+      "does": "Record an important technical decision in a short ADR: the context, the options considered, the choice and its consequences.",
+      "use_when": "the team has decided or is about to decide something that will be hard to reverse and future readers will ask why."
+     },
+     "write-analytics-sql": {
+      "does": "Turn a business question into a correct SQL query for reporting: define the metric, find the tables, write the query and sanity-check the numbers.",
+      "use_when": "someone asks how many, how much or how often over a database."
+     },
+     "upgrade-major-dependency": {
+      "does": "Upgrade a library across a major version: read the migration guide, find every affected call site, and land the change in steps that keep the build green.",
+      "use_when": "a dependency bump breaks things or a deprecation deadline is near."
+     },
+     "tune-noisy-alerts": {
+      "does": "Reduce noise across a team's alerting: find alerts that fire often without anyone acting, fix thresholds and durations, merge duplicates and replace cause alerts with user-impact alerts.",
+      "use_when": "on-call is paged so often that people ignore pages.",
+      "not_for": "deciding what to do about one alert that is firing right now."
+     },
+     "triage-github-issues": {
+      "does": "Triage a backlog of incoming issues: classify, deduplicate, ask for missing information, label and prioritize.",
+      "use_when": "a project has a pile of unsorted issues or a maintainer needs to get to inbox zero."
+     },
+     "triage-dependency-vulnerability": {
+      "does": "Assess a security advisory or scanner alert about a third-party package: is the vulnerable code reachable in how we use it, how bad is it for us, and what is the smallest safe fix (patch bump, override or mitigation).",
+      "use_when": "Dependabot, npm audit, a scanner or a CVE notice flags a dependency.",
+      "not_for": "planning a deliberate major-version upgrade."
+     },
+     "triage-alert": {
+      "does": "Decide how serious a firing alert is and what to do first: check scope, user impact and recent changes, then page, mitigate or snooze.",
+      "use_when": "an alert fires and someone has to decide whether it is real."
+     },
+     "tighten-typescript-strictness": {
+      "does": "Turn on stricter TypeScript settings in a codebase that is already TypeScript (strict, noImplicitAny, strictNullChecks, noUncheckedIndexedAccess) one flag and one folder at a time, and drive out `any`.",
+      "use_when": "the code is typed but the types are loose.",
+      "not_for": "converting JavaScript files to TypeScript."
+     },
+     "symbolicate-crash-report": {
+      "does": "Turn an unreadable crash report into real file names and line numbers: apply source maps to minified JavaScript, or dSYM and ProGuard mappings to native and mobile crashes.",
+      "use_when": "a stack trace shows minified names, memory addresses or obfuscated frames.",
+      "not_for": "explaining a stack trace that is already readable."
+     },
+     "summarize-meeting-actions": {
+      "does": "Turn rough meeting notes or a transcript into decisions, action items with owners and dates, and open questions.",
+      "use_when": "a meeting happened and the team needs the follow-ups written down."
+     },
+     "split-large-pull-request": {
+      "does": "Break a large pull request into a sequence of small ones that each build, pass tests and can be reviewed on their own: mechanical changes first, then the behavior change, then cleanup.",
+      "use_when": "a branch is too big to review or reviewers have stalled on it.",
+      "not_for": "writing the description of a branch as it stands."
+     },
+     "speed-up-ci": {
+      "does": "Make a slow CI pipeline faster by measuring where the time goes and cutting it: caching, parallelism, skipping unchanged work.",
+      "use_when": "pull requests wait too long for checks."
+     },
+     "set-up-release-automation": {
+      "does": "Automate releases so version numbers, changelogs, tags and publishing come from merged pull requests without manual steps: conventional commits or labels, a release pull request, and CI publishing with a scoped token.",
+      "use_when": "releasing is a manual chore that people skip or get wrong.",
+      "not_for": "shipping one version by hand today."
+     },
+     "set-up-ci-pipeline": {
+      "does": "Create a continuous integration pipeline for a repository from scratch: install, lint, test, build, with caching and a required check on pull requests.",
+      "use_when": "a project has no CI or CI is a hand-run script."
+     },
+     "run-threat-model": {
+      "does": "Threat-model a feature or system at design time: assets, entry points, trust boundaries, likely attacks (STRIDE) and the mitigations to put into the plan.",
+      "use_when": "there is a design doc or diagram but little or no code yet.",
+      "not_for": "reviewing a finished code diff."
+     },
+     "run-project-retrospective": {
+      "does": "Run a retrospective on a project, sprint or launch that went badly or slowly: gather everyone's view, find the patterns and agree on a few changes to how the team works.",
+      "use_when": "the work itself went wrong (missed dates, rework, friction between people) rather than a production system failing.",
+      "not_for": "writing up an outage or incident."
+     },
+     "rotate-leaked-credential": {
+      "does": "Respond to one leaked credential right now: revoke or rotate it, deploy the replacement, check logs for misuse and remove it from history and caches.",
+      "use_when": "a key, token or password has just been exposed in a commit, log, screenshot, paste or chat.",
+      "not_for": "designing how secrets are stored across environments."
+     },
+     "roll-back-deploy": {
+      "does": "Undo a bad production deploy quickly and safely: decide between rollback and fix-forward, restore the previous version, and check that data written in between is still valid.",
+      "use_when": "a release is hurting users right now."
+     },
+     "review-test-quality": {
+      "does": "Audit the tests in a change for usefulness: do they fail when the code breaks, do they assert behavior, are they stable.",
+      "use_when": "asked whether the tests are good enough, not whether the code is."
+     },
+     "review-security-diff": {
+      "does": "Security-focused review of a code diff: authorization gaps, injection, unsafe deserialization, leaked secrets and weak crypto.",
+      "use_when": "a change touches login, permissions, user input, file upload or anything that handles credentials."
+     },
+     "review-pull-request": {
+      "does": "Review a teammate's pull request for correctness, readability and risk, and leave comments sorted by how much they matter.",
+      "use_when": "asked to look over, approve or critique a code change before it merges."
+     },
+     "respond-to-review-comments": {
+      "does": "Work through the review comments on your own pull request: sort them, fix what is right, push back clearly where you disagree, and reply to every thread.",
+      "use_when": "you wrote the change and a reviewer has left feedback.",
+      "not_for": "reviewing someone else's change."
+     },
+     "reproduce-bug-report": {
+      "does": "Turn a vague bug report into a minimal, reliable reproduction with exact steps, versions and expected versus actual results.",
+      "use_when": "an issue comes in that nobody on the team has reproduced yet."
+     },
+     "rename-across-codebase": {
+      "does": "Rename a function, type, file, config key or concept everywhere it appears, including docs, tests, scripts and string references.",
+      "use_when": "a name is wrong or misleading and has spread through many files."
+     },
+     "reconcile-two-datasets": {
+      "does": "Compare two lists of records from different systems and explain every difference: missing on either side, mismatched values, duplicates.",
+      "use_when": "totals disagree between a billing system and a database, or an import must be checked against its source."
+     },
+     "profile-slow-endpoint": {
+      "does": "Find where the time goes in a slow HTTP endpoint or page across the whole request: middleware, handler code, many small queries, calls to other services, serialization and pool waits.",
+      "use_when": "a route is slow and nobody knows yet which part is slow.",
+      "not_for": "tuning one SQL statement already known to be the problem."
+     },
+     "plan-feature-flag-rollout": {
+      "does": "Plan a gradual rollout of a feature behind a flag: who gets it when, what to watch, and how to turn it off.",
+      "use_when": "a risky or user-visible feature is about to ship and should not go to everyone at once."
+     },
+     "plan-db-migration": {
+      "does": "Plan a schema change on a live database without downtime: expand, backfill, switch, contract.",
+      "use_when": "someone wants to add, rename, split or drop a column or table that production traffic is using."
+     },
+     "plan-database-cutover": {
+      "does": "Plan moving an application's data from one database system to another, such as MongoDB to Postgres or a self-run server to a managed service: copy, change capture or dual writes, parity checks, cutover and rollback.",
+      "use_when": "the data store itself is being replaced.",
+      "not_for": "changing columns or tables inside the database you already run."
+     },
+     "onboard-new-developer": {
+      "does": "Create an onboarding checklist and first-week plan for a new developer joining a team: access, setup, first change, people to meet.",
+      "use_when": "someone is starting soon and the team wants it to go smoothly."
+     },
+     "manage-env-secrets": {
+      "does": "Organize configuration and secrets for an application across local, staging and production: what goes in the environment, what goes in a secret store, and how to rotate.",
+      "use_when": "keys are committed, shared in chat, or differ between machines."
+     },
+     "internationalize-ui": {
+      "does": "Prepare an application for other languages and regions: extract strings, add translations, and format dates, numbers, currencies and plurals by locale, including right-to-left scripts.",
+      "use_when": "the product is launching in new countries or users see English text or US formats in their own language.",
+      "not_for": "wrong times caused by time zones or daylight saving."
+     },
+     "fix-timezone-bugs": {
+      "does": "Find and fix bugs caused by time zones, daylight saving and mixed local and UTC timestamps.",
+      "use_when": "dates are off by hours or a day, events run twice or not at all around clock changes, or reports disagree by region."
+     },
+     "evaluate-technology-options": {
+      "does": "Run a structured evaluation of two or more technologies before a team chooses one: weighted criteria, a small spike on each, and a scored comparison with a recommendation.",
+      "use_when": "the choice is still open, expensive to reverse, and the team needs evidence rather than opinions.",
+      "not_for": "recording a decision already made, and not for a quick personal preference."
+     },
+     "estimate-task": {
+      "does": "Produce an honest estimate for a task: break it into pieces, state uncertainty and name what could change it.",
+      "use_when": "asked how long something will take or how big it is."
+     },
+     "edit-prose-for-clarity": {
+      "does": "Edit a piece of technical writing for clarity and concision without changing its meaning: shorter sentences, active voice, one idea per paragraph.",
+      "use_when": "a draft is correct but hard to read."
+     },
+     "draft-status-page-update": {
+      "does": "Write the public status page or customer email during an incident: what is affected, what we know, what we are doing, when the next update is.",
+      "use_when": "customers are waiting for word during or right after an outage."
+     },
+     "draft-deprecation-notice": {
+      "does": "Announce ahead of time that a feature, endpoint, platform or version will be removed: what is going away, when, why, what to use instead and how to get help. Use weeks or months before a removal so users can move.",
+      "not_for": "summarizing what is in a release that has shipped."
+     },
+     "document-api-endpoint": {
+      "does": "Write reference documentation for one HTTP endpoint: purpose, authentication, parameters, example requests and responses, and every error it can return.",
+      "use_when": "an endpoint exists and consumers need a precise reference."
+     },
+     "design-rest-endpoint": {
+      "does": "Design a new HTTP API endpoint or resource: URL, methods, request and response shapes, status codes, pagination and errors, consistent with the existing API. Use before building something others will integrate against."
+     },
+     "design-oncall-rotation": {
+      "does": "Set up or repair an on-call rotation: who is on call when, shift length, primary and backup, escalation policy, handover time, swaps and compensation.",
+      "use_when": "a team is starting on-call, the schedule is burning people out, or pages go unanswered.",
+      "not_for": "writing the note at the end of one shift."
+     },
+     "design-csv-import-feature": {
+      "does": "Design a CSV or spreadsheet import feature inside your product for end users: upload, column mapping, row-level validation errors, preview, partial success and undo.",
+      "use_when": "customers need to bring their own files into the app themselves.",
+      "not_for": "cleaning one particular file by hand."
+     },
+     "define-slos": {
+      "does": "Define service level objectives for a service: choose indicators users feel, set targets and windows, compute error budgets, and agree what happens when the budget runs out.",
+      "use_when": "a team argues about reliability without numbers, or wants alerts tied to user impact.",
+      "not_for": "adding logs, metrics and traces to a service."
+     },
+     "debug-slow-query": {
+      "does": "Diagnose and speed up a slow database query using its execution plan: find the scan, the bad join or the missing index.",
+      "use_when": "one query is slow or a page is slow because of the database."
+     },
+     "debug-flaky-test": {
+      "does": "Find why a test passes sometimes and fails sometimes and make it deterministic.",
+      "use_when": "a test fails in CI but not locally, or fails one run in twenty."
+     },
+     "debug-container-crash": {
+      "does": "Find why a container keeps crashing or restarting under Docker or Kubernetes: exit codes, OOM kills, failing probes, missing configuration or a wrong entrypoint.",
+      "use_when": "a pod is in CrashLoopBackOff, a container exits right after it starts, or it restarts under load.",
+      "not_for": "writing or slimming the image itself."
+     },
+     "debug-ci-runner-failure": {
+      "does": "Diagnose CI jobs that fail for reasons outside the code under test: a runner out of disk or memory, network timeouts, rate-limited registries, stale caches or a changed base image.",
+      "use_when": "many unrelated jobs or tests fail at once, failures follow one runner pool, or a pipeline breaks with no code change.",
+      "not_for": "one test whose own logic is nondeterministic."
+     },
+     "cut-release": {
+      "does": "Run the mechanical steps of shipping a version: choose the version number, update version files, tag, build artifacts and publish.",
+      "use_when": "someone says it is time to ship, tag or publish a new version of a package or app."
+     },
+     "convert-module-to-typescript": {
+      "does": "Convert a JavaScript module to TypeScript one file at a time without breaking the build: rename, type the boundaries, tighten gradually.",
+      "use_when": "a project is adopting types or a single module needs them."
+     },
+     "clean-up-feature-flags": {
+      "does": "Remove feature flags that have done their job: find flags fully on or fully off for a long time, delete the dead code path and its tests, and retire the flag in the flag service.",
+      "use_when": "flag checks pile up in the code or a launched feature still sits behind a flag.",
+      "not_for": "planning how to roll out a new feature."
+     },
+     "clean-messy-csv": {
+      "does": "Clean a messy CSV export: fix encodings and delimiters, normalize dates and numbers, trim and dedupe rows, and report what changed.",
+      "use_when": "a spreadsheet or export has to become reliable data before it is loaded anywhere."
+     },
+     "check-api-breaking-changes": {
+      "does": "Compare two versions of an API or library interface and list changes that would break existing consumers.",
+      "use_when": "a diff touches a public endpoint, schema or exported function and someone asks whether it is safe to ship."
+     },
+     "break-down-epic": {
+      "does": "Split a large feature or epic into small tickets that can each ship and be tested on their own: thin vertical slices, ordered by dependency and risk, each with a clear done condition.",
+      "use_when": "a big piece of work has to become a backlog the team can start on.",
+      "not_for": "saying how long the work will take."
+     },
+     "bisect-regression": {
+      "does": "Find the exact commit that introduced a regression with git bisect and a small reproduction script.",
+      "use_when": "something used to work and now does not, and the range of suspect commits is large."
+     },
+     "backport-hotfix": {
+      "does": "Move a fix from the main branch onto an older release branch safely and cut a patch release from it.",
+      "use_when": "a bug in a shipped version must be fixed without taking everything that has landed since."
+     },
+     "automate-manual-ops-task": {
+      "does": "Replace a recurring manual operations chore with a script or scheduled job that does it safely: idempotent steps, built-in checks, a dry run and an alert when it fails.",
+      "use_when": "someone repeats the same restart, cleanup or renewal by hand and the goal is that nobody has to.",
+      "not_for": "writing instructions for a person to follow."
+     },
+     "audit-ui-accessibility": {
+      "does": "Audit a web page or component for accessibility problems: keyboard use, focus, labels, contrast and screen readers.",
+      "use_when": "shipping UI that must work for people who do not use a mouse or cannot see the screen well."
+     },
+     "analyze-stack-trace": {
+      "does": "Read a stack trace or crash log, find the frame that matters and explain the likely cause.",
+      "use_when": "someone pastes an exception or crash output and asks what it means."
+     },
+     "analyze-ab-test": {
+      "does": "Analyze an A/B experiment: check that assignment was random and balanced, compute the effect with a confidence interval, test significance correctly, and say whether to ship.",
+      "use_when": "an experiment has run and someone asks whether the variant won or whether to stop it.",
+      "not_for": "writing a general reporting query."
+     },
+     "add-observability": {
+      "does": "Add logging, metrics and tracing to a service so problems can be found without a debugger.",
+      "use_when": "a service is a black box in production or an incident showed there was nothing to look at."
+     }
+    }
+   },
+   "any_fits": {
+    "type": "noul",
+    "instructions": "Is any skill in `skills` made for the work that `request` asks for?",
+    "criteria": {
+     "true": "`request` asks the agent to carry out a task, and one of the skills in `skills` describes the procedure for that kind of task.",
+     "false": "`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for."
+    }
+   }
+  }
+ }
+}
