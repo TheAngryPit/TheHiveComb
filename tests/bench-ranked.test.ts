@@ -130,6 +130,23 @@ test('the comb-ranked arm\'s own gateway lists the skills its history names befo
   above(order, testOnly);
 });
 
+test('a load by the arm\'s own harness, as the canary makes, leaves the seeded ranking in force', async (t) => {
+  const machine = await machineFor(t);
+  const { root, suite } = await rankedSuite(t);
+  const armDir = await setUpArm(t, machine, suite, root, 'comb-ranked');
+  const gateway = await reach(armDir);
+  const canary = suite.skills[0]!.name;
+  assert.ok(!devTargets.includes(canary), 'the canary skill is not one the history favours, so only the seeding keeps the history ahead of it');
+  await listing(gateway);
+  const load = await post(gateway.port, modern('tools/call', { name: 'load', arguments: { name: canary } }), { token: gateway.token });
+  assert.equal(load.status, 200);
+  const order = await listing(gateway);
+  for (const target of devTargets) {
+    assert.ok(order.indexOf(target) >= 0 && order.indexOf(target) < order.indexOf(canary), `${target} before the canary ${canary} in ${order.join(' ')}`);
+    for (const other of testOnly) assert.ok(order.indexOf(target) < order.indexOf(other), `${target} before ${other} in ${order.join(' ')}`);
+  }
+});
+
 test('only comb-ranked starts with a usage history: comb and comb-hook have none, and comb-ranked holds exactly the seeded rows', async (t) => {
   const machine = await machineFor(t);
   const { root, suite } = await rankedSuite(t);
