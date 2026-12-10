@@ -36,7 +36,7 @@ test('the store is created private, with its schema, and opening it again change
     for (const side of (await fs.readdir(dir)).filter((name) => name.startsWith('usage.sqlite-'))) assert.equal((await fs.stat(path.join(dir, side))).mode & 0o077, 0, side);
     again.close();
     const raw = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
-    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6);
+    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 7);
     assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal');
     raw.close();
   });
@@ -203,7 +203,7 @@ test('a store that is not ours to trust is refused: a symlink, a directory, read
     await fs.chmod(usagePath(dir), 0o600);
 
     const raw = new DatabaseSync(usagePath(dir));
-    raw.exec('PRAGMA user_version = 7');
+    raw.exec('PRAGMA user_version = 8');
     raw.close();
     await assert.rejects(UsageStore.openWritable(dir), /usage_store_version/);
     await assert.rejects(UsageStore.openReadOnly(dir), /usage_store_version/);
@@ -434,7 +434,7 @@ test('a schema-1 store is migrated in place: old rows keep their counts and belo
     assert.deepEqual(store.summary({ sinceMs: 0, harness: 'claude-0123456789abcdef', limit: 10 }).map((r) => r.folder), ['beta']);
     store.close();
     const check = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
-    assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 6);
+    assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 7);
     check.close();
   });
 });

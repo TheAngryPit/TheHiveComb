@@ -63,6 +63,8 @@ export async function fakeClaudeMain(): Promise<void> {
     return;
   }
 
+  if (group === 'mcp' && verb !== undefined && (process.env.FAKE_CLAUDE_FAIL ?? '').split(',').includes(verb)) fail('fake claude: injected failure');
+
   if (group === 'mcp' && verb === 'add') {
     const flags: Record<string, string[]> = { '--scope': [], '--transport': [], '--header': [] };
     const alias: Record<string, string> = { '-s': '--scope', '-t': '--transport', '-H': '--header' };
