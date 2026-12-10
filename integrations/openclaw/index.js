@@ -102,7 +102,7 @@ function readConfig(raw) {
   const hintLog = typeof config.hintLog === "string" && config.hintLog.trim() ? config.hintLog : null;
   // Where the hint's decision comes from: the agent's decision model, else the gateway's (auto); or only one of them.
   const hintSource = ["native", "gateway"].includes(config.hintSource) ? config.hintSource : "auto";
-  return { gatewayUrl: config.gatewayUrl, tokenFile: config.tokenFile, vaultRoot, hint: config.hint !== false, hintLog, hintSource };
+  return { gatewayUrl: config.gatewayUrl, tokenFile: config.tokenFile, vaultRoot, hint: config.hint !== false, hintLog, hintSource, preload: config.preload === true };
 }
 
 async function readToken(tokenFile) {
@@ -176,13 +176,20 @@ async function reportSkillChange(api, event, ctx) {
   }
 }
 
+function hostIds(ctx, toolCallId) {
+  return {
+    ...(typeof ctx?.runId === "string" && ctx.runId ? { run: ctx.runId } : {}),
+    ...(typeof toolCallId === "string" && toolCallId ? { tool_call_id: toolCallId } : {}),
+  };
+}
+
 function reportSkillRead(api, event, ctx) {
   const name = event?.params?.name;
   const companion = event?.params?.relativePath ?? event?.params?.relative_path;
   if (event?.toolName !== "skills_read" || event.error || typeof name !== "string" || companion !== undefined) return;
   try {
     const config = readConfig(api.pluginConfig);
-    rpcCall(config, skillReadMethod, { name }, AbortSignal.timeout(2_000), viewFor(currentConfig(api), ctx?.agentId)).catch(() => {});
+    rpcCall(config, skillReadMethod, { name, ...hostIds(ctx, event?.toolCallId) }, AbortSignal.timeout(2_000), viewFor(currentConfig(api), ctx?.agentId)).catch(() => {});
   } catch {}
 }
 
@@ -334,7 +341,20 @@ async function skillHint(api, event, ctx) {
     let decision = null;
     let text = null;
     let via = null;
-    if (native) {
+    const preloadAsked = config.preload && config.hintSource !== "native";
+    if (preloadAsked) {
+      try {
+        const preloaded = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
+        if (preloaded?.status === "ok" && preloaded.why === "preload" && typeof preloaded.text === "string" && preloaded.text) {
+          decision = { action: preloaded.action, skill: preloaded.skill, why: preloaded.why };
+          text = preloaded.text;
+          via = "gateway_preload";
+        }
+      } catch (error) {
+        failures.push(`preload: ${error?.name === "TimeoutError" ? "timed_out" : "unavailable"}`);
+      }
+    }
+    if (!decision && native) {
       // The agent's own decision model first: the harness's choice of model, billing and policy.
       const skills = await readLibrary(config, signal, view);
       const evaluate = (input) => api.runtime.decisions.evaluate(input, { agentId: ctx?.agentId, purpose: "theangryskills.skill-hint", rubricVersion, timeoutMs: hintTimeoutMs, signal });
@@ -347,7 +367,7 @@ async function skillHint(api, event, ctx) {
     }
     if (!decision && viaGateway) {
       // The gateway's own hint (theangry-skills v2 gateway hint): the same rubric, asked by the gateway with the operator's key.
-      const answer = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
+      const answer = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...hostIds(ctx), ...(preloadAsked ? { preload: "skip" } : {}), ...origin }, signal, view))?.result;
       if (answer?.status === "ok") {
         decision = { action: answer.action, ...(answer.skill ? { skill: answer.skill } : {}), ...(answer.leads ? { leads: answer.leads } : {}), ...(answer.why ? { why: answer.why } : {}) };
         text = typeof answer.text === "string" && answer.text ? answer.text : null;

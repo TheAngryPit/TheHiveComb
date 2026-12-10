@@ -120,7 +120,8 @@ const tokenFile = ${JSON.stringify(hook.tokenFile)};
 const reminder = ${JSON.stringify(reminder)};
 const budgetMs = ${hintBudgetMs};
 const maxMessageChars = ${hintMessageChars};
-let finished = false;
+let finished = false;${codex ? "" : `
+let run = "";`}
 
 function finish(text) {
   if (finished) return;
@@ -132,7 +133,8 @@ function finish(text) {
 async function readPrompt() {
   const chunks = [];
 ${promptReader}
-  const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));${codex ? "" : `
+  if (typeof input.session_id === "string") run = input.session_id.slice(0, 128);`}
   return typeof input${codex ? "?" : ""}.prompt === "string" ? input.prompt.trim() : "";
 }
 ${tokenReader}
@@ -143,7 +145,7 @@ async function hint() {
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + token },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user" } }),${codex ? '\n    redirect: "error",' : ""}
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? "" : ", ...(run ? { run } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
     signal: AbortSignal.timeout(budgetMs),
   });
   if (!response.ok) return reminder;

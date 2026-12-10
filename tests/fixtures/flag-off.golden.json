@@ -1,0 +1,122 @@
+{
+  "claude.hint": {
+    "status": "ok",
+    "action": "hint",
+    "skill": "alpha-design",
+    "why": "strong_fit",
+    "text": "Skill vault: `alpha-design` looks made for this request. Load it with mcp__theangry-skills__load {\"name\": \"alpha-design\"} (via ToolSearch if deferred) and follow it, unless it does not fit what was asked.",
+    "model": "jev-latest",
+    "rubric_version": "skill-hint-8",
+    "calls": 3,
+    "signals": {
+      "gates": {
+        "is_task": 0.95,
+        "missing_context": 0.05,
+        "prose": 0.09999999999999998,
+        "named": 0.9
+      },
+      "candidates": [
+        {
+          "name": "alpha-design",
+          "p": 0.95,
+          "rerank_p": 0.95,
+          "fits": 0.95
+        },
+        {
+          "name": "beta-security",
+          "p": 0.05,
+          "rerank_p": 0.05,
+          "fits": 0.95
+        }
+      ],
+      "pick": "alpha-design"
+    }
+  },
+  "claude.quiet": {
+    "status": "ok",
+    "action": "quiet",
+    "why": "not_a_task",
+    "text": null,
+    "model": "jev-latest",
+    "rubric_version": "skill-hint-8",
+    "calls": 2,
+    "signals": {
+      "gates": {
+        "is_task": 0.05,
+        "missing_context": 0.05,
+        "prose": 0.09999999999999998,
+        "named": 0.9
+      },
+      "candidates": [
+        {
+          "name": "alpha-design",
+          "p": 0.95
+        },
+        {
+          "name": "beta-security",
+          "p": 0.05
+        }
+      ]
+    }
+  },
+  "openclaw.hint": {
+    "status": "ok",
+    "action": "hint",
+    "skill": "alpha-design",
+    "why": "strong_fit",
+    "text": "Skill vault: `alpha-design` looks made for this request. Load it with vault_load {\"name\": \"alpha-design\"} (through dispatch_action if the tool is deferred) and follow it, unless it does not fit what was asked.",
+    "model": "jev-latest",
+    "rubric_version": "skill-hint-8",
+    "calls": 3,
+    "signals": {
+      "gates": {
+        "is_task": 0.95,
+        "missing_context": 0.05,
+        "prose": 0.09999999999999998,
+        "named": 0.9
+      },
+      "candidates": [
+        {
+          "name": "alpha-design",
+          "p": 0.95,
+          "rerank_p": 0.95,
+          "fits": 0.95
+        },
+        {
+          "name": "beta-security",
+          "p": 0.05,
+          "rerank_p": 0.05,
+          "fits": 0.95
+        }
+      ],
+      "pick": "alpha-design"
+    }
+  },
+  "openclaw.quiet": {
+    "status": "ok",
+    "action": "quiet",
+    "why": "not_a_task",
+    "text": null,
+    "model": "jev-latest",
+    "rubric_version": "skill-hint-8",
+    "calls": 2,
+    "signals": {
+      "gates": {
+        "is_task": 0.05,
+        "missing_context": 0.05,
+        "prose": 0.09999999999999998,
+        "named": 0.9
+      },
+      "candidates": [
+        {
+          "name": "alpha-design",
+          "p": 0.95
+        },
+        {
+          "name": "beta-security",
+          "p": 0.05
+        }
+      ]
+    }
+  }
+}

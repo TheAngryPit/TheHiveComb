@@ -54,6 +54,10 @@
           "gateway"
         ],
         "description": "Where the hint's judgment comes from: auto (the agent's decision model, then the gateway's), native (only the agent's), or gateway (only the gateway's). Default auto."
+      },
+      "preload": {
+        "type": "boolean",
+        "description": "Before the decision model is asked, ask the gateway whether one skill is sure to fit, and put its SKILL.md in the prompt when it is (default false). Needs the gateway's own switch too (`theangry-skills v2 gateway preload --action set`); without it nothing changes."
       }
     }
   }
