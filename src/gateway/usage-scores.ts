@@ -20,8 +20,8 @@ export function hasColumn(db: DatabaseSync, table: string, column: string): bool
 }
 
 /**
- * Each skill's score at `nowMs`: its successful loads and resource reads within `scoreWindowMs`, each worth `2^(-age / half-life)`.
- * A load does not count when its harness and agent loaded a different skill within `replacedWithinMs` after it. `harness` limits
+ * Each skill's score at `nowMs`: its successful loads, native reads and resource reads within `scoreWindowMs`, each worth `2^(-age / half-life)`.
+ * A load or native read does not count when its harness and agent picked a different skill within `replacedWithinMs` after it. `harness` limits
  * it to one enrolled harness; without it every row counts.
  *
  * The window is read a slice of `sliceRows` rows at a time, in time order, giving the event loop back between slices. Whether a
@@ -31,8 +31,8 @@ export async function skillScores(db: DatabaseSync, options: { nowMs: number; ha
   const only = options.harness === undefined ? "" : "AND harness = :harness";
   const sameAgent = options.agentColumn ? "AND later.agent IS earlier.agent" : "";
   const slice = db.prepare(`WITH counted AS (
-      SELECT folder, at FROM skill_use AS earlier WHERE op = 'load' AND at >= :lo AND at < :hi ${only}
-        AND NOT (harness IS NOT NULL AND EXISTS (SELECT 1 FROM skill_use AS later WHERE later.op = 'load' AND later.harness = earlier.harness ${sameAgent}
+      SELECT folder, at FROM skill_use AS earlier WHERE op IN ('load', 'native_read') AND at >= :lo AND at < :hi ${only}
+        AND NOT (harness IS NOT NULL AND EXISTS (SELECT 1 FROM skill_use AS later WHERE later.op IN ('load', 'native_read') AND later.harness = earlier.harness ${sameAgent}
           AND later.folder <> earlier.folder AND later.at BETWEEN earlier.at AND earlier.at + :replaced AND (later.at > earlier.at OR later.rowid > earlier.rowid)))
       UNION ALL
       SELECT folder, at FROM skill_use WHERE op = 'read_resource' AND at >= :lo AND at < :hi ${only}
