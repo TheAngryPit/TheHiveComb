@@ -3,7 +3,7 @@ import path from "node:path";
 import { skillrouterInstruction } from "./arms.js";
 import { minPlausibleTurnMs } from "./outcome.js";
 import { median, formatRate, percent, rate, separated, type Rate } from "./stats.js";
-import { readManifest, readRecords, trialKey } from "./records.js";
+import { readManifest, readPreloadDecisions, readRecords, trialKey } from "./records.js";
 import { readTasks } from "./suite.js";
 import { type ArmId, type ArmStatus, type MissCause, type RunManifest, type Task, type TrialRecord } from "./types.js";
 
@@ -24,7 +24,10 @@ export type ArmReport = {
   median_tokens: number | null;
   tokens_reported: number;
   hook_fired: { fired: number; trials: number } | null;
+  preload: { preloaded: Rate; wrong_preload: number; decisions: PreloadDecisions | null } | null;
 };
+
+export type PreloadDecisions = { preload: number; no: number; error: number };
 
 export type Report = {
   schema: "thehivecomb.bench.report.v1";
@@ -55,29 +58,39 @@ const countCauses = (records: TrialRecord[]): Record<MissCause, number> => {
   return { no_search: count("no_search"), not_surfaced: count("not_surfaced"), surfaced_not_loaded: count("surfaced_not_loaded"), wrong_load: count("wrong_load") };
 };
 
+const given = (record: TrialRecord): string[] => (record.preload ? [...record.loaded, record.preload.skill] : record.loaded);
+
 const agreementOf = (clean: TrialRecord[], targets: Map<string, Task>, trials: number): { agreeing: number; tasks: number } | null => {
   if (trials < 2) return null;
   const byTask = new Map<string, boolean[]>();
   for (const record of clean) {
     const target = targets.get(record.task)?.target ?? null;
-    const hit = target === null ? record.loaded.length === 0 : record.loaded.includes(target);
+    const hit = target === null ? given(record).length === 0 : given(record).includes(target);
     byTask.set(record.task, [...(byTask.get(record.task) ?? []), hit]);
   }
   const repeated = [...byTask.values()].filter((hits) => hits.length >= 2);
   return repeated.length === 0 ? null : { agreeing: repeated.filter((hits) => hits.every((hit) => hit === hits[0])).length, tasks: repeated.length };
 };
 
-function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>, trials: number): ArmReport {
+const countDecisions = (decisions: Array<"preload" | "no" | "error">): PreloadDecisions => ({
+  preload: decisions.filter((decision) => decision === "preload").length, no: decisions.filter((decision) => decision === "no").length, error: decisions.filter((decision) => decision === "error").length,
+});
+
+function armReport(status: ArmStatus, records: TrialRecord[], targets: Map<string, Task>, trials: number, decisions: Array<"preload" | "no" | "error">): ArmReport {
   const mine = records.filter((record) => record.arm === status.id && targets.get(record.task)?.split === "test");
   const clean = mine.filter((record) => record.error_class !== "infrastructure");
   const tokenValues = clean.flatMap((record) => (record.tokens === null ? [] : [record.tokens]));
   const withTarget = clean.filter((record) => targets.get(record.task)?.target != null);
   const noTarget = clean.filter((record) => targets.get(record.task)?.target === null);
-  const right = withTarget.filter((record) => record.loaded.includes(targets.get(record.task)?.target ?? ""));
+  const right = withTarget.filter((record) => given(record).includes(targets.get(record.task)?.target ?? ""));
   const wrong = withTarget.filter((record) => record.loaded.some((name) => name !== targets.get(record.task)?.target));
-  const missed = noTarget.filter((record) => record.loaded.length === 0);
+  const missed = noTarget.filter((record) => given(record).length === 0);
   const hookKnown = clean.filter((record) => record.hook_fired !== null);
+  const preloads = records.some((record) => record.arm === status.id && record.preload !== undefined) || decisions.length > 0;
   return {
+    preload: preloads
+      ? { preloaded: rate(clean.filter((record) => record.preload).length, clean.length), wrong_preload: clean.filter((record) => record.preload && record.preload.skill !== (targets.get(record.task)?.target ?? null)).length, decisions: decisions.length > 0 ? countDecisions(decisions) : null }
+      : null,
     hook_fired: hookKnown.length === 0 ? null : { fired: hookKnown.filter((record) => record.hook_fired === true).length, trials: hookKnown.length },
     id: status.id, status: status.status === "not_run" && !records.some((record) => record.arm === status.id) ? "not_run" : "run", ...(status.reason ? { reason: status.reason } : {}), trials: mine.length, infrastructure_errors: mine.length - clean.length, outcome_endings: clean.filter((record) => record.error_class === "outcome").length,
     miss_causes: countCauses(withTarget), agreement: agreementOf(clean, targets, trials),
@@ -96,10 +109,10 @@ const metrics: Array<{ key: "right_skill_loaded" | "clean_miss" | "wrong_load"; 
 ];
 
 /** Everything here is computed from the raw records and the task file in the run directory, and nothing else. */
-export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], tasks: Task[]): Report {
+export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], tasks: Task[], decisions: Map<ArmId, Array<"preload" | "no" | "error">> = new Map()): Report {
   const records = lastWins(allRecords);
   const targets = new Map(tasks.map((task) => [task.id, task]));
-  const arms = manifest.arms.map((status) => armReport(status, records, targets, manifest.trials));
+  const arms = manifest.arms.map((status) => armReport(status, records, targets, manifest.trials, decisions.get(status.id) ?? []));
   const ran = arms.filter((arm) => arm.status === "run");
   const differences: string[] = [];
   const blockers = [
@@ -138,11 +151,14 @@ export function buildReport(manifest: RunManifest, allRecords: TrialRecord[], ta
 
 const executorSetupCaveat = "Executor setup: Claude Code defers Executor's skills and describe tools behind tool search, while the comb arms' tools load upfront (anthropic/alwaysLoad), and the arm blocks Executor's call, execute and resume tools, which Executor's built-in skills point agents at. Executor's numbers carry both differences.";
 
+const preloadCaveat = "comb-preload: a preload is not a tool-call load, so \"right skill loaded\" counts a trial when the target was preloaded or loaded by a tool call. The arm measures whether handing the agent the skill before its turn cuts tool calls, time and tokens without losing the right skill; it does not measure the quality of the work done with the skill. The router was built by an agent that had read the suite's answer key (SPEC Amendment 8), so its accuracy on this suite is an upper bound and says nothing about other skill libraries.";
+
 const doesNotMeasure = (manifest: RunManifest, arms: ArmReport[]): string[] => [
   "Task success: a load is not a correct answer, and every trial is a planning-only turn, so nothing here says the work would have been done well.",
   "Token cost: no price or spend is measured. Tokens are shown only as the host's own total tokens incl. cache (input, output, cache writes and cache reads), when its stream reports one.",
   `Hosts other than ${manifest.host} ${manifest.host_version}: one host and one model were run, and the numbers do not carry over to another host or model.`,
   ...(arms.some((arm) => arm.id === "executor" && arm.status === "run") ? [executorSetupCaveat] : []),
+  ...(arms.some((arm) => arm.id === "comb-preload" && arm.status === "run") ? [preloadCaveat] : []),
   ...arms.filter((arm) => arm.status === "not_run").map((arm) => `${arm.id} did not run: ${arm.reason ?? "no reason recorded"}`),
 ];
 
@@ -175,6 +191,15 @@ export function reportMarkdown(report: Report): string {
     "| Arm | no_search | not_surfaced | surfaced_not_loaded | wrong_load |", "| --- | --- | --- | --- | --- |",
   );
   for (const arm of report.arms) if (arm.status === "run") lines.push(`| ${arm.id} | ${arm.miss_causes.no_search} | ${arm.miss_causes.not_surfaced} | ${arm.miss_causes.surfaced_not_loaded} | ${arm.miss_causes.wrong_load} |`);
+  const preloading = report.arms.filter((arm) => arm.status === "run" && arm.preload !== null);
+  if (preloading.length > 0) {
+    lines.push(
+      "", "## Preloads", "",
+      "A preload is a skill the hook handed the agent before its turn (SPEC Amendment 8). It counts as the right skill when it is the target. A wrong preload is a preload of another skill, or of any skill on a task with no target. Gateway decisions count every hint the arm's gateway answered in counted trials, a trial redone after an infrastructure error included: error is a TypeSafe or key failure that fell back to comb-hook's output, and is not a no.", "",
+      "| Arm | Preloaded | Wrong preload | Gateway decisions (preload / no / error) |", "| --- | --- | --- | --- |",
+    );
+    for (const arm of preloading) if (arm.preload) lines.push(`| ${arm.id} | ${formatRate(arm.preload.preloaded)} | ${arm.preload.wrong_preload} | ${arm.preload.decisions === null ? "not recorded" : `${arm.preload.decisions.preload} / ${arm.preload.decisions.no} / ${arm.preload.decisions.error}`} |`);
+  }
   lines.push("", "## Run-to-run agreement", "");
   if (report.trials_per_task < 2) lines.push("- one trial per task, so run-to-run noise is not measured: a rate from one trial per task cannot show how much a rerun would move it.");
   for (const arm of report.arms) {
@@ -193,7 +218,8 @@ export async function reportRun(runDir: string): Promise<{ report: Report; markd
   if (!manifest) return `${runDir} is not a bench run directory (no readable run.json).`;
   const tasks = await readTasks(path.join(runDir, "tasks.jsonl")).catch(() => null);
   if (!tasks) return `${runDir} has no readable tasks.jsonl, so the targets are unknown.`;
-  const report = buildReport(manifest, await readRecords(runDir), tasks);
+  const decisions = new Map(await Promise.all(manifest.arms.map(async (status): Promise<[ArmId, Array<"preload" | "no" | "error">]> => [status.id, await readPreloadDecisions(runDir, status.id)])));
+  const report = buildReport(manifest, await readRecords(runDir), tasks, decisions);
   const markdown = reportMarkdown(report);
   await fs.writeFile(path.join(runDir, "report.md"), markdown);
   await fs.writeFile(path.join(runDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`);

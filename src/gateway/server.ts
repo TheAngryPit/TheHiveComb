@@ -12,7 +12,8 @@ import { readLedger } from "../pins/ledger.js";
 import { listCap } from "../vault/mcp-skills.js";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type HintTrigger } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
-import { answerHint, hintMethod, parseHintRequest, readHintConfig } from "./hint.js";
+import { answerHint, hintMethod, parseHintRequest, readHintConfig, type HintAnswer } from "./hint.js";
+import { preloadAnswer, runPreload } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill } from "../vault/skills.js";
 
@@ -184,7 +185,11 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const trigger = triggerOf(carriedParams);
       if (isHint(message)) {
         await vault.refresh();
-        return { [hintWork]: { skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger } };
+        const bodyOf = (name: string): string | null => {
+          const found = vault.byName(name, allow);
+          return "skill" in found ? found.skill.body.toString("utf8") : null;
+        };
+        return { [hintWork]: { skills: vault.hintLibrary(allow), bodyOf, host: current.host, harness: current.id, agent, trigger } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -241,17 +246,20 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null } })[hintWork];
+      const work = (reply as { [hintWork]: { skills: HintSkill[]; bodyOf: (name: string) => string | null; host: string; harness: string; agent: string | null; trigger: HintTrigger | null } })[hintWork];
       const release = hintLimit.take(work.harness);
       if (!release) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "hint_busy" } });
-      let result;
+      let result: HintAnswer;
       const started = Date.now();
       try {
+        const preloaded = await runPreload({ gatewayDir: options.gatewayDir, message: request.message, skills: work.skills, bodyOf: work.bodyOf, harness: work.harness, signal: AbortSignal.timeout(hintBudgetMs) });
         const config = await readHintConfig(options.gatewayDir).catch((error: Error) => error);
         const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
-        result = config instanceof Error
-          ? { status: "unavailable" as const, reason: config.message }
-          : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(hintBudgetMs), calls });
+        result = preloaded?.status === "preload"
+          ? preloadAnswer(preloaded)
+          : config instanceof Error
+            ? { status: "unavailable" as const, reason: config.message }
+            : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(hintBudgetMs), calls });
       } finally {
         release();
       }

@@ -84,7 +84,7 @@ export async function readHintConfig(gatewayDir: string): Promise<HintConfig | n
 }
 
 /** An HTTPS origin, or an HTTP one on loopback; never credentials, a path, a query or a fragment. */
-function originOf(value: unknown): string | null {
+export function originOf(value: unknown): string | null {
   if (typeof value !== "string") return null;
   let url: URL;
   try { url = new URL(value); } catch { return null; }
@@ -132,7 +132,7 @@ export async function removeHintConfig(gatewayDir: string): Promise<boolean> {
 }
 
 /** The key: a regular file of ours, not a link, private to us (no group or other bits), small, one line. */
-async function readKey(file: string): Promise<string> {
+export async function readKey(file: string): Promise<string> {
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => { throw new Error("hint_key_unreadable"); });
   try {
     const stat = await handle.stat();

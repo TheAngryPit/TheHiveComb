@@ -14,7 +14,21 @@ export function isTrialRecord(value: unknown): value is TrialRecord {
     && typeof value.duration_ms === "number" && typeof value.tool_calls === "number" && (value.exit === null || typeof value.exit === "number")
     && (value.error === null || typeof value.error === "string") && (value.error_class === null || isErrorClass(value.error_class))
     && (value.error === null) === (value.error_class === null) && (value.miss_cause === null || isMissCause(value.miss_cause)) && (value.tokens === null || typeof value.tokens === "number")
-    && (value.hook_fired === null || typeof value.hook_fired === "boolean");
+    && (value.hook_fired === null || typeof value.hook_fired === "boolean")
+    && (value.preload === undefined || value.preload === null || (isRecord(value.preload) && typeof value.preload.skill === "string" && typeof value.preload.p_fit === "number" && typeof value.preload.p_pick === "number"));
+}
+
+export const preloadLedgerCopy = (runDir: string, arm: string) => path.join(runDir, "preload", `${arm}.jsonl`);
+
+/** The preload decisions the gateway of an arm wrote during a run, one per hint of a counted trial; empty when the arm has none. */
+export async function readPreloadDecisions(runDir: string, arm: string): Promise<Array<"preload" | "no" | "error">> {
+  const text = await fs.readFile(preloadLedgerCopy(runDir, arm), "utf8").catch(() => "");
+  return text.split("\n").flatMap((line) => {
+    try {
+      const row: unknown = JSON.parse(line);
+      return isRecord(row) && (row.decision === "preload" || row.decision === "no" || row.decision === "error") ? [row.decision] : [];
+    } catch { return []; }
+  });
 }
 
 export async function readRecords(runDir: string): Promise<TrialRecord[]> {

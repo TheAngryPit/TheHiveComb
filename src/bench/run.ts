@@ -6,11 +6,11 @@ import { adapters, denyOtherArms, writeArmSettings, type ArmAdapter, type ArmRun
 import { armOptionsFrom, inspectHost } from "./doctor.js";
 import { authFor, findBins, hostLabels, trialCommand } from "./hosts.js";
 import type { BenchOptions } from "./options.js";
-import { appendRecord, manifestFile, readManifest, readRecords, transcriptFile, trialKey, writeManifest } from "./records.js";
+import { appendRecord, manifestFile, preloadLedgerCopy, readManifest, readRecords, transcriptFile, trialKey, writeManifest } from "./records.js";
 import { missCause } from "./cause.js";
 import { classifyEnding } from "./outcome.js";
 import { loadSuite, selectTasks, shippedSuiteDir, suiteProblems } from "./suite.js";
-import { detectLoads, parseTranscript } from "./transcript.js";
+import { detectLoads, parseTranscript, preloadFrom } from "./transcript.js";
 import type { ArmId, ArmStatus, HostId, RunManifest, Suite, Task, TrialRecord } from "./types.js";
 
 export type Io = { out: (text: string) => void; err: (text: string) => void };
@@ -53,7 +53,18 @@ function execute(bin: string, args: string[], runtime: ArmRuntime, workDir: stri
 
 const gatewayHintsInFlight = 4;
 
-const inFlightLimit = (arm: ArmId): number => (arm === "comb-hook" || arm === "comb-jev" || arm === "comb-ranked" ? gatewayHintsInFlight : Infinity);
+const inFlightLimit = (arm: ArmId): number => (arm === "comb-hook" || arm === "comb-jev" || arm === "comb-ranked" || arm === "comb-preload" ? gatewayHintsInFlight : Infinity);
+
+const lineCount = async (file: string): Promise<number> => (await fs.readFile(file, "utf8").catch(() => "")).split("\n").filter((line) => line.trim() !== "").length;
+
+async function keepPreloadLedger(runtime: ArmRuntime, arm: ArmId, outDir: string, skip: number): Promise<void> {
+  if (runtime.preloadLedger === undefined) return;
+  const rows = (await fs.readFile(runtime.preloadLedger, "utf8").catch(() => "")).split("\n").filter((line) => line.trim() !== "").slice(skip);
+  if (rows.length === 0) return;
+  const file = preloadLedgerCopy(outDir, arm);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.appendFile(file, `${rows.join("\n")}\n`);
+}
 
 async function inParallel(trials: Trial[], concurrency: number, run: (trial: Trial) => Promise<void>): Promise<void> {
   const inFlight = new Map<ArmId, number>();
@@ -247,6 +258,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
     for (const id of runtimes.keys()) await writeArmSettings(planned.host, armDirOf(id), [...denyOtherArms(starting.filter((other) => other !== id).map(armDirOf)), ...(runtimes.get(id)?.privateFiles ?? []).map((file) => `Read(/${file})`)]);
     const canarySkill = planned.suite.skills[0]!;
     const canaryModels: string[] = [];
+    const canaryRows = new Map<ArmId, number>();
     for (const status of manifest.arms) {
       const runtime = runtimes.get(status.id);
       if (status.status !== "run" || !runtime || hasTrials(status.id)) continue;
@@ -261,6 +273,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, durationMs: run.durationMs, minTurnMs: options.minTurnMs, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       await fs.mkdir(path.join(outDir, "transcripts", status.id), { recursive: true });
       await fs.writeFile(path.join(outDir, "transcripts", status.id, "canary.jsonl"), run.stdout);
+      if (runtime.preloadLedger !== undefined) canaryRows.set(status.id, await lineCount(runtime.preloadLedger));
       if (detectLoads(parsed.outputs, [canarySkill]).length === 0 || ending.errorClass === "infrastructure") {
         status.status = "not_run";
         status.reason = ending.errorClass === "infrastructure" ? `load not observable on this host (the canary hit an infrastructure error: ${ending.error})` : "load not observable on this host";
@@ -291,13 +304,15 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       if (live.aborted) { await unreachable(); return; }
       const parsed = parseTranscript(planned.host, run.stdout);
       const loaded = detectLoads(parsed.outputs, planned.suite.skills);
+      const preload = runtime.preloadLedger === undefined ? undefined : preloadFrom(parsed.hookOutputs);
+      const given = preload === undefined || preload === null || loaded.includes(preload.skill) ? loaded : [...loaded, preload.skill];
       const ending = classifyEnding({ timedOut: run.timedOut, timeoutSeconds: options.timeoutSeconds, durationMs: run.durationMs, minTurnMs: options.minTurnMs, exit: run.exit, stderr: run.stderr, parsed, expectedMcp: runtime.mcpServers });
       const record: TrialRecord = {
         suite: planned.suite.name, task: trial.task.id, split: trial.task.split, host: planned.host, host_version: planned.hostVersion, model: parsed.model ?? runModel,
         arm: trial.arm, trial: trial.trial, loaded, first_load: loaded[0] ?? null, answer_chars: parsed.answer.length, duration_ms: run.durationMs, tool_calls: parsed.toolCalls,
         exit: run.exit, error: ending.error, error_class: ending.errorClass,
-        tokens: parsed.tokens, hook_fired: parsed.hookFired,
-        miss_cause: ending.errorClass === "infrastructure" ? null : missCause({ target: trial.task.target, loaded, calls: parsed.calls, results: parsed.results, listsSkills: runtime.listsSkills, mcpServers: runtime.mcpServers }),
+        tokens: parsed.tokens, hook_fired: parsed.hookFired, ...(preload === undefined ? {} : { preload }),
+        miss_cause: ending.errorClass === "infrastructure" ? null : missCause({ target: trial.task.target, loaded: given, calls: parsed.calls, results: parsed.results, listsSkills: runtime.listsSkills, mcpServers: runtime.mcpServers }),
       };
       const file = transcriptFile(outDir, trial.arm, trial.task.id, trial.trial);
       await fs.mkdir(path.dirname(file), { recursive: true });
@@ -308,6 +323,7 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       io.out(`[${doneKeys.size + ran}/${order.length}] ${trial.arm} ${trial.task.id}#${trial.trial}: ${record.loaded.length > 0 ? `loaded ${record.loaded.join(", ")}` : "loaded nothing"}${record.error ? ` (${record.error_class} error: ${record.error})` : ""}\n`);
     };
     await inParallel(todo.slice(0, limit), options.concurrency, runTrial);
+    for (const [id, runtime] of runtimes) await keepPreloadLedger(runtime, id, outDir, canaryRows.get(id) ?? 0);
     const all = await readRecords(outDir);
     const counted = new Map(all.map((record) => [trialKey(record.arm, record.task, record.trial), record]));
     const complete = stranded.length === 0 && order.every((trial) => { const record = counted.get(trialKey(trial.arm, trial.task.id, trial.trial)); return record !== undefined && record.error_class !== "infrastructure"; });

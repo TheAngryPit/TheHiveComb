@@ -1,7 +1,7 @@
 export const hostIds = ["claude", "codex"] as const;
 export type HostId = (typeof hostIds)[number];
 
-export const armIds = ["native", "native-index", "comb", "comb-hook", "comb-jev", "comb-ranked", "executor", "skillrouter"] as const;
+export const armIds = ["native", "native-index", "comb", "comb-hook", "comb-jev", "comb-ranked", "comb-preload", "executor", "skillrouter"] as const;
 export type ArmId = (typeof armIds)[number];
 
 export type Split = "dev" | "test";
@@ -17,7 +17,10 @@ export type Skill = { name: string; description: string; body: string; dir: stri
 
 export type Suite = { name: string; dir: string; skills: Skill[]; tasks: Task[] };
 
-/** One trial: one task run once through one arm. The raw transcript sits beside it as transcripts/<arm>/<task>.<trial>.jsonl. */
+/** The skill the hook handed the agent before its turn, with the two probabilities the router was that sure. */
+export type PreloadRecord = { skill: string; p_fit: number; p_pick: number };
+
+/** One trial: one task run once through one arm. The raw transcript sits beside it as transcripts/<arm>/<task>.<trial>.jsonl. `preload` is present only for an arm that preloads: null when nothing was preloaded. */
 export type TrialRecord = {
   suite: string;
   task: string;
@@ -38,6 +41,7 @@ export type TrialRecord = {
   miss_cause: MissCause | null;
   tokens: number | null;
   hook_fired: boolean | null;
+  preload?: PreloadRecord | null;
 };
 
 export type ArmStatus = { id: ArmId; status: "run" | "not_run"; reason?: string };

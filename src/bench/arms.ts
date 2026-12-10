@@ -5,6 +5,7 @@ import { hostHome } from "../home.js";
 import { isolationProblem } from "./isolation.js";
 import { installClaude } from "../gateway/install.js";
 import { writeHintConfig } from "../gateway/hint.js";
+import { preloadConfigFile, preloadLedgerFile, writePreloadConfig } from "../gateway/preload.js";
 import { installCodex } from "../gateway/install-codex.js";
 import { commandLine } from "../gateway/serve-command.js";
 import { defaultMcpName, pluginName } from "../gateway/router-skill.js";
@@ -28,7 +29,7 @@ export type ArmOptions = {
 export type ArmContext = { host: HostId; bins: HostBins; suite: Suite; armDir: string; options: ArmOptions };
 
 /** What one arm leaves ready: the environment its host runs in, the folder that holds a fresh work folder for each trial, which MCP servers it registered, and how to shut down what it started. */
-export type ArmRuntime = { env: Record<string, string>; workRoot: string; mcpServers: string[]; blockedMcpTools?: string[]; privateFiles?: string[]; listsSkills: boolean; stop: () => Promise<void> };
+export type ArmRuntime = { env: Record<string, string>; workRoot: string; mcpServers: string[]; blockedMcpTools?: string[]; privateFiles?: string[]; preloadLedger?: string; listsSkills: boolean; stop: () => Promise<void> };
 
 export type ArmAdapter = {
   id: ArmId;
@@ -145,13 +146,26 @@ const hintKeyName = "typesafe.key";
 const maxHintKeyBytes = 4096;
 const jevModel = "jev-latest";
 
-async function configureJev(context: ArmContext, gateway: Gateway): Promise<string[]> {
+async function copyKey(context: ArmContext, gateway: Gateway): Promise<string> {
   const source = context.options.typesafeKeyFile;
   if (source === null) throw new Error("typesafe_key_file_missing");
   const copy = path.join(gateway.gatewayDir, hintKeyName);
   await fs.writeFile(copy, await fs.readFile(source), { mode: 0o600, flag: "wx" });
-  await writeHintConfig(gateway.gatewayDir, { model: jevModel, keyFile: copy, ...(context.options.typesafeBaseUrl === null ? {} : { baseUrl: context.options.typesafeBaseUrl }) });
+  return copy;
+}
+
+const baseUrlOf = (context: ArmContext) => (context.options.typesafeBaseUrl === null ? {} : { baseUrl: context.options.typesafeBaseUrl });
+
+async function configureJev(context: ArmContext, gateway: Gateway): Promise<string[]> {
+  const copy = await copyKey(context, gateway);
+  await writeHintConfig(gateway.gatewayDir, { model: jevModel, keyFile: copy, ...baseUrlOf(context) });
   return [copy];
+}
+
+async function configurePreload(context: ArmContext, gateway: Gateway): Promise<string[]> {
+  const copy = await copyKey(context, gateway);
+  await writePreloadConfig(gateway.gatewayDir, { model: jevModel, keyFile: copy, ...baseUrlOf(context) });
+  return [copy, path.join(gateway.gatewayDir, preloadConfigFile), path.join(gateway.gatewayDir, preloadLedgerFile)];
 }
 
 async function seedRankedHistory(context: ArmContext, gateway: Gateway): Promise<string[]> {
@@ -163,16 +177,16 @@ const combHookAvailability = (host: HostId): Availability => host === "codex"
   ? { ok: false, reason: "Codex runs a prompt hook only after you review and trust it in Codex /hooks, and the bench cannot do that for you. Run comb-hook on Claude Code, or trust the hook by hand in a Codex session that uses the same CODEX_HOME." }
   : { ok: true };
 
-function jevAvailability(host: HostId, _bins: HostBins, options: ArmOptions): Availability {
+const keyedAvailability = (arm: ArmId) => (host: HostId, _bins: HostBins, options: ArmOptions): Availability => {
   const hook = combHookAvailability(host);
   if (!hook.ok) return hook;
   const file = options.typesafeKeyFile;
-  if (file === null) return { ok: false, reason: "comb-jev needs --typesafe-key-file <path>: a file that holds your TypeSafe API key on one line. The bench copies it into the arm's own folder with mode 0600 and never prints it." };
+  if (file === null) return { ok: false, reason: `${arm} needs --typesafe-key-file <path>: a file that holds your TypeSafe API key on one line. The bench copies it into the arm's own folder with mode 0600 and never prints it.` };
   const found = ((): Stats | null => { try { return statSync(file); } catch { return null; } })();
   if (found === null || !found.isFile()) return { ok: false, reason: `the TypeSafe key file ${file} does not exist or is not a regular file` };
   if (found.size > maxHintKeyBytes) return { ok: false, reason: `the TypeSafe key file ${file} is larger than ${maxHintKeyBytes} bytes, so it is not a key file` };
   return { ok: true };
-}
+};
 
 function rankedAvailability(host: HostId, _bins: HostBins, _options: ArmOptions, suite: Suite | null): Availability {
   const hook = combHookAvailability(host);
@@ -307,8 +321,16 @@ export const adapters: ArmAdapter[] = [
   },
   {
     id: "comb-jev", summary: "comb-hook with the gateway hint answered by TypeSafe Jev (needs --typesafe-key-file)",
-    availability: jevAvailability,
+    availability: keyedAvailability("comb-jev"),
     setup: (context) => setupComb(context, true, (gateway) => configureJev(context, gateway)),
+  },
+  {
+    id: "comb-preload", summary: "comb-hook, and when a Jev-only router is confident the hook also hands the agent that skill's SKILL.md (needs --typesafe-key-file)",
+    availability: keyedAvailability("comb-preload"),
+    setup: async (context) => ({
+      ...await setupComb(context, true, (gateway) => configurePreload(context, gateway)),
+      preloadLedger: path.join(context.armDir, armAreas.gateway, preloadLedgerFile),
+    }),
   },
   {
     id: "comb-ranked", summary: "comb-hook with a usage history seeded from the dev split, so the gateway's use ranking has something to act on",

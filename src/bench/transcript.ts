@@ -1,4 +1,4 @@
-import { isRecord, type HostId, type Skill } from "./types.js";
+import { isRecord, type HostId, type PreloadRecord, type Skill } from "./types.js";
 
 /** What one tool call returned, with the name of the call that returned it. */
 export type CallResult = { call: string; output: string };
@@ -17,9 +17,10 @@ export type Parsed = {
   tokens: number | null;
   mcpServers: Array<{ name: string; status: string }> | null;
   hookFired: boolean | null;
+  hookOutputs: string[];
 };
 
-const blank = (): Parsed => ({ outputs: [], results: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, hookFired: null });
+const blank = (): Parsed => ({ outputs: [], results: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, hookFired: null, hookOutputs: [] });
 
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -55,6 +56,10 @@ function parseClaude(events: unknown[]): Parsed {
   for (const event of events) {
     if (!isRecord(event)) continue;
     if (event.type === "system" && (event.subtype === "hook_started" || event.subtype === "hook_response")) parsed.hookFired = true;
+    if (event.type === "system" && event.subtype === "hook_response") {
+      const printed = typeof event.output === "string" ? event.output : typeof event.stdout === "string" ? event.stdout : "";
+      if (printed !== "") parsed.hookOutputs.push(printed);
+    }
     if (event.type === "system" && typeof event.model === "string") parsed.model = event.model;
     if (event.type === "system" && event.subtype === "init" && Array.isArray(event.mcp_servers)) {
       parsed.mcpServers = event.mcp_servers.filter(isRecord).map((server) => ({ name: String(server.name), status: String(server.status) }));
@@ -122,6 +127,25 @@ function parseCodex(events: unknown[]): Parsed {
     }
   }
   return parsed;
+}
+
+const preloadHeader = /^Preloaded skill: (.+?) \(p_fit ([0-9.]+), p_pick ([0-9.]+)\)\./m;
+
+const hookContext = (printed: string): string => {
+  try {
+    const row: unknown = JSON.parse(printed);
+    const context = isRecord(row) && isRecord(row.hookSpecificOutput) ? row.hookSpecificOutput.additionalContext : null;
+    return typeof context === "string" ? context : printed;
+  } catch { return printed; }
+};
+
+/** The skill a hook preloaded, read from the header line the gateway puts first in the hook's output; null when no hook output carries one. */
+export function preloadFrom(hookOutputs: string[]): PreloadRecord | null {
+  for (const printed of hookOutputs) {
+    const found = preloadHeader.exec(hookContext(printed));
+    if (found?.[1] !== undefined && found[2] !== undefined && found[3] !== undefined) return { skill: found[1], p_fit: Number(found[2]), p_pick: Number(found[3]) };
+  }
+  return null;
 }
 
 export function parseTranscript(host: HostId, text: string): Parsed {
