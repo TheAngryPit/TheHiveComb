@@ -59,6 +59,17 @@ test('a load counts only if no other skill is loaded within the next minute, eve
   });
 });
 
+test('a skill the harness read natively counts as a pick, and replaces a different load just before it', async () => {
+  await withStore(async (store) => {
+    const at = Date.now() - DAY;
+    store.record(use('read-natively', { op: 'native_read' }), at);
+    store.record(use('loaded-then-dropped'), at + 60 * 60_000);
+    store.record(use('read-after', { op: 'native_read' }), at + 60 * 60_000 + 5_000);
+    const scores = await store.skillScores({ nowMs: Date.now(), harness });
+    assert.deepEqual([...scores.keys()].sort(), ['read-after', 'read-natively']);
+  });
+});
+
 test('once a new session starts a ranking, every request of that harness gets the new order', async () => {
   await withStore(async (store) => {
     const now = Date.now();
