@@ -210,7 +210,7 @@ function hookCommand(skillsDir: string): { command: string; root: string } | nul
 function hookOutput(skillsDir: string, prompt: string): string {
   const hook = process.env.FAKE_AGENT_RUN_HOOK ? hookCommand(skillsDir) : null;
   if (!hook) return 'Skill hint: stand-in';
-  const ran = spawnSync('sh', ['-c', hook.command], { input: JSON.stringify({ prompt, session_id: 'stand-in', cwd: process.cwd(), hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', timeout: 60_000, env: { ...process.env, CLAUDE_PLUGIN_ROOT: hook.root } });
+  const ran = spawnSync('sh', ['-c', hook.command], { input: JSON.stringify({ prompt, session_id: `stand-in-${process.pid}`, cwd: process.cwd(), hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', timeout: 60_000, env: { ...process.env, CLAUDE_PLUGIN_ROOT: hook.root } });
   const out: unknown = (() => { try { return JSON.parse(ran.stdout); } catch { return null; } })();
   const added = isRecord(out) && isRecord(out.hookSpecificOutput) ? out.hookSpecificOutput.additionalContext : null;
   return typeof added === 'string' ? added : '';

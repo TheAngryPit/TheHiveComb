@@ -204,6 +204,22 @@ test('a TypeSafe error or timeout is an error, never a "no"', async () => {
   assert.deepEqual(await answerPreload(prompt, skills, body, { ...config, key_file: path.join(path.dirname(key), 'missing.key'), base_url: 'http://127.0.0.1:9' }, { signal: AbortSignal.timeout(500) }), { status: 'error', reason: 'hint_key_unreadable' });
 });
 
+test('with preload on, each decision is one ledger row that holds a hash of the prompt and never its text, and with it off there is no ledger', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    await env.hint({ message: prompt });
+    await assert.rejects(fs.readFile(path.join(env.gatewayDir, 'preload.jsonl'), 'utf8'), /ENOENT/);
+  });
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    await env.hint({ message: prompt });
+    env.model.setAnswer({ ...sure, anyFits: 0.5 });
+    await env.hint({ message: prompt });
+    const text = await fs.readFile(path.join(env.gatewayDir, 'preload.jsonl'), 'utf8');
+    assert.ok(!text.includes(prompt), 'the prompt text is not in the ledger');
+    const rows: Array<Record<string, unknown>> = text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    assert.deepEqual(rows.map((row) => [row.decision, row.skill, row.why, row.harness === undefined]), [['preload', 'alpha-design', 'preload', false], ['no', null, 'undecided_fit', false]]);
+  });
+});
+
 test('the flag is the preload.json file: absent is off, wrong is refused, and the CLI sets and removes it like the hint', async () => {
   await withGateway({ answer: sure, preload: false }, async (env) => {
     assert.equal(await readPreloadConfig(env.gatewayDir), null);
