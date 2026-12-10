@@ -43,6 +43,14 @@ function blockText(value: unknown): string {
   return "";
 }
 
+/** The vault answers a wrong handle or a bad request with `isError` and a JSON `status`, on purpose, so the agent can correct itself. That is the agent's mistake, not a broken source. */
+function isStatusPayload(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text.trim());
+    return isRecord(value) && "status" in value;
+  } catch { return false; }
+}
+
 function parseClaude(events: unknown[]): Parsed {
   const parsed = blank();
   let lastAssistant = "";
@@ -70,7 +78,8 @@ function parseClaude(events: unknown[]): Parsed {
       for (const block of content.filter(isRecord)) {
         if (block.type === "tool_result") {
           parsed.outputs.push(blockText(block.content));
-          if (block.is_error === true) parsed.failedCalls.push({ call: names.get(String(block.tool_use_id)) ?? "unknown", message: blockText(block.content).slice(0, 200) });
+          const full = blockText(block.content);
+          if (block.is_error === true && !isStatusPayload(full)) parsed.failedCalls.push({ call: names.get(String(block.tool_use_id)) ?? "unknown", message: full.slice(0, 200) });
         } else if (block.type === "text") parsed.outputs.push(blockText(block));
       }
     }
@@ -112,7 +121,8 @@ function parseCodex(events: unknown[]): Parsed {
       parsed.calls.push(call);
       if (item.type === "mcp_tool_call" && (item.status === "failed" || (item.error !== undefined && item.error !== null))) {
         const message = isRecord(item.error) && typeof item.error.message === "string" ? item.error.message : typeof item.error === "string" ? item.error : "the call failed";
-        parsed.failedCalls.push({ call, message: message.slice(0, 200) });
+        const answers = [message, isRecord(item.result) ? blockText(item.result.content) : "", isRecord(item.result) && item.result.structured_content != null ? JSON.stringify(item.result.structured_content) : ""];
+        if (!answers.some(isStatusPayload)) parsed.failedCalls.push({ call, message: message.slice(0, 200) });
       }
       if (typeof item.aggregated_output === "string") parsed.outputs.push(item.aggregated_output);
       if (isRecord(item.result)) {
