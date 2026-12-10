@@ -43,7 +43,6 @@ function blockText(value: unknown): string {
   return "";
 }
 
-/** The vault answers a wrong handle or a bad request with `isError` and a JSON `status`, on purpose, so the agent can correct itself. That is the agent's mistake, not a broken source. */
 function isStatusPayload(text: string): boolean {
   try {
     const value: unknown = JSON.parse(text.trim());
