@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { loadSuite } from '../src/bench/suite.js';
 import { armRow, bench, flagsFor, jsonLines, machineFor, rateOf, reportJson, type Machine } from './fixtures/bench-machine.js';
 import { isRecord } from './fixtures/is-record.js';
 import { fakeSystemOne, type Answering } from './fixtures/system-one.js';
@@ -131,6 +132,18 @@ test('the report counts a preloaded target as the right skill, and a preload of 
   assert.ok(isRecord(wrongRow.preload));
   assert.equal(wrongRow.preload.wrong_preload, 2);
   assert.deepEqual(wrongRow.preload.decisions, { preload: 2, no: 0, error: 0 });
+});
+
+test('a canary answered from a preload with no tool load shows the arm\'s loads, so the arm runs', async (t) => {
+  const machine = await machineFor(t);
+  const canary = (await loadSuite(machine.suite)).skills[0]!.name;
+  const { out } = await runArms(t, { pick: canary, p: 0.95, fits: 0.95 }, 't1', 'comb-preload', { FAKE_AGENT_NO_CANARY_LOAD: '1' });
+  const shown = await fs.readFile(path.join(out, 'transcripts', 'comb-preload', 'canary.jsonl'), 'utf8');
+  assert.match(hookText(shown), new RegExp(`^Preloaded skill: ${canary} `));
+  assert.doesNotMatch(shown, /"tool_use"/, 'the canary made no tool call');
+  const manifest: unknown = JSON.parse(await fs.readFile(path.join(out, 'run.json'), 'utf8'));
+  assert.ok(isRecord(manifest) && Array.isArray(manifest.arms));
+  assert.ok(manifest.arms.filter(isRecord).some((arm) => arm.id === 'comb-preload' && arm.status === 'run'), JSON.stringify(manifest.arms));
 });
 
 test('without --typesafe-key-file comb-preload is not_run and names the flag, and on Codex it is not_run too', async (t) => {

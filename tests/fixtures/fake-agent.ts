@@ -150,6 +150,7 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   const indexed = fs.existsSync(index) && /^- [a-z0-9-]+: /m.test(fs.readFileSync(index, 'utf8'));
   const canary = /skill named "([^"]+)"/.exec(prompt)?.[1] ?? null;
   if (canary && process.env.FAKE_AGENT_BLIND && configDir.includes(process.env.FAKE_AGENT_BLIND)) return [];
+  if (canary && process.env.FAKE_AGENT_NO_CANARY_LOAD) return [];
   const pick = own.length > 0 ? (canary ? own.find((entry) => entry.name === canary) ?? null : best(prompt, own)) : null;
   const asked = canary ? '' : process.env.FAKE_AGENT_MODE ?? '';
   const mode = asked === 'every-third-misses' && !canary ? (everyThird() ? 'no-load' : '') : asked;
