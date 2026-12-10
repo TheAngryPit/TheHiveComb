@@ -50,9 +50,9 @@ test('suite v2 keeps every v1 skill byte for byte and adds exactly one lookalike
   for (const [, twin] of lookalikes) assert.ok(v1Names.has(twin), `${twin} is not a v1 skill`);
 });
 
-test('suite v2 has a test task on both sides of every lookalike pair and breaks only the v1 size rule', async () => {
+test('suite v2 has a test task on both sides of every lookalike pair and passes every suite rule', async () => {
   const suite = await loadSuite(shippedSuiteDir('v2'));
-  assert.deepEqual(suiteProblems(suite), [`the suite has ${suite.skills.length} skills; v1 needs 40 to 60`]);
+  assert.deepEqual(suiteProblems(suite), []);
   const tested = new Set(suite.tasks.filter((task) => task.split === 'test').map((task) => task.target));
   for (const [added, twin] of lookalikes) {
     assert.ok(tested.has(added), `no test task targets ${added}`);
