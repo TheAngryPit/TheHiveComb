@@ -274,7 +274,9 @@ export async function benchRun(options: BenchOptions, env: NodeJS.ProcessEnv, cl
       await fs.mkdir(path.join(outDir, "transcripts", status.id), { recursive: true });
       await fs.writeFile(path.join(outDir, "transcripts", status.id, "canary.jsonl"), run.stdout);
       if (runtime.preloadLedger !== undefined) canaryRows.set(status.id, await lineCount(runtime.preloadLedger));
-      if (detectLoads(parsed.outputs, [canarySkill]).length === 0 || ending.errorClass === "infrastructure") {
+      const preloaded = runtime.preloadLedger === undefined ? null : preloadFrom(parsed.hookOutputs);
+      const shown = detectLoads(parsed.outputs, [canarySkill]).length > 0 || preloaded?.skill === canarySkill.name;
+      if (!shown || ending.errorClass === "infrastructure") {
         status.status = "not_run";
         status.reason = ending.errorClass === "infrastructure" ? `load not observable on this host (the canary hit an infrastructure error: ${ending.error})` : "load not observable on this host";
         io.err(`${status.id}: ${status.reason}\n`);
