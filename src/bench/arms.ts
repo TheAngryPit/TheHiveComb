@@ -10,6 +10,7 @@ import { commandLine } from "../gateway/serve-command.js";
 import { defaultMcpName, pluginName } from "../gateway/router-skill.js";
 import { hostEnv, type HostBins } from "./hosts.js";
 import { isRecord, type ArmId, type HostId, type Suite } from "./types.js";
+import { rankedHistoryRows, seedHistory } from "./usage-history.js";
 
 export type Availability = { ok: true } | { ok: false; reason: string; install?: string };
 
@@ -153,6 +154,11 @@ async function configureJev(context: ArmContext, gateway: Gateway): Promise<stri
   return [copy];
 }
 
+async function seedRankedHistory(context: ArmContext, gateway: Gateway): Promise<string[]> {
+  await seedHistory(gateway.gatewayDir, rankedHistoryRows(context.suite));
+  return [];
+}
+
 const combHookAvailability = (host: HostId): Availability => host === "codex"
   ? { ok: false, reason: "Codex runs a prompt hook only after you review and trust it in Codex /hooks, and the bench cannot do that for you. Run comb-hook on Claude Code, or trust the hook by hand in a Codex session that uses the same CODEX_HOME." }
   : { ok: true };
@@ -165,6 +171,14 @@ function jevAvailability(host: HostId, _bins: HostBins, options: ArmOptions): Av
   const found = ((): Stats | null => { try { return statSync(file); } catch { return null; } })();
   if (found === null || !found.isFile()) return { ok: false, reason: `the TypeSafe key file ${file} does not exist or is not a regular file` };
   if (found.size > maxHintKeyBytes) return { ok: false, reason: `the TypeSafe key file ${file} is larger than ${maxHintKeyBytes} bytes, so it is not a key file` };
+  return { ok: true };
+}
+
+function rankedAvailability(host: HostId, _bins: HostBins, _options: ArmOptions, suite: Suite | null): Availability {
+  const hook = combHookAvailability(host);
+  if (!hook.ok) return hook;
+  if (suite === null) return { ok: false, reason: "the bench suite could not be read, so the history comb-ranked seeds from its dev tasks cannot be made" };
+  if (!suite.tasks.some((task) => task.split === "dev" && task.target !== null)) return { ok: false, reason: "comb-ranked seeds its usage history from the suite's dev tasks, and this suite has no dev task with a target" };
   return { ok: true };
 }
 
@@ -295,6 +309,11 @@ export const adapters: ArmAdapter[] = [
     id: "comb-jev", summary: "comb-hook with the gateway hint answered by TypeSafe Jev (needs --typesafe-key-file)",
     availability: jevAvailability,
     setup: (context) => setupComb(context, true, (gateway) => configureJev(context, gateway)),
+  },
+  {
+    id: "comb-ranked", summary: "comb-hook with a usage history seeded from the dev split, so the gateway's use ranking has something to act on",
+    availability: rankedAvailability,
+    setup: (context) => setupComb(context, true, (gateway) => seedRankedHistory(context, gateway)),
   },
   {
     id: "executor", summary: "Executor over MCP through its skills tool, with Executor's own server instructions",

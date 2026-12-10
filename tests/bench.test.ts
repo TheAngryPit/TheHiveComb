@@ -114,7 +114,7 @@ test('a dry run prints the plan and the number of host calls and writes nothing'
   const json = bench(machine, ['run', '--host', 'claude', '--trials', '2', '--split', 'all', '--dry-run', '--json', '--out', out, ...flagsFor(machine)]);
   const body: unknown = JSON.parse(json.stdout);
   assert.ok(isRecord(body));
-  assert.equal(body.host_calls, 9 * 4 * 2);
+  assert.equal(body.host_calls, 9 * 5 * 2);
   assert.equal(body.status, 'dry_run');
 });
 

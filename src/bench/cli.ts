@@ -9,14 +9,14 @@ import { loadSuite, shippedSuiteDir, suiteProblems } from "./suite.js";
 const usage = [
   "Usage: thehivecomb bench doctor [--host claude|codex] [--json]",
   "         Which hosts and arms can run on this machine, and why not.",
-  "       thehivecomb bench run --host claude|codex [--arms all|native,native-index,comb,comb-hook,comb-jev,executor,skillrouter] [--trials 3] [--concurrency 1] [--dry-run] [--out <dir>]",
+  "       thehivecomb bench run --host claude|codex [--arms all|native,native-index,comb,comb-hook,comb-jev,comb-ranked,executor,skillrouter] [--trials 3] [--concurrency 1] [--dry-run] [--out <dir>]",
   "         Run the suite on your own host login. --dry-run prints the plan and the number of host calls, and runs nothing.",
   "         --concurrency <1-16> runs that many trials at a time on the same model, each in its own folder; more at once can hit your account's rate limit.",
   "         Also: --split test|dev|all, --tasks <ids>, --model <name>, --max-trials <n>, --timeout-s <n>, --retry-errors, --json,",
-  "         --claude-bin, --codex-bin, --skillrouter-bin, --executor-bin, --executor-app <slug>, --executor-home <dir>, --codex-auth-file, --typesafe-key-file <path> (the comb-jev arm), --typesafe-base-url <url>, --skip-auth-check, --suite <dir>.",
+  "         --claude-bin, --codex-bin, --skillrouter-bin, --executor-bin, --executor-app <slug>, --executor-home <dir>, --codex-auth-file, --typesafe-key-file <path> (the comb-jev arm), --typesafe-base-url <url>, --skip-auth-check, --suite <dir|v1|v2> (v1 and v2 name the suites that ship in bench/suite; write ./v2 for a local folder of that name).",
   "       thehivecomb bench report <run-dir> [--json]",
   "         A table and JSON recomputed from the run's raw records.",
-  "       thehivecomb bench suite [--suite <dir>]",
+  "       thehivecomb bench suite [--suite <dir|v1|v2>]",
   "         Check that a suite follows the rules of suite v1.",
   "",
 ].join("\n");

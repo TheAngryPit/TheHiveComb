@@ -1,5 +1,6 @@
 import path from "node:path";
 import { minPlausibleTurnMs } from "./outcome.js";
+import { shippedSuiteDir } from "./suite.js";
 import { armIds, hostIds, isArmId, isHostId, type ArmId, type HostId, type Split } from "./types.js";
 
 export type BenchOptions = {
@@ -42,6 +43,11 @@ const positiveInteger = (flag: string, value: string): number | string => {
   return Number.isInteger(number) && number >= 1 ? number : `${flag} needs a whole number of 1 or more`;
 };
 
+const suiteChoice = (value: string | undefined): string | null => {
+  if (value === undefined) return null;
+  return /^v\d+$/.test(value) ? shippedSuiteDir(value) : path.resolve(value);
+};
+
 /** Reads the flags shared by every bench subcommand; a string result is the message to show. */
 export function parseBenchArgs(argv: string[]): BenchOptions | string {
   const values = new Map<string, string>();
@@ -82,7 +88,7 @@ export function parseBenchArgs(argv: string[]): BenchOptions | string {
   const bins = { claude: absolute("--claude-bin"), codex: absolute("--codex-bin"), executor: absolute("--executor-bin"), skillrouter: absolute("--skillrouter-bin") };
   return {
     host, arms: [...new Set(arms)], trials, concurrency, split, tasks: values.has("--tasks") ? values.get("--tasks")!.split(",").map((id) => id.trim()).filter(Boolean) : null,
-    model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: absolute("--suite") ?? null, dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
+    model: values.get("--model") ?? null, out: absolute("--out") ?? null, suite: suiteChoice(values.get("--suite")), dryRun: booleans.has("--dry-run"), json: booleans.has("--json"),
     maxTrials, timeoutSeconds: timeout, minTurnMs, retryErrors: booleans.has("--retry-errors"), skipAuthCheck: booleans.has("--skip-auth-check"),
     bins: Object.fromEntries(Object.entries(bins).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     codexAuthFile: absolute("--codex-auth-file") ?? null, executorApp, executorHome: absolute("--executor-home") ?? null,

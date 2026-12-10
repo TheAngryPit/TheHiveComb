@@ -53,7 +53,7 @@ function execute(bin: string, args: string[], runtime: ArmRuntime, workDir: stri
 
 const gatewayHintsInFlight = 4;
 
-const inFlightLimit = (arm: ArmId): number => (arm === "comb-hook" || arm === "comb-jev" ? gatewayHintsInFlight : Infinity);
+const inFlightLimit = (arm: ArmId): number => (arm === "comb-hook" || arm === "comb-jev" || arm === "comb-ranked" ? gatewayHintsInFlight : Infinity);
 
 async function inParallel(trials: Trial[], concurrency: number, run: (trial: Trial) => Promise<void>): Promise<void> {
   const inFlight = new Map<ArmId, number>();
