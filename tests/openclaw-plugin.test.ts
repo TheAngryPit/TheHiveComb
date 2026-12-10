@@ -823,6 +823,22 @@ test('with preload on, a router that is not sure leaves the turn to the decision
   } finally { await model.close(); }
 });
 
+test('with preload on and the gateway hint as the judge, one turn asks the router once', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.5 });
+  try {
+    await withPlugin(async ({ hooks, pluginConfig, gatewayDir }) => {
+      const key = await privateKey();
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', key, '--base-url', model.url]).exit, 0);
+      assert.equal(cli(['hint', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', key, '--base-url', model.url]).exit, 0);
+      pluginConfig.preload = true;
+      pluginConfig.hintSource = 'gateway';
+      await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-1' });
+      assert.equal(model.seen.filter((request) => 'any_fits' in request.body.questions).length, 1, 'the plain hint does not run the preload router again');
+      assert.ok(model.seen.length > 1, 'the hint itself still asked its own questions');
+    });
+  } finally { await model.close(); }
+});
+
 test('with preload on, the router sees only what this agent may see', async () => {
   const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
   try {
