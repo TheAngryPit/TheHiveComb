@@ -1,0 +1,140 @@
+{
+  "known": [
+    {
+      "signature": "failure-leaves-no-residue | claude/install | fail_before then fail_before | install answered unavailable/install_rolled_back and left: still there: plugin_dir_empty",
+      "note": "F5"
+    },
+    {
+      "signature": "failure-leaves-no-residue | codex/install | fail_before | install answered unavailable/install_rolled_back and left: a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "failure-leaves-no-residue | codex/install | fail_before then fail_before | install answered unavailable/install_rolled_back and left: still there: skill_dir_empty",
+      "note": "F5"
+    },
+    {
+      "signature": "failure-leaves-no-residue | codex/install | fail_before then fail_before | a new empty codex config.toml was left in nothing-yet; install answered unavailable/install_rolled_back and left: still there: skill_dir_empty",
+      "note": "F4"
+    },
+    {
+      "signature": "failure-leaves-no-residue | codex/install | fail_before then fail_before | install answered unavailable/install_rolled_back and left: a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "journal-covers-artifacts | claude/install | fail_before then fail_before | plugin_dir_empty exist and no receipt names them",
+      "note": "F5"
+    },
+    {
+      "signature": "journal-covers-artifacts | codex/install | fail_before then fail_before | skill_dir_empty exist and no receipt names them",
+      "note": "F5"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | crash | after uninstall (ok/uninstalled_with_leftovers, kept modified_kept): still there: plugin file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | crash | after uninstall (ok/uninstalled_with_leftovers, kept token_file_changed_kept): still there: token_file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | fail_before then crash | after uninstall (ok/uninstalled_with_leftovers, kept modified_kept): still there: plugin file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | fail_before then crash | after uninstall (ok/uninstalled_with_leftovers, kept token_file_changed_kept): still there: token_file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | fail_before then fail_before | after uninstall (denied/not_installed): still there: plugin_dir_empty",
+      "note": "F5"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | fail_before then fail_before | after uninstall (ok/uninstalled_with_leftovers, kept modified_kept): still there: plugin file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/install | fail_before then fail_before | after uninstall (ok/uninstalled_with_leftovers, kept token_file_changed_kept): still there: token_file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/uninstall | fail_before | after uninstall (denied/not_installed): still there: plugin file",
+      "note": "F2"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/uninstall | fail_before | after uninstall (denied/not_installed): still there: plugin_dir_empty",
+      "note": "F2"
+    },
+    {
+      "signature": "recovery-reaches-clean | claude/uninstall | fail_before | after uninstall (denied/not_installed): still there: token_file",
+      "note": "F2"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | crash | after uninstall (ok/uninstalled_with_leftovers, kept modified_kept): still there: skill file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | crash | after uninstall (ok/uninstalled): a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before | after uninstall (denied/not_installed): a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then crash | after uninstall (ok/uninstalled_with_leftovers, kept modified_kept): still there: skill file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then crash | after uninstall (ok/uninstalled): a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then fail_before | after uninstall (denied/not_installed): still there: skill_dir_empty",
+      "note": "F5"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then fail_before | a new empty codex config.toml was left in nothing-yet; after uninstall (denied/not_installed): still there: skill_dir_empty",
+      "note": "F4"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then fail_before | after uninstall (denied/not_installed): a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then fail_before | after uninstall (ok/uninstalled_with_leftovers, kept modified_kept): still there: skill file",
+      "note": "F3"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/install | fail_before then fail_before | after uninstall (ok/uninstalled): a new empty codex config.toml was left in nothing-yet",
+      "note": "F4"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/uninstall | fail_before | after uninstall (denied/not_installed): still there: skill file",
+      "note": "F2"
+    },
+    {
+      "signature": "recovery-reaches-clean | codex/uninstall | fail_before | after uninstall (denied/not_installed): still there: skill_dir_empty",
+      "note": "F2"
+    },
+    {
+      "signature": "uninstall-claim-is-true | claude/uninstall | fail_before | uninstall answered \"uninstalled\" and left: still there: plugin file",
+      "note": "F2"
+    },
+    {
+      "signature": "uninstall-claim-is-true | claude/uninstall | fail_before | uninstall answered \"uninstalled\" and left: still there: plugin_dir_empty",
+      "note": "F2"
+    },
+    {
+      "signature": "uninstall-claim-is-true | claude/uninstall | fail_before | uninstall answered \"uninstalled\" and left: still there: token_file",
+      "note": "F2"
+    },
+    {
+      "signature": "uninstall-claim-is-true | codex/uninstall | fail_before | uninstall answered \"uninstalled\" and left: still there: skill file",
+      "note": "F2"
+    },
+    {
+      "signature": "uninstall-claim-is-true | codex/uninstall | fail_before | uninstall answered \"uninstalled\" and left: still there: skill_dir_empty",
+      "note": "F2"
+    }
+  ]
+}
