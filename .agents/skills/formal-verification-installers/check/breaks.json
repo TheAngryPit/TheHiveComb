@@ -1,0 +1,162 @@
+[
+  {
+    "id": "journal-written-after-effects",
+    "property": "journal-covers-artifacts",
+    "host": "claude",
+    "level": "quick",
+    "what": "enroll the harness (a live token) before the installing receipt is published",
+    "edits": [
+      {
+        "file": "src/gateway/install-common.ts",
+        "find": "  try {\n    await publishReceipt(gatewayDir, receipt, false, host);\n  } catch {",
+        "replace": "  if (!options.remote) await enrollHarness(gatewayDir, { mode: \"owner_vault\", host, vaultRoot: plan.vaultReal! }, reserved);\n  try {\n    await publishReceipt(gatewayDir, receipt, false, host);\n  } catch {"
+      },
+      {
+        "file": "src/gateway/install-common.ts",
+        "find": "    if (!options.remote) await enrollHarness(gatewayDir, { mode: \"owner_vault\", host, vaultRoot: plan.vaultReal! }, reserved);\n    context.done.push(",
+        "replace": "    context.done.push("
+      }
+    ],
+    "expect": "journal-covers-artifacts \\| claude/install"
+  },
+  {
+    "id": "rollback-keeps-token-valid",
+    "property": "failure-leaves-no-residue",
+    "host": "claude",
+    "level": "quick",
+    "what": "a failed install no longer revokes the harness it enrolled",
+    "edits": [
+      {
+        "file": "src/gateway/install-common.ts",
+        "find": "    if (!options.remote) await attempt(\"harness\", async () => { await revokeHarness(gatewayDir, receipt.harness_id); });\n",
+        "replace": ""
+      }
+    ],
+    "expect": "failure-leaves-no-residue \\| claude/install .*registry entry"
+  },
+  {
+    "id": "rollback-skips-plugin-files",
+    "property": "failure-leaves-no-residue",
+    "host": "claude",
+    "level": "quick",
+    "what": "a failed Claude install leaves the plugin files it wrote",
+    "edits": [
+      {
+        "file": "src/gateway/install.ts",
+        "find": "    if (pluginReal) await attempt(\"plugin_files\", () => removeFiles(written, pluginReal!));\n",
+        "replace": ""
+      }
+    ],
+    "expect": "failure-leaves-no-residue \\| claude/install .*plugin file"
+  },
+  {
+    "id": "mcp-add-failure-ignored",
+    "property": "success-is-real",
+    "host": "claude",
+    "level": "quick",
+    "what": "install reports success although claude mcp add failed",
+    "edits": [
+      {
+        "file": "src/gateway/install.ts",
+        "find": "    if (!added.ok) throw new Error(\"mcp_add_failed\");\n",
+        "replace": ""
+      }
+    ],
+    "expect": "success-is-real \\| claude/install"
+  },
+  {
+    "id": "journal-dropped-with-cleanup-incomplete",
+    "property": "failure-keeps-journal",
+    "host": "claude",
+    "level": "full",
+    "what": "rollback deletes the receipt even when a cleanup step failed (needs a second fault during rollback)",
+    "edits": [
+      {
+        "file": "src/gateway/install-common.ts",
+        "find": "    if (incomplete.length === 0) await attempt(\"receipt\"",
+        "replace": "    await attempt(\"receipt\""
+      }
+    ],
+    "expect": "failure-keeps-journal \\| claude/install"
+  },
+  {
+    "id": "uninstall-drops-receipt-before-revoking",
+    "property": "journal-covers-artifacts",
+    "host": "claude",
+    "level": "quick",
+    "what": "uninstall deletes the receipt while the token is still registered",
+    "edits": [
+      {
+        "file": "src/gateway/install.ts",
+        "find": "  if (!receipt.remote && (await revokeHarness(gatewayDir, receipt.harness_id))) removed.push(\"harness\");",
+        "replace": "  await fs.rm(receiptPath(gatewayDir, \"claude\"), { force: true });\n  if (!receipt.remote && (await revokeHarness(gatewayDir, receipt.harness_id))) removed.push(\"harness\");"
+      },
+      {
+        "file": "src/gateway/install.ts",
+        "find": "  await fs.rm(receiptPath(gatewayDir, \"claude\"), { force: true });\n  return uninstalled(receipt, removed, kept);",
+        "replace": "  return uninstalled(receipt, removed, kept);"
+      }
+    ],
+    "expect": "journal-covers-artifacts \\| claude/uninstall"
+  },
+  {
+    "id": "codex-config-not-restored",
+    "property": "recovery-reaches-clean",
+    "host": "codex",
+    "level": "quick",
+    "what": "removing the codex table also trims the operator's trailing newline",
+    "edits": [
+      {
+        "file": "src/gateway/install-codex.ts",
+        "find": "  const rest = config.text.replace(table, \"\");",
+        "replace": "  const rest = config.text.replace(table, \"\").trimEnd();"
+      }
+    ],
+    "expect": "byte-for-byte"
+  },
+  {
+    "id": "codex-rollback-skips-config",
+    "property": "failure-leaves-no-residue",
+    "host": "codex",
+    "level": "quick",
+    "what": "a failed Codex install leaves its table in config.toml",
+    "edits": [
+      {
+        "file": "src/gateway/install-codex.ts",
+        "find": "    if (configChanged) await attempt(\"config\", () => undoConfigEntry(receipt));\n",
+        "replace": ""
+      }
+    ],
+    "expect": "failure-leaves-no-residue \\| codex/install .*config_table"
+  },
+  {
+    "id": "codex-rollback-skips-hook",
+    "property": "failure-leaves-no-residue",
+    "host": "codex",
+    "level": "quick",
+    "what": "a failed Codex install leaves its hook group and script",
+    "edits": [
+      {
+        "file": "src/gateway/install-codex.ts",
+        "find": "    if (hookStarted && receipt.hook) {",
+        "replace": "    if (hookStarted && receipt.hook && gatewayDir === \"\") {"
+      }
+    ],
+    "expect": "failure-leaves-no-residue \\| codex/install .*hook_"
+  },
+  {
+    "id": "codex-uninstall-reports-kept-table-as-removed",
+    "property": "uninstall-claim-is-true",
+    "host": "codex",
+    "level": "quick",
+    "what": "uninstall counts a config table it did not remove as removed",
+    "edits": [
+      {
+        "file": "src/gateway/install-codex.ts",
+        "find": "    if (outcome === \"changed\") kept.push(\"config_entry_changed_kept\");",
+        "replace": "    if (outcome === \"changed\") removed.push(\"config_entry\");"
+      }
+    ],
+    "expect": "uninstall-claim-is-true \\| codex/uninstall .*config_table"
+  }
+]

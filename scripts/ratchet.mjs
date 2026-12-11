@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const extraPaths = new URL("./check-paths.local.json", import.meta.url);
 const localChecks = existsSync(extraPaths) ? JSON.parse(readFileSync(extraPaths, "utf8")) : [];
-export const CHECKED_PATHS = ["src", "tests", "scripts", "integrations", ...localChecks];
+export const CHECKED_PATHS = ["src", "tests", "scripts", "integrations", ".agents/skills", ...localChecks];
 
 const BASELINE = "rules-baseline.json";
 
