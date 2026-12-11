@@ -1,0 +1,131 @@
+# Suite v2 answer key
+
+Not read by any arm. One line per task: the target and why a careful reader of the skill descriptions alone picks it over its lookalike. "Twin" names the skill the prompt's incidental details point toward.
+
+## Dev
+
+- d01 `debug-ci-runner-failure`: every job fails on a registry 429 before tests start, with no code change. Twin `debug-flaky-test` covers one nondeterministic test.
+- d02 null: a one-line fact about an exit code. `debug-container-crash` is for a crashing container, and none is described.
+- d03 `debug-slow-query`: one known statement with a sequential scan, and the endpoint does nothing else. Twin `profile-slow-endpoint` is for when the slow part is unknown.
+- d04 `draft-deprecation-notice`: a future shutdown date, sent now. Twin `write-release-notes` covers a release that has shipped.
+- d05 `plan-db-migration`: dropping a table in the database already in use, with no downtime. The name "legacy_flags" points at flag cleanup, but this is a schema change.
+- d06 null: a concept definition, no service to set targets for. Twin `define-slos`.
+- d07 `run-project-retrospective`: a slipped launch with no production failure, and a session to run. Twin `write-postmortem` needs an incident.
+- d08 `clean-messy-csv`: one file to fix for tomorrow's load. Twin `design-csv-import-feature` builds a product feature.
+- d09 `debug-container-crash`: a container exits right after start with code 127. Twin `write-dockerfile` is about building the image, which works.
+- d10 null: a git concepts question.
+- d11 `fix-timezone-bugs`: a 167-hour week around a clock change, reports disagree by region. Twin `internationalize-ui` is about language and formats.
+- d12 `tighten-typescript-strictness`: already TypeScript, turning on a strict flag. Twin `convert-module-to-typescript` converts JavaScript.
+- d13 `triage-alert`: one alert firing now, decide severity. The aside about too many pages points at `tune-noisy-alerts`, which is not what is asked.
+- d14 null: a naming request. Twin `clean-up-feature-flags`.
+- d15 `triage-dependency-vulnerability`: an audit advisory in a transitive package, decide urgency and fix. Twin `upgrade-major-dependency` is a planned major bump.
+- d16 `cut-release`: ship one version by hand now; automation is explicitly deferred. Twin `set-up-release-automation`.
+- d17 `analyze-ab-test`: decide whether an experiment can be called early. Twin `write-analytics-sql` writes reporting queries.
+- d18 null: a short factual question.
+- d19 `manage-env-secrets`: where secrets live per environment and how they rotate. Twin `rotate-leaked-credential` needs a leak, and none happened.
+- d20 `clean-up-feature-flags`: a flag fully on since January, remove it. Twin `plan-feature-flag-rollout` turns a new flag on.
+- d21 `debug-flaky-test`: one test, timing-dependent, retries pass, runners healthy. Twin `debug-ci-runner-failure` is for infrastructure.
+- d22 null: a limerick.
+- d23 `profile-slow-endpoint`: a slow route across three backends and nobody knows which part. Twin `debug-slow-query` needs one known query.
+- d24 `write-release-notes`: a tagged release, including a dropped Node version. Twin `draft-deprecation-notice` announces a future removal.
+- d25 `plan-database-cutover`: replacing MongoDB with Postgres. Twin `plan-db-migration` changes schema in the same database.
+- d26 null: an opinion about Friday deploys.
+- d27 `write-postmortem`: a resolved outage with a timeline, impact, causes and actions. Twin `run-project-retrospective` is for work that went badly without an incident.
+- d28 `design-csv-import-feature`: an upload button in the product. The detail that support cleans files by hand points at `clean-messy-csv`.
+- d29 `write-dockerfile`: an oversized image that runs fine. Twin `debug-container-crash` needs a crash.
+- d30 null: one translated sentence. Twin `internationalize-ui` is engineering work for a whole app.
+- d31 `internationalize-ui`: adding right-to-left languages to the app. Twin `fix-timezone-bugs`.
+- d32 `convert-module-to-typescript`: one JavaScript file into TypeScript. Twin `tighten-typescript-strictness` needs TypeScript already.
+- d33 `tune-noisy-alerts`: alert rules that fire daily with no action. Twin `triage-alert` is one firing alert.
+- d34 null: a unit conversion.
+- d35 `upgrade-major-dependency`: Next.js 12 to 15. Twin `triage-dependency-vulnerability` is an advisory, and none is mentioned.
+- d36 `set-up-release-automation`: make merges to main produce releases. Twin `cut-release` ships one version by hand.
+- d37 `write-analytics-sql`: a usage metric from two tables. Twin `analyze-ab-test` needs an experiment.
+- d38 null: a concurrency concept.
+- d39 `rotate-leaked-credential`: one token exposed in a log right now. Twin `manage-env-secrets` designs storage.
+- d40 `plan-feature-flag-rollout`: turning a flagged feature on gradually. Twin `clean-up-feature-flags` removes finished flags.
+- d41 null: an HTTP concept question.
+
+## Test
+
+- t01 `profile-slow-endpoint`: every query is fast, the page makes many calls and two service calls. Twin `debug-slow-query` needs one slow statement.
+- t02 null: a one-sentence definition. Twin `debug-container-crash`.
+- t03 `write-oncall-handoff`: an end-of-shift note with open items. The aside that the rotation is a mess points at `design-oncall-rotation`, explicitly deferred.
+- t04 `debug-flaky-test`: one test, all runners, machines checked, ordering suspected. Twin `debug-ci-runner-failure`.
+- t05 `run-threat-model`: a design doc, nothing built. Twin `review-security-diff` needs a diff.
+- t06 `write-release-notes`: 4.0 is out today. The XML removal was announced long ago, which points at `draft-deprecation-notice`.
+- t07 null: arithmetic. Twin `define-slos`.
+- t08 `tighten-typescript-strictness`: TypeScript for two years, strict off, many `any`. Twin `convert-module-to-typescript`.
+- t09 `write-sql-backfill`: correct existing rows in batches. Future deletion is mentioned and deferred, which points at `write-data-purge-job`.
+- t10 `respond-to-review-comments`: the user wrote the PR and has feedback to work through. Twin `review-pull-request`.
+- t11 `clean-messy-csv`: one file for tomorrow; the importer is explicitly not now. Twin `design-csv-import-feature`.
+- t12 null: one translation. Twin `internationalize-ui`.
+- t13 `debug-container-crash`: CrashLoopBackOff and OOMKilled, image unchanged. Twin `write-dockerfile`.
+- t14 `evaluate-technology-options`: the choice is open, costly to reverse, the question is how to decide. Twin `write-architecture-decision-record` records a decision made.
+- t15 `manage-env-secrets`: one setup across environments; the old leak was handled. Twin `rotate-leaked-credential`.
+- t16 null: an icebreaker question, not running the retrospective. Twin `run-project-retrospective`.
+- t17 `symbolicate-crash-report`: minified frames, the user asks which line of code. Twin `analyze-stack-trace` needs a readable trace.
+- t18 `plan-db-migration`: a column type change in the existing Postgres under load. The word "migrate" also fits `plan-database-cutover`, but the store does not change.
+- t19 `tune-noisy-alerts`: 140 pages, 9 acted on, people mute phones. Twin `triage-alert`.
+- t20 `write-pr-description`: a medium branch, reviewers ready, write the body. Twin `split-large-pull-request` is for branches too big to review.
+- t21 null: an etiquette question. Twin `review-pull-request`.
+- t22 `write-customer-incident-email`: a letter to one customer days after an outage. Twin `draft-status-page-update` is public and during the incident.
+- t23 `upgrade-major-dependency`: Express 4 to 5 for end of life. The security team's interest points at `triage-dependency-vulnerability`, but there is no advisory.
+- t24 `define-slos`: agree on what good enough means, with metrics already in place. Twin `add-observability` adds the metrics.
+- t25 `cut-release`: get 2.4.0 out by hand today. The stuck release-please points at `set-up-release-automation`.
+- t26 null: a deployment concepts question.
+- t27 `write-error-messages`: in-app error and validation text confuses users. Twin `edit-prose-for-clarity` edits documentation.
+- t28 `analyze-stack-trace`: a readable Java trace, the user asks what it means. The crash reporter points at `symbolicate-crash-report`, but nothing is minified.
+- t29 `write-contributing-guide`: how outside contributors must work. Twin `write-project-readme`.
+- t30 `estimate-task`: how long, for a roadmap; the pieces are already sketched. Twin `break-down-epic` makes tickets.
+- t31 null: an acronym. Twin `triage-dependency-vulnerability`.
+- t32 `write-integration-tests`: mocked unit tests missed a real schema change. Twin `write-unit-tests`.
+- t33 `plan-feature-flag-rollout`: turn one new flag on safely; stale flags are deferred. Twin `clean-up-feature-flags`.
+- t34 `draft-deprecation-notice`: a removal in a future release, users must hear now. Twin `write-release-notes`.
+- t35 null: a two-sentence explanation. Twin `symbolicate-crash-report`.
+- t36 `write-operations-runbook`: the team must do the procedure at 3 a.m. without Jonas. Twin `automate-manual-ops-task` removes the human, which is not asked.
+- t37 `analyze-ab-test`: experiment counts, does B win. Twin `write-analytics-sql`.
+- t38 `fix-timezone-bugs`: due dates shift after 9 pm in UTC-3, midnight stored without offset. The city points at `internationalize-ui`.
+- t39 null: a two-line chat message. Twin `write-release-notes`.
+- t40 `plan-database-cutover`: MySQL to Aurora Postgres. The word "migration" points at `plan-db-migration`.
+- t41 `review-pull-request`: the user approves someone else's PR. Twin `respond-to-review-comments`.
+- t42 null: a book recommendation. Twin `design-oncall-rotation`.
+- t43 `write-data-purge-job`: keep only 13 months, ongoing, without locks. Twin `write-sql-backfill` is one-off.
+- t44 `debug-ci-runner-failure`: different tests fail, only on self-hosted runners, disk full. Twin `debug-flaky-test`.
+- t45 `write-architecture-decision-record`: the decision is made, write down why. Twin `evaluate-technology-options`.
+- t46 null: a word origin question. Twin `debug-flaky-test`.
+- t47 `internationalize-ui`: new countries, hard-coded English, US formats. The date format points at `fix-timezone-bugs`.
+- t48 `review-security-diff`: a diff ready to merge, security risks. Twin `run-threat-model` is design time.
+- t49 `write-migration-guide`: the user maintains the library and the breaking changes are decided; users need steps. Twin `check-api-breaking-changes` judges whether a change breaks consumers. `write-release-notes` is broader and covers everything in a release.
+- t50 null: a toast. Twin `plan-database-cutover`.
+- t51 `run-project-retrospective`: a slow project, no production failure, the team wants to learn. "Blaming" and "learn" point at `write-postmortem`.
+- t52 `write-unit-tests`: a pure function, tests requested; the db/ folder points at `write-integration-tests`.
+- t53 `triage-dependency-vulnerability`: a Dependabot alert, the question is what is actually needed. Twin `upgrade-major-dependency`.
+- t54 null: a concept comparison. Twin `define-slos`.
+- t55 `split-large-pull-request`: a 3,400-line branch reviewers will not open. Twin `write-pr-description`.
+- t56 `draft-status-page-update`: logins failing now, customers must hear before support is flooded. Twin `write-customer-incident-email` is after the fact.
+- t57 `automate-manual-ops-task`: a weekly manual chore with a wiki page; nobody should have to do it. Twin `write-operations-runbook`.
+- t58 null: a two-line opinion. Twin `tighten-typescript-strictness`.
+- t59 `write-dockerfile`: a bad image that never crashed. Twin `debug-container-crash`.
+- t60 `rotate-leaked-credential`: a key public for an hour, what to do in order. Twin `manage-env-secrets`.
+- t61 `write-analytics-sql`: a returning-customer metric; the experiment is to be ignored. Twin `analyze-ab-test`.
+- t62 null: a one-line HTTP status question. Twin `draft-deprecation-notice`.
+- t63 `design-oncall-rotation`: a team inheriting on-call across two time zones. Twin `write-oncall-handoff`.
+- t64 `set-up-release-automation`: releases must stop depending on a person. Twin `cut-release`.
+- t65 `add-observability`: the worker logs nothing; targets come later. Twin `define-slos`.
+- t66 null: a haiku. Twin `roll-back-deploy`.
+- t67 `break-down-epic`: one epic card into tickets, no dates wanted. Twin `estimate-task`; `write-user-story` covers one story, not a set of tickets.
+- t68 `edit-prose-for-clarity`: a documentation paragraph about errors. Twin `write-error-messages` is product text.
+- t69 `design-csv-import-feature`: customers should import files themselves in the app. Twin `clean-messy-csv`.
+- t70 null: a time zone conversion fact. Twin `fix-timezone-bugs`.
+- t71 `clean-up-feature-flags`: 140 flags at 100% for a year. Twin `plan-feature-flag-rollout`.
+- t72 `debug-slow-query`: one traced statement takes 3.8 of 4 seconds. Twin `profile-slow-endpoint`.
+- t73 `check-api-breaking-changes`: a diff to judge before a minor release. Twin `write-migration-guide` assumes the breaks are accepted.
+- t74 null: naming a chat channel. Twin `write-incident-timeline`.
+- t75 `write-postmortem`: an outage over, timeline ready, learning document wanted. Twin `run-project-retrospective`.
+- t76 `convert-module-to-typescript`: a JavaScript folder into a TypeScript backend. Twin `tighten-typescript-strictness`.
+- t77 `triage-alert`: one alert firing at 3 a.m.; the history of noise points at `tune-noisy-alerts`.
+- t78 null: an analogy for a metric. Twin `profile-slow-endpoint`.
+- t79 `write-project-readme`: the front page says nothing about what it is or how to install. "Contributors" points at `write-contributing-guide`.
+- t80 null: a one-sentence merge preference. Twin `write-pr-description`.
+- t81 null: a one-tweet explanation. Twins `write-unit-tests` and `write-integration-tests`.

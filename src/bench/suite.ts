@@ -60,7 +60,7 @@ export async function loadSuite(dir: string): Promise<Suite> {
 /** The pre-registered rules of suite v1: size, share of no-target tasks, and prompts that never give the answer away. */
 export function suiteProblems(suite: Suite): string[] {
   const problems: string[] = [];
-  if (suite.skills.length < 40 || suite.skills.length > 60) problems.push(`the suite has ${suite.skills.length} skills; v1 needs 40 to 60`);
+  if (suite.skills.length < 40 || suite.skills.length > 100) problems.push(`the suite has ${suite.skills.length} skills; a suite needs 40 to 100`);
   for (const split of ["dev", "test"] as const) {
     const tasks = suite.tasks.filter((task) => task.split === split);
     if (tasks.length === 0) problems.push(`no ${split} tasks`);

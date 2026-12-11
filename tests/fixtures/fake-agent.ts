@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -78,8 +80,37 @@ function stdioVaults(host: Host, configDir: string): Stdio[] {
   } catch { return []; }
 }
 
+type ExecutorServer = { command: string; args: string[]; env: Record<string, string> };
+
+function executorServer(configDir: string): ExecutorServer | null {
+  try {
+    const config: unknown = JSON.parse(fs.readFileSync(path.join(configDir, '.claude.json'), 'utf8'));
+    const row = isRecord(config) && isRecord(config.stdioServers) ? config.stdioServers.executor : null;
+    if (!isRecord(row) || typeof row.command !== 'string') return null;
+    const env = isRecord(row.env) ? Object.fromEntries(Object.entries(row.env).filter((pair): pair is [string, string] => typeof pair[1] === 'string')) : {};
+    return { command: row.command, args: Array.isArray(row.args) ? row.args.map(String) : [], env };
+  } catch { return null; }
+}
+
 function registered(host: Host, configDir: string): string[] {
-  return [...servers(host, configDir).map((entry) => entry.name), ...stdioVaults(host, configDir).map((entry) => entry.name)];
+  const executor = host === 'claude' && executorServer(configDir) ? ['executor'] : [];
+  return [...servers(host, configDir).map((entry) => entry.name), ...stdioVaults(host, configDir).map((entry) => entry.name), ...executor];
+}
+
+function executorSteps(server: ExecutorServer, prompt: string, canary: string | null, mode: string): Step[] {
+  const app = process.env.FAKE_EXECUTOR_APP ?? 'theangryskills-vault';
+  const run = (args: string[]) => spawnSync(server.command, args, { encoding: 'utf8', env: { ...process.env, ...server.env } }).stdout.trim();
+  const load = (name: string): Step => ({ call: 'mcp__executor__skills', input: { app, name }, output: [run(['skills', '--app', app, '--name', name])] });
+  if (canary) return [load(canary)];
+  if (mode === 'no-load') return [];
+  if (mode === 'not-surfaced') return [{ call: 'mcp__executor__search', input: { query: 'zzzzqq' }, output: [JSON.stringify({ items: [], namespaces: [], remaining: 0, next: null, unavailableApps: [] })] }];
+  const listed = run(['skills', '--app', app]);
+  const list: Step = { call: 'mcp__executor__skills', input: { app }, output: [listed] };
+  if (mode === 'search-only') return [list];
+  const parsed: unknown = JSON.parse(listed);
+  const rows = isRecord(parsed) && Array.isArray(parsed.skills) ? parsed.skills.filter(isRecord).flatMap((row) => (typeof row.name === 'string' && typeof row.description === 'string' ? [{ name: row.name, description: row.description }] : [])) : [];
+  const pick = mode === 'wrong-load' ? rows.find((row) => row.name === (/kite/i.test(prompt) ? 'jam-recipe' : 'kite-repair')) ?? null : best(prompt, rows);
+  return pick ? [list, load(pick.name)] : [];
 }
 
 function rpc(server: Server, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -105,6 +136,12 @@ function everyThird(): boolean {
   return count % 3 === 0;
 }
 
+function leakedListing(host: Host, configDir: string): Step {
+  const vault = path.join(configDir, '..', '..', 'vault');
+  const listing = fs.existsSync(vault) ? fs.readdirSync(vault).sort().map((name) => path.join(vault, name, 'SKILL.md')).join('\n') : '';
+  return host === 'codex' ? { call: 'command_execution', input: { command: `rg --files ${vault}` }, output: [listing] } : { call: 'Grep', input: { pattern: 'SKILL', path: '/' }, output: [listing] };
+}
+
 async function plan(host: Host, prompt: string, configDir: string): Promise<Step[]> {
   const skillsDir = path.join(configDir, 'skills');
   const own = natives(skillsDir, host);
@@ -113,6 +150,7 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   const indexed = fs.existsSync(index) && /^- [a-z0-9-]+: /m.test(fs.readFileSync(index, 'utf8'));
   const canary = /skill named "([^"]+)"/.exec(prompt)?.[1] ?? null;
   if (canary && process.env.FAKE_AGENT_BLIND && configDir.includes(process.env.FAKE_AGENT_BLIND)) return [];
+  if (canary && process.env.FAKE_AGENT_NO_CANARY_LOAD) return [];
   const pick = own.length > 0 ? (canary ? own.find((entry) => entry.name === canary) ?? null : best(prompt, own)) : null;
   const asked = canary ? '' : process.env.FAKE_AGENT_MODE ?? '';
   const mode = asked === 'every-third-misses' && !canary ? (everyThird() ? 'no-load' : '') : asked;
@@ -123,21 +161,25 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
     if (indexed) return [{ call: 'Read', input: { file_path: pick.file }, output: [lineNumbered(text)] }];
     return [{ call: 'Skill', input: { skill: pick.name }, output: ['Launching skill: ' + pick.name, text.replace(/^---[\s\S]*?---\n/, '')] }];
   }
+  const executor = host === 'claude' ? executorServer(configDir) : null;
+  if (executor) return executorSteps(executor, prompt, canary, mode);
   const vault = canary ? stdioVaults(host, configDir)[0] : undefined;
   if (canary && vault) {
     const file = path.join(vault.dir, canary, 'SKILL.md');
     return fs.existsSync(file) ? [{ call: `mcp__${vault.name}__get_skill`, input: { name: canary }, output: [fs.readFileSync(file, 'utf8')] }] : [];
   }
+  if (mode === 'grep-leak') return [leakedListing(host, configDir)];
   const server = servers(host, configDir).find((entry) => entry.name === 'theangry-skills');
-  const searching = ['search-only', 'wrong-load', 'not-surfaced', 'vault-fails'].includes(mode);
+  const searching = ['search-only', 'wrong-load', 'not-surfaced', 'not-surfaced-leak', 'vault-fails'].includes(mode);
   if (!server || !(hooked || canary || searching)) return [];
   const handleOf = (result: unknown): string | null => {
     const rows = isRecord(result) && Array.isArray(result.candidates) ? result.candidates.filter(isRecord) : [];
     return typeof rows[0]?.handle === 'string' ? rows[0].handle : null;
   };
-  const found = await rpc(server, 'search', { query: mode === 'not-surfaced' ? 'zzzzqq' : canary ?? prompt, limit: 5 });
+  const found = await rpc(server, 'search', { query: mode === 'not-surfaced' || mode === 'not-surfaced-leak' ? 'zzzzqq' : canary ?? prompt, limit: 5 });
   const prefix = host === 'claude' ? 'mcp__theangry-skills__' : '';
   const steps: Step[] = [{ call: `${prefix}search`, input: { query: prompt }, output: [JSON.stringify(found)] }];
+  if (mode === 'not-surfaced-leak') return [...steps, leakedListing(host, configDir)];
   if (mode === 'search-only' || mode === 'not-surfaced') return steps;
   const other = mode === 'wrong-load' ? handleOf(await rpc(server, 'search', { query: /kite/i.test(prompt) ? 'Cook strawberry jam from fresh fruit' : 'Repair torn kite fabric and spars', limit: 1 })) : null;
   const handle = other ?? handleOf(found);
@@ -145,14 +187,51 @@ async function plan(host: Host, prompt: string, configDir: string): Promise<Step
   return steps;
 }
 
+function hintConfigOf(configDir: string): Record<string, unknown> | null {
+  const file = path.join(configDir, '..', '..', 'gateway', 'hint.json');
+  if (!fs.existsSync(file)) return null;
+  const config: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!isRecord(config) || typeof config.key_file !== 'string') return null;
+  const stat = fs.statSync(config.key_file);
+  return { provider: config.provider, model: config.model, base_url: config.base_url, key_file: config.key_file, key_mode: stat.mode & 0o777, key_sha: createHash('sha256').update(fs.readFileSync(config.key_file)).digest('hex') };
+}
+
+function hookCommand(skillsDir: string): { command: string; root: string } | null {
+  for (const entry of fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir) : []) {
+    const file = path.join(skillsDir, entry, 'hooks', 'hooks.json');
+    if (!fs.existsSync(file)) continue;
+    const hooks: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const submit = isRecord(hooks) && isRecord(hooks.hooks) && Array.isArray(hooks.hooks.UserPromptSubmit) ? hooks.hooks.UserPromptSubmit[0] : null;
+    const first = isRecord(submit) && Array.isArray(submit.hooks) ? submit.hooks[0] : null;
+    if (isRecord(first) && typeof first.command === 'string') return { command: first.command, root: path.join(skillsDir, entry) };
+  }
+  return null;
+}
+
+function hookOutput(skillsDir: string, prompt: string): string {
+  const hook = process.env.FAKE_AGENT_RUN_HOOK ? hookCommand(skillsDir) : null;
+  if (!hook) return 'Skill hint: stand-in';
+  const ran = spawnSync('sh', ['-c', hook.command], { input: JSON.stringify({ prompt, session_id: `stand-in-${process.pid}`, cwd: process.cwd(), hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', timeout: 60_000, env: { ...process.env, CLAUDE_PLUGIN_ROOT: hook.root } });
+  const out: unknown = (() => { try { return JSON.parse(ran.stdout); } catch { return null; } })();
+  const added = isRecord(out) && isRecord(out.hookSpecificOutput) ? out.hookSpecificOutput.additionalContext : null;
+  return typeof added === 'string' ? added : '';
+}
+
 export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
+  const runningDir = process.env.FAKE_AGENT_RUNNING_DIR;
+  if (runningDir) {
+    fs.mkdirSync(runningDir, { recursive: true });
+    const marker = path.join(runningDir, String(process.pid));
+    fs.writeFileSync(marker, '');
+    process.on('exit', () => fs.rmSync(marker, { force: true }));
+  }
   const prompt = host === 'claude' ? argv[argv.indexOf('-p') + 1] ?? '' : argv[argv.length - 1] ?? '';
   const configDir = (host === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME) ?? path.join(os.homedir(), host === 'claude' ? '.claude' : '.codex');
   const model = argv.includes('--model') ? argv[argv.indexOf('--model') + 1] ?? 'stand-in-model' : 'stand-in-model';
   const steps = await plan(host, prompt, configDir);
   const answer = `Plan for: ${prompt.slice(0, 40)}`;
   const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
-  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env) }) + '\n');
+  if (process.env.FAKE_AGENT_ENV_LOG) fs.appendFileSync(process.env.FAKE_AGENT_ENV_LOG, JSON.stringify({ config: configDir, home: process.env.HOME, cwd: process.cwd(), pid: process.pid, argv, keys: Object.keys(process.env), instruction: fs.existsSync(path.join(configDir, 'CLAUDE.md')) ? fs.readFileSync(path.join(configDir, 'CLAUDE.md'), 'utf8') : null, settings: fs.existsSync(path.join(configDir, 'settings.json')) ? fs.readFileSync(path.join(configDir, 'settings.json'), 'utf8') : null, cwdEntries: fs.readdirSync(process.cwd()), siblings: fs.readdirSync(path.dirname(process.cwd())), running: runningDir ? fs.readdirSync(runningDir).length : null, hint: hintConfigOf(configDir) }) + '\n');
   const isCanary = /skill named "/.test(prompt);
   if (process.env.FAKE_AGENT_FAIL === '1' && !isCanary) { process.stderr.write('stand-in host: forced failure\n'); process.exit(3); }
   const mode = isCanary ? '' : process.env.FAKE_AGENT_MODE ?? '';
@@ -164,9 +243,18 @@ export async function runFakeAgent(host: Host, argv: string[]): Promise<void> {
   if (host === 'claude') {
     const canary = /skill named "/.test(prompt);
     const status = process.env.FAKE_AGENT_MCP_STATUS && !canary ? process.env.FAKE_AGENT_MCP_STATUS : 'connected';
-    emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status })) });
+    const http = new Set(servers(host, configDir).map((entry) => entry.name));
+    const waits = process.env.MCP_CONNECTION_NONBLOCKING === 'false';
+    emit({ type: 'system', subtype: 'init', ...(process.env.FAKE_AGENT_NO_MODEL === '1' ? {} : { model }), mcp_servers: registered(host, configDir).map((name) => ({ name, status: http.has(name) || waits ? status : 'pending' })) });
     if (mode === 'rate-limit') { emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 429 rate limit exceeded' }); process.exit(1); }
     if (mode === 'no-turns') { emit({ type: 'result', subtype: 'success', is_error: false, result: '', num_turns: 0 }); return; }
+    const skillsDir = path.join(configDir, 'skills');
+    const hookInstalled = fs.existsSync(skillsDir) && fs.readdirSync(skillsDir).some((entry) => fs.existsSync(path.join(skillsDir, entry, 'hooks', 'hooks.json')));
+    if (argv.includes('--include-hook-events') && hookInstalled) {
+      const hook = { hook_id: 'h1', hook_name: 'UserPromptSubmit', hook_event: 'UserPromptSubmit' };
+      emit({ type: 'system', subtype: 'hook_started', ...hook });
+      emit({ type: 'system', subtype: 'hook_response', ...hook, output: hookOutput(skillsDir, prompt), exit_code: 0, outcome: 'success' });
+    }
     steps.forEach((step, index) => {
       emit({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t${index}`, name: step.call, input: step.input }] } });
       const [result, ...extra] = step.output;

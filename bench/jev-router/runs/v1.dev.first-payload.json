@@ -1,0 +1,62 @@
+{
+ "task": "d01",
+ "payload": {
+  "state": {
+   "request": "All our CI jobs started failing this morning while pulling node:20 from Docker Hub, with a 429 in the log. Nothing changed in our repo and the tests never even start.",
+   "skills": {
+    "debug-ci-runner-failure": "Diagnose CI jobs that fail for reasons outside the code under test: a runner out of disk or memory, network timeouts, rate-limited registries, stale caches or a changed base image. Use when many unrelated jobs or tests fail at once, failures follow one runner pool, or a pipeline breaks with no code change. Not for one test whose own logic is nondeterministic.",
+    "set-up-ci-pipeline": "Create a continuous integration pipeline for a repository from scratch: install, lint, test, build, with caching and a required check on pull requests. Use when a project has no CI or CI is a hand-run script.",
+    "speed-up-ci": "Make a slow CI pipeline faster by measuring where the time goes and cutting it: caching, parallelism, skipping unchanged work. Use when pull requests wait too long for checks.",
+    "write-pr-description": "Turn a branch's diff and commit log into a pull request description a reviewer can act on: what changed, why, how it was tested and what to look at. Use when a change is ready to open and has no description yet.",
+    "draft-status-page-update": "Write the public status page or customer email during an incident: what is affected, what we know, what we are doing, when the next update is. Use when customers are waiting for word during or right after an outage.",
+    "debug-container-crash": "Find why a container keeps crashing or restarting under Docker or Kubernetes: exit codes, OOM kills, failing probes, missing configuration or a wrong entrypoint. Use when a pod is in CrashLoopBackOff, a container exits right after it starts, or it restarts under load. Not for writing or slimming the image itself.",
+    "fix-timezone-bugs": "Find and fix bugs caused by time zones, daylight saving and mixed local and UTC timestamps. Use when dates are off by hours or a day, events run twice or not at all around clock changes, or reports disagree by region.",
+    "write-sql-backfill": "Write a safe, resumable script that fixes or fills a large number of existing rows in batches. Use when data in a big table must be corrected or populated after the fact and a single UPDATE would lock it.",
+    "write-integration-tests": "Write integration tests that run real collaborators together (a real database, HTTP stack, queue or file system) with their own setup and cleanup. Use when the risk is in how parts connect, such as SQL, migrations, serialization or contracts between services, which tests with mocks cannot catch. Not for testing one function in isolation.",
+    "debug-flaky-test": "Find why a test passes sometimes and fails sometimes and make it deterministic. Use when a test fails in CI but not locally, or fails one run in twenty."
+   }
+  },
+  "questions": {
+   "pick_a": {
+    "type": "choice",
+    "instructions": "Which of these skills is made for the work that `request` asks for?",
+    "criteria": {
+     "debug-ci-runner-failure": "Diagnose CI jobs that fail for reasons outside the code under test: a runner out of disk or memory, network timeouts, rate-limited registries, stale caches or a changed base image. Use when many unrelated jobs or tests fail at once, failures follow one runner pool, or a pipeline breaks with no code change. Not for one test whose own logic is nondeterministic.",
+     "set-up-ci-pipeline": "Create a continuous integration pipeline for a repository from scratch: install, lint, test, build, with caching and a required check on pull requests. Use when a project has no CI or CI is a hand-run script.",
+     "speed-up-ci": "Make a slow CI pipeline faster by measuring where the time goes and cutting it: caching, parallelism, skipping unchanged work. Use when pull requests wait too long for checks.",
+     "write-pr-description": "Turn a branch's diff and commit log into a pull request description a reviewer can act on: what changed, why, how it was tested and what to look at. Use when a change is ready to open and has no description yet.",
+     "draft-status-page-update": "Write the public status page or customer email during an incident: what is affected, what we know, what we are doing, when the next update is. Use when customers are waiting for word during or right after an outage.",
+     "debug-container-crash": "Find why a container keeps crashing or restarting under Docker or Kubernetes: exit codes, OOM kills, failing probes, missing configuration or a wrong entrypoint. Use when a pod is in CrashLoopBackOff, a container exits right after it starts, or it restarts under load. Not for writing or slimming the image itself.",
+     "fix-timezone-bugs": "Find and fix bugs caused by time zones, daylight saving and mixed local and UTC timestamps. Use when dates are off by hours or a day, events run twice or not at all around clock changes, or reports disagree by region.",
+     "write-sql-backfill": "Write a safe, resumable script that fixes or fills a large number of existing rows in batches. Use when data in a big table must be corrected or populated after the fact and a single UPDATE would lock it.",
+     "write-integration-tests": "Write integration tests that run real collaborators together (a real database, HTTP stack, queue or file system) with their own setup and cleanup. Use when the risk is in how parts connect, such as SQL, migrations, serialization or contracts between services, which tests with mocks cannot catch. Not for testing one function in isolation.",
+     "debug-flaky-test": "Find why a test passes sometimes and fails sometimes and make it deterministic. Use when a test fails in CI but not locally, or fails one run in twenty."
+    }
+   },
+   "pick_b": {
+    "type": "choice",
+    "instructions": "Which of these skills is made for the work that `request` asks for?",
+    "criteria": {
+     "debug-flaky-test": "Find why a test passes sometimes and fails sometimes and make it deterministic. Use when a test fails in CI but not locally, or fails one run in twenty.",
+     "write-integration-tests": "Write integration tests that run real collaborators together (a real database, HTTP stack, queue or file system) with their own setup and cleanup. Use when the risk is in how parts connect, such as SQL, migrations, serialization or contracts between services, which tests with mocks cannot catch. Not for testing one function in isolation.",
+     "write-sql-backfill": "Write a safe, resumable script that fixes or fills a large number of existing rows in batches. Use when data in a big table must be corrected or populated after the fact and a single UPDATE would lock it.",
+     "fix-timezone-bugs": "Find and fix bugs caused by time zones, daylight saving and mixed local and UTC timestamps. Use when dates are off by hours or a day, events run twice or not at all around clock changes, or reports disagree by region.",
+     "debug-container-crash": "Find why a container keeps crashing or restarting under Docker or Kubernetes: exit codes, OOM kills, failing probes, missing configuration or a wrong entrypoint. Use when a pod is in CrashLoopBackOff, a container exits right after it starts, or it restarts under load. Not for writing or slimming the image itself.",
+     "draft-status-page-update": "Write the public status page or customer email during an incident: what is affected, what we know, what we are doing, when the next update is. Use when customers are waiting for word during or right after an outage.",
+     "write-pr-description": "Turn a branch's diff and commit log into a pull request description a reviewer can act on: what changed, why, how it was tested and what to look at. Use when a change is ready to open and has no description yet.",
+     "speed-up-ci": "Make a slow CI pipeline faster by measuring where the time goes and cutting it: caching, parallelism, skipping unchanged work. Use when pull requests wait too long for checks.",
+     "set-up-ci-pipeline": "Create a continuous integration pipeline for a repository from scratch: install, lint, test, build, with caching and a required check on pull requests. Use when a project has no CI or CI is a hand-run script.",
+     "debug-ci-runner-failure": "Diagnose CI jobs that fail for reasons outside the code under test: a runner out of disk or memory, network timeouts, rate-limited registries, stale caches or a changed base image. Use when many unrelated jobs or tests fail at once, failures follow one runner pool, or a pipeline breaks with no code change. Not for one test whose own logic is nondeterministic."
+    }
+   },
+   "any_fits": {
+    "type": "noul",
+    "instructions": "Is any skill in `skills` made for the work that `request` asks for?",
+    "criteria": {
+     "true": "`request` asks the agent to carry out a task, and one of the skills in `skills` describes the procedure for that kind of task.",
+     "false": "`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for."
+    }
+   }
+  }
+ }
+}

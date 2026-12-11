@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { evaluateTypeSafe, originOf, readKey, type HintAnswer, type Seen } from "./hint.js";
@@ -10,6 +11,7 @@ import { evaluateTypeSafe, originOf, readKey, type HintAnswer, type Seen } from 
  * thresholds live here and nowhere else. It is off until `preload.json` exists in the gateway folder.
  */
 export const preloadConfigFile = "preload.json";
+export const preloadLedgerFile = "preload.jsonl";
 export const preloadRubric = "preload-v4";
 export const preloadThresholds = { fit: 0.7, noFit: 0.3, pick: 0.7 } as const;
 export const preloadBodyChars = 8_000;
@@ -26,12 +28,24 @@ const anyCriteria = {
 
 export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string };
 export type PreloadSkill = { name: string; full: string };
-export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "already_seen";
+export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "already_seen" | "already_preloaded";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
   | { status: "preload"; skill: string; text: string; p_fit: number; p_pick: number; model: string }
   | { status: "no"; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
   | { status: "error"; reason: string };
+export type PreloadRow = {
+  at: string;
+  harness: string;
+  prompt_sha256: string;
+  decision: "preload" | "no" | "error";
+  skill: string | null;
+  p_fit: number | null;
+  p_pick: number | null;
+  why: string | null;
+  reason: string | null;
+  ms: number;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const round = (value: number) => Math.round(value * 1000) / 1000;
@@ -218,6 +232,21 @@ export async function runPreload(input: { gatewayDir: string; message: string; s
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
   return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen });
+}
+
+/**
+ * Appends the decision the gateway finally returned to `preload.jsonl` in the gateway folder: the time, the harness, a hash of the prompt
+ * (never its text), the decision and why. Best effort: a ledger that cannot be written never changes an answer.
+ */
+export async function recordPreload(gatewayDir: string, outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): Promise<void> {
+  await fs.appendFile(path.join(gatewayDir, preloadLedgerFile), `${JSON.stringify(preloadRow(outcome, meta))}\n`, { mode: 0o600 }).catch(() => undefined);
+}
+
+function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): PreloadRow {
+  const base = { at: new Date().toISOString(), harness: meta.harness, prompt_sha256: createHash("sha256").update(meta.message).digest("hex"), ms: meta.ms };
+  if (outcome.status === "preload") return { ...base, decision: "preload", skill: outcome.skill, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: "preload", reason: null };
+  if (outcome.status === "no") return { ...base, decision: "no", skill: null, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: outcome.why, reason: null };
+  return { ...base, decision: "error", skill: null, p_fit: null, p_pick: null, why: null, reason: outcome.reason };
 }
 
 /**

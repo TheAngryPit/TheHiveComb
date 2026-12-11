@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
-import { preloadAnswer, preloadBudgetMs, preloadedLedger, runPreload } from "./preload.js";
+import { preloadAnswer, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill, VaultSkill } from "../vault/skills.js";
 
@@ -297,6 +297,12 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         const chosen = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
         const repeated = chosen !== null && preloadedSkills.has(work.harness, request.run, chosen.folder, await work.vault.bundleRevision(chosen).catch(() => null));
         const skill = repeated ? null : chosen;
+        if (preloaded !== null) {
+          const final: PreloadOutcome = preloaded.status !== "preload" || skill ? preloaded
+            : repeated ? { status: "no", why: "already_preloaded", p_fit: preloaded.p_fit, p_pick: preloaded.p_pick }
+              : { status: "error", reason: "skill_unreadable" };
+          await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
+        }
         if (preloaded?.status === "preload" && skill) {
           result = preloadAnswer(preloaded);
           receipts.push({ vault: work.vault, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });

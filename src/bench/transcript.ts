@@ -1,7 +1,11 @@
-import { isRecord, type HostId, type Skill } from "./types.js";
+import { isRecord, type HostId, type PreloadRecord, type Skill } from "./types.js";
+
+/** What one tool call returned, with the name of the call that returned it. */
+export type CallResult = { call: string; output: string };
 
 export type Parsed = {
   outputs: string[];
+  results: CallResult[];
   calls: string[];
   toolCalls: number;
   answer: string;
@@ -12,10 +16,12 @@ export type Parsed = {
   turns: number;
   tokens: number | null;
   mcpServers: Array<{ name: string; status: string }> | null;
+  hookFired: boolean | null;
+  hookOutputs: string[];
   failedCalls: Array<{ call: string; message: string }>;
 };
 
-const blank = (): Parsed => ({ outputs: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, failedCalls: [] });
+const blank = (): Parsed => ({ outputs: [], results: [], calls: [], toolCalls: 0, answer: "", model: null, failed: null, ended: false, maxTurns: false, turns: 0, tokens: null, mcpServers: null, hookFired: null, hookOutputs: [], failedCalls: [] });
 
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
@@ -52,10 +58,16 @@ function isStatusPayload(text: string): boolean {
 
 function parseClaude(events: unknown[]): Parsed {
   const parsed = blank();
+  parsed.hookFired = false;
   let lastAssistant = "";
-  const names = new Map<string, string>();
+  const callNames = new Map<string, string>();
   for (const event of events) {
     if (!isRecord(event)) continue;
+    if (event.type === "system" && (event.subtype === "hook_started" || event.subtype === "hook_response")) parsed.hookFired = true;
+    if (event.type === "system" && event.subtype === "hook_response") {
+      const printed = typeof event.output === "string" ? event.output : typeof event.stdout === "string" ? event.stdout : "";
+      if (printed !== "") parsed.hookOutputs.push(printed);
+    }
     if (event.type === "system" && typeof event.model === "string") parsed.model = event.model;
     if (event.type === "system" && event.subtype === "init" && Array.isArray(event.mcp_servers)) {
       parsed.mcpServers = event.mcp_servers.filter(isRecord).map((server) => ({ name: String(server.name), status: String(server.status) }));
@@ -69,16 +81,17 @@ function parseClaude(events: unknown[]): Parsed {
       for (const block of content.filter(isRecord)) if (block.type === "tool_use") {
         parsed.toolCalls += 1;
         parsed.calls.push(String(block.name));
-        if (typeof block.id === "string") names.set(block.id, String(block.name));
+        if (typeof block.id === "string") callNames.set(block.id, String(block.name));
       }
     }
     if (event.type === "user") {
       if (typeof message?.content === "string") parsed.outputs.push(message.content);
       for (const block of content.filter(isRecord)) {
         if (block.type === "tool_result") {
-          parsed.outputs.push(blockText(block.content));
-          const full = blockText(block.content);
-          if (block.is_error === true && !isStatusPayload(full)) parsed.failedCalls.push({ call: names.get(String(block.tool_use_id)) ?? "unknown", message: full.slice(0, 200) });
+          const output = blockText(block.content);
+          parsed.outputs.push(output);
+          parsed.results.push({ call: callNames.get(String(block.tool_use_id)) ?? "", output });
+          if (block.is_error === true && !isStatusPayload(output)) parsed.failedCalls.push({ call: callNames.get(String(block.tool_use_id)) ?? "unknown", message: output.slice(0, 200) });
         } else if (block.type === "text") parsed.outputs.push(blockText(block));
       }
     }
@@ -118,19 +131,39 @@ function parseCodex(events: unknown[]): Parsed {
       parsed.toolCalls += 1;
       const call = item.type === "mcp_tool_call" && typeof item.server === "string" && typeof item.tool === "string" ? `mcp__${item.server}__${item.tool}` : item.type;
       parsed.calls.push(call);
+      const returned = (output: string) => { parsed.outputs.push(output); parsed.results.push({ call, output }); };
       if (item.type === "mcp_tool_call" && (item.status === "failed" || (item.error !== undefined && item.error !== null))) {
         const message = isRecord(item.error) && typeof item.error.message === "string" ? item.error.message : typeof item.error === "string" ? item.error : "the call failed";
         const answers = [message, isRecord(item.result) ? blockText(item.result.content) : "", isRecord(item.result) && item.result.structured_content != null ? JSON.stringify(item.result.structured_content) : ""];
         if (!answers.some(isStatusPayload)) parsed.failedCalls.push({ call, message: message.slice(0, 200) });
       }
-      if (typeof item.aggregated_output === "string") parsed.outputs.push(item.aggregated_output);
+      if (typeof item.aggregated_output === "string") returned(item.aggregated_output);
       if (isRecord(item.result)) {
-        parsed.outputs.push(blockText(item.result.content));
-        if (item.result.structured_content !== undefined && item.result.structured_content !== null) parsed.outputs.push(JSON.stringify(item.result.structured_content));
+        returned(blockText(item.result.content));
+        if (item.result.structured_content !== undefined && item.result.structured_content !== null) returned(JSON.stringify(item.result.structured_content));
       }
     }
   }
   return parsed;
+}
+
+const preloadHeader = /^Preloaded skill: (.+?) \(p_fit ([0-9.]+), p_pick ([0-9.]+)\)\./m;
+
+const hookContext = (printed: string): string => {
+  try {
+    const row: unknown = JSON.parse(printed);
+    const context = isRecord(row) && isRecord(row.hookSpecificOutput) ? row.hookSpecificOutput.additionalContext : null;
+    return typeof context === "string" ? context : printed;
+  } catch { return printed; }
+};
+
+/** The skill a hook preloaded, read from the header line the gateway puts first in the hook's output; null when no hook output carries one. */
+export function preloadFrom(hookOutputs: string[]): PreloadRecord | null {
+  for (const printed of hookOutputs) {
+    const found = preloadHeader.exec(hookContext(printed));
+    if (found?.[1] !== undefined && found[2] !== undefined && found[3] !== undefined) return { skill: found[1], p_fit: Number(found[2]), p_pick: Number(found[3]) };
+  }
+  return null;
 }
 
 export function parseTranscript(host: HostId, text: string): Parsed {
