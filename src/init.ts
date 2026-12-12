@@ -1,15 +1,17 @@
 import { spawn } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { defaultLabel, defaultLaunchAgentsDir, enableAutostart, type AutostartResult } from "./gateway/autostart.js";
 import type { TargetOptions } from "./gateway/cli.js";
 import { interactiveSearchDirs, resolveHostBinary } from "./gateway/host-binary.js";
-import { chosenHome, type InstallResult } from "./gateway/install-common.js";
-import { enrollHarness, prepareGatewayDir, readRegistry, revokeHarness } from "./gateway/registry.js";
+import { claudeRegistrationProblem, installClaude, planClaudeInstall } from "./gateway/install.js";
+import { codexRegistrationProblem, installCodex, planCodexInstall } from "./gateway/install-codex.js";
+import { enrollHarness, findHarness, hashToken, prepareGatewayDir, readRegistry, revokeHarness } from "./gateway/registry.js";
 import { commandLine, serveArgs } from "./gateway/serve-command.js";
 import { backgroundPidFile } from "./gateway/stop.js";
 import { hostHome } from "./home.js";
+import { defaultMcpName } from "./gateway/router-skill.js";
 
 const schema = "thehivecomb.init.v1";
 const connectable = ["claude", "codex"] as const;
@@ -26,8 +28,8 @@ type Options = {
   hosts: Connectable[]; claudeBin: string | null; claudeConfigDir: string | null; codexBin: string | null; codexHome: string | null;
 };
 type Vault = { root: string; created: boolean; source: "flag" | "registry" | "sample"; plan?: string };
-type Gateway = { mode: "already_running" | "autostart" | "background" | "would_start" | "failed"; url: string; pid?: number; note?: string; autostart?: Record<string, unknown> };
-type Host = { status: "connected" | "already_connected" | "would_connect" | "not_found" | "failed" | "found_not_changed"; reason?: string; next?: string; bin?: string };
+type Gateway = { mode: "already_running" | "unverified" | "autostart" | "background" | "would_start" | "failed"; url: string; pid?: number; note?: string; autostart?: Record<string, unknown> };
+type Host = { status: "connected" | "already_connected" | "would_connect" | "not_found" | "failed" | "unverified" | "found_not_changed"; reason?: string; next?: string; bin?: string };
 type Check = { status: "ok" | "failed" | "skipped"; query: string; loaded?: string; reason?: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -98,7 +100,7 @@ async function chooseVault(options: Options): Promise<Vault> {
 async function startGateway(options: Options): Promise<Gateway> {
   const url = `http://127.0.0.1:${options.port}/mcp`;
   const serve = commandLine(await serveArgs(options.gatewayDir, options.port));
-  if (await answers(options.port)) return { mode: "already_running", url };
+  if (await answers(options.port)) return { mode: options.dryRun ? "unverified" : "already_running", url };
   if (options.dryRun) return { mode: "would_start", url, note: `would start the gateway at login with launchd, or else in the background with: ${serve}` };
   const autostart: AutostartResult = await enableAutostart({ gatewayDir: options.gatewayDir, port: options.port, label: options.label, launchAgentsDir: options.launchAgentsDir, cliPath: path.resolve(process.argv[1] ?? "") }, true);
   if (autostart.status === "ok") return { mode: "autostart", url, note: "starts again at every login" };
@@ -117,44 +119,99 @@ async function startGateway(options: Options): Promise<Gateway> {
   };
 }
 
-async function installedVault(gatewayDir: string, target: Connectable): Promise<string | null> {
-  const receipt: unknown = JSON.parse(await fs.readFile(path.join(gatewayDir, "installs", `${target}.json`), "utf8").catch(() => "null"));
-  const id = isRecord(receipt) && typeof receipt.harness_id === "string" ? receipt.harness_id : null;
-  return (await readRegistry(gatewayDir)).find((entry) => entry.id === id)?.vault_root ?? null;
+type ConnectionPlan = Awaited<ReturnType<typeof planClaudeInstall | typeof planCodexInstall>>;
+
+async function readLocalFile(file: string, privateToken: boolean): Promise<string | null> {
+  const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (!handle) return null;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.uid !== process.getuid?.()) return null;
+    if (privateToken && ((stat.mode & 0o077) !== 0 || stat.size > 66)) return null;
+    return await handle.readFile("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
 }
 
-async function connect(target: Connectable, options: Options, vault: Vault): Promise<Host> {
+async function claudeConfiguration(home: string | null, url: string, token: string): Promise<string | null> {
+  const raw = await readLocalFile(path.join(home ?? hostHome(), ".claude.json"), false);
+  if (raw === null) return "host_registration_missing";
+  let config: unknown;
+  try { config = JSON.parse(raw); } catch { return "claude_config_invalid"; }
+  if (!isRecord(config) || !isRecord(config.mcpServers)) return "claude_config_invalid";
+  const server = config.mcpServers[defaultMcpName];
+  if (!isRecord(server)) return "host_registration_missing";
+  if (server.type !== "http" || server.url !== url || !isRecord(server.headers)) return "host_registration_changed";
+  const authorization = server.headers.Authorization ?? server.headers.authorization;
+  return authorization === `Bearer ${token}` ? null : "host_token_changed";
+}
+
+function hostCommands(target: Connectable, bin: string, options: Options, vault: Vault, home: string | null) {
+  const homeArg = target === "claude" ? "--claude-config-dir" : "--codex-home";
+  const env = target === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+  const prefix = [...(home === null && process.env[env] ? ["env", "-u", env] : []), "thehivecomb"];
+  const flags = ["--gateway-dir", options.gatewayDir, `--${target}-bin`, bin, ...(home ? [homeArg, home] : []), "--json"];
+  const uninstall = commandLine([...prefix, "v2", "gateway", "uninstall", "--target", target, ...flags]);
+  const retry = commandLine([...prefix, "init", "--hosts", target, "--vault-root", vault.root, "--port", String(options.port),
+    "--label", options.label, "--launch-agents-dir", options.launchAgentsDir, ...flags]);
+  return { uninstall, retry };
+}
+
+async function verifyInstalled(plan: ConnectionPlan, options: Options, vault: Vault, bin: string): Promise<Host> {
+  const receipt = plan.existing;
+  if (!receipt || receipt === "invalid" || receipt.state !== "installed" || receipt.mcp_name !== defaultMcpName) {
+    return { status: "failed", reason: "receipt_invalid", bin };
+  }
+  const target = receipt.target;
+  const home = receipt.target === "claude" ? receipt.claude_config_dir : receipt.codex_home;
+  const { uninstall, retry } = hostCommands(target, bin, options, vault, home);
+  const fail = (reason: string, next = `${uninstall} && ${retry}`): Host => ({ status: "failed", reason, bin, next });
+  if (home !== plan.effective) {
+    const existing = home ?? path.join(hostHome(), target === "claude" ? ".claude" : ".codex");
+    return fail(`${target}_home_mismatch`, `The existing ${hostNames[target]} install uses ${existing}. To check it, run: ${retry}`);
+  }
+  if (receipt.url !== plan.url) return fail("gateway_port_mismatch");
+  const file = path.join(options.gatewayDir, "installs", `${target}.token`);
+  const token = (await readLocalFile(file, true))?.trim();
+  if (!token || !/^[0-9a-f]{64}$/.test(token) || hashToken(token) !== receipt.token_sha256) return fail("host_token_missing_or_changed");
+  const entry = await findHarness(options.gatewayDir, token).catch(() => null);
+  if (!entry || entry.id !== receipt.harness_id || entry.host !== target) return fail("gateway_registration_missing");
+  if (entry.vault_root !== plan.vaultReal) return fail("connected_to_another_vault", `${hostNames[target]} still reads ${entry.vault_root}. To switch it: ${uninstall} && ${retry}`);
+  const problem = receipt.target === "claude"
+    ? await claudeConfiguration(home, plan.url, token) ?? (options.dryRun ? null : claudeRegistrationProblem(bin, receipt))
+    : await codexRegistrationProblem(bin, receipt, options.dryRun);
+  if (problem) return fail(problem);
+  if (options.dryRun) return { status: "unverified", reason: "host_configuration_unverified", bin, next: `To check the connection, run: ${retry}` };
+  const proof = await checkSkill(options.port, vault, token);
+  return proof.status === "ok" ? { status: "already_connected", bin } : fail(proof.reason ?? "load_failed");
+}
+
+async function connect(target: Connectable, options: Options, vault: Vault, gatewayUnverified: boolean): Promise<Host> {
   const bin = target === "claude" ? options.claudeBin ?? await resolveHostBinary("claude", interactiveSearchDirs()) : options.codexBin ?? await resolveHostBinary("codex", interactiveSearchDirs());
   if (!bin) return { status: "not_found", next: `install ${hostNames[target]} and run init again` };
-  const receipt = path.join(options.gatewayDir, "installs", `${target}.json`);
-  if (options.dryRun) return { status: (await fs.stat(receipt).then(() => true, () => false)) ? "already_connected" : "would_connect", bin };
   const install: TargetOptions = {
     gatewayDir: options.gatewayDir, vaultRoot: vault.root, port: options.port, remote: null,
     claudeConfigDir: options.claudeConfigDir, claudeBin: target === "claude" ? bin : null, codexHome: options.codexHome, codexBin: target === "codex" ? bin : null,
     openclawState: null, openclawBin: null, hermesHome: null, hermesBin: null,
     serveCommand: commandLine(await serveArgs(options.gatewayDir, options.port)),
   };
-  const run: (options: TargetOptions, apply: boolean) => Promise<InstallResult> = target === "claude"
-    ? (await import("./gateway/install.js")).installClaude
-    : (await import("./gateway/install-codex.js")).installCodex;
-  const result = await run(install, true);
-  if (result.status === "ok") return { status: "connected", bin };
-  if (result.reason === "already_installed") {
-    const connectedTo = await installedVault(options.gatewayDir, target);
-    if (connectedTo && connectedTo !== await fs.realpath(vault.root)) {
-      const home = target === "claude" ? chosenHome(options.claudeConfigDir, process.env.CLAUDE_CONFIG_DIR) : chosenHome(options.codexHome, process.env.CODEX_HOME);
-      const hostArgs = [`--${target}-bin`, bin, ...(home ? [target === "claude" ? "--claude-config-dir" : "--codex-home", home] : [])];
-      const gatewayArgs = ["--gateway-dir", options.gatewayDir];
-      const uninstall = commandLine(["thehivecomb", "v2", "gateway", "uninstall", "--target", target, ...gatewayArgs, ...hostArgs, "--json"]);
-      const retry = commandLine([
-        "thehivecomb", "init", "--hosts", target, "--vault-root", vault.root, ...gatewayArgs, "--port", String(options.port),
-        "--label", options.label, "--launch-agents-dir", options.launchAgentsDir, ...hostArgs, ...(options.json ? ["--json"] : []),
-      ]);
-      return { status: "failed", reason: "connected_to_another_vault", bin, next: `${hostNames[target]} still reads ${connectedTo}. To switch it: ${uninstall} && ${retry}` };
-    }
-    return { status: "already_connected", bin };
+  const plan = target === "claude" ? await planClaudeInstall(install) : await planCodexInstall(install, "files");
+  if (plan.state === "already_installed") return verifyInstalled(plan, options, vault, bin);
+  const { uninstall, retry } = hostCommands(target, bin, options, vault, plan.effective);
+  if (plan.state !== "ready") {
+    const next = plan.state === "incomplete_install" ? `${uninstall} && ${retry}` : `Review ${hostNames[target]} settings before retrying: ${retry}`;
+    return { status: "failed", reason: plan.state, bin, next };
   }
-  return { status: "failed", reason: result.reason, bin, next: typeof result.next === "string" ? result.next : `run: ${commandLine(["thehivecomb", "v2", "gateway", "install", "--target", target, "--gateway-dir", options.gatewayDir, "--vault-root", vault.root, "--port", String(options.port), "--json", "--apply"])}` };
+  if (options.dryRun) {
+    if (gatewayUnverified) return { status: "unverified", reason: "gateway_unverified", bin, next: `Run without --dry-run to verify the gateway before connecting ${hostNames[target]}.` };
+    return { status: "would_connect", bin };
+  }
+  const result = target === "claude" ? await installClaude(install, true) : await installCodex(install, true);
+  if (result.status === "ok") return { status: "connected", bin };
+  return { status: "failed", reason: result.reason, bin, next: typeof result.next === "string" ? result.next : retry };
 }
 
 async function report(target: (typeof reportOnly)[number], options: Options, vault: Vault): Promise<Host | null> {
@@ -171,7 +228,7 @@ async function firstSkill(root: string): Promise<string | null> {
 
 async function call(port: number, token: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown> | number> {
   const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
-    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    method: "POST", signal: AbortSignal.timeout(10_000), headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   });
   if (!response.ok) return response.status;
@@ -180,24 +237,32 @@ async function call(port: number, token: string, name: string, args: Record<stri
   return isRecord(content) ? content : 0;
 }
 
-async function check(options: Options, vault: Vault): Promise<Check> {
+async function checkSkill(port: number, vault: Vault, token: string): Promise<Check> {
   const skill = vault.source === "sample" ? "meeting-checklist" : await firstSkill(vault.root);
   if (!skill) return { status: "failed", query: "", reason: "vault_has_no_skills" };
   const query = skill.replace(/[-_]+/g, " ");
-  if (options.dryRun) return { status: "skipped", query };
-  const vaultReal = await fs.realpath(vault.root);
-  const { entry, token } = await enrollHarness(options.gatewayDir, { mode: "owner_vault", host: "init-check", vaultRoot: vaultReal });
   try {
-    const found = await call(options.port, token, "search", { query, limit: 5 });
+    const found = await call(port, token, "search", { query, limit: 5 });
     if (typeof found === "number") return { status: "failed", query, reason: found === 401 ? "port_answers_for_another_gateway" : `search_http_${found}` };
     const candidates = Array.isArray(found.candidates) ? found.candidates.filter(isRecord) : [];
     const top = candidates.find((candidate) => candidate.name === skill) ?? candidates[0];
     if (!top || typeof top.handle !== "string") return { status: "failed", query, reason: "search_found_nothing" };
-    const loaded = await call(options.port, token, "load", { handle: top.handle });
-    if (typeof loaded === "number" || loaded.status !== "ok" || typeof loaded.name !== "string") return { status: "failed", query, reason: "load_failed" };
+    const loaded = await call(port, token, "load", { handle: top.handle });
+    if (typeof loaded === "number" || loaded.status !== "ok" || typeof loaded.name !== "string" || loaded.name !== top.name) {
+      return { status: "failed", query, reason: "load_failed" };
+    }
     return { status: "ok", query, loaded: loaded.name };
   } catch {
     return { status: "failed", query, reason: "gateway_unreachable" };
+  }
+}
+
+async function check(options: Options, vault: Vault): Promise<Check> {
+  if (options.dryRun) return { status: "skipped", query: "" };
+  const vaultRoot = await fs.realpath(vault.root);
+  const { entry, token } = await enrollHarness(options.gatewayDir, { mode: "owner_vault", host: "init-check", vaultRoot });
+  try {
+    return await checkSkill(options.port, vault, token);
   } finally {
     await revokeHarness(options.gatewayDir, entry.id);
   }
@@ -209,6 +274,7 @@ function summary(result: { status: string; vault: Vault; gateway: Gateway; hosts
   lines.push(`  Vault        ${vault}`);
   const gateway = {
     already_running: `already running at ${result.gateway.url}`,
+    unverified: `a listener answered at ${result.gateway.url}; dry run did not verify it`,
     autostart: `started at ${result.gateway.url}; it starts again at every login`,
     background: `running in the background at ${result.gateway.url}${result.gateway.pid ? ` (pid ${result.gateway.pid})` : ""}`,
     would_start: `would start at ${result.gateway.url}`,
@@ -218,7 +284,7 @@ function summary(result: { status: string; vault: Vault; gateway: Gateway; hosts
   if (result.gateway.note && result.gateway.mode !== "autostart") lines.push(`               ${result.gateway.note}`);
   for (const [target, host] of Object.entries(result.hosts)) {
     const label = (hostNames[target] ?? target).padEnd(12);
-    const text = { connected: "connected", already_connected: "already connected", would_connect: "would connect", not_found: "not found on this machine", failed: `not connected (${host.reason ?? "failed"})`, found_not_changed: "found, left unchanged" }[host.status];
+    const text = { connected: "connected", already_connected: "already connected", would_connect: "would connect", not_found: "not found on this machine", failed: `not connected (${host.reason ?? "failed"})`, unverified: `not checked (${host.reason ?? "unverified"})`, found_not_changed: "found, left unchanged" }[host.status];
     lines.push(`  ${label} ${text}`);
     if (host.next && host.status !== "not_found") lines.push(`               ${host.status === "found_not_changed" ? "To connect it: " : ""}${host.next}`);
   }
@@ -243,21 +309,26 @@ export async function runInit(argv: string[]): Promise<number> {
     return 1;
   }
   const gateway = await startGateway(options);
+  const proof: Check = gateway.mode === "failed" ? { status: "failed", query: "", reason: "gateway_not_running" } : await check(options, vault);
   const hosts: Record<string, Host> = {};
-  if (gateway.mode !== "failed") for (const target of options.hosts) hosts[target] = await connect(target, options, vault);
+  if (gateway.mode !== "failed" && (options.dryRun || proof.status === "ok")) {
+    for (const target of options.hosts) hosts[target] = await connect(target, options, vault, gateway.mode === "unverified");
+  }
   for (const target of reportOnly) {
     const found = await report(target, options, vault);
     if (found) hosts[target] = found;
   }
-  const proof: Check = gateway.mode === "failed" ? { status: "failed", query: "", reason: "gateway_not_running" } : await check(options, vault);
   const connected = options.hosts.filter((target) => ["connected", "already_connected", "would_connect"].includes(hosts[target]?.status ?? ""));
+  const hostFailures = options.hosts.some((target) => hosts[target]?.status === "failed");
+  const hostNeedsAttention = options.hosts.some((target) => ["failed", "unverified"].includes(hosts[target]?.status ?? ""));
   const status = options.dryRun ? "preview"
     : gateway.mode === "failed" || proof.status !== "ok" ? "failed"
     : connected.length === 0 || connected.length < options.hosts.filter((target) => hosts[target]?.status !== "not_found").length ? "degraded" : "ok";
   const reason = status === "preview" ? "nothing_changed" : gateway.mode === "failed" ? "gateway_not_running" : proof.status !== "ok" ? "check_failed"
-    : connected.length === 0 ? "no_host_connected" : status === "degraded" ? "some_hosts_failed" : "ready";
+    : hostFailures ? "some_hosts_failed" : connected.length === 0 ? "no_host_connected" : status === "degraded" ? "some_hosts_failed" : "ready";
   const firstSkillName = proof.loaded ?? (vault.source === "sample" ? "meeting-checklist" : "a skill from your vault");
   const next = status === "ok" ? `Next: open a new ${connected.map((target) => hostNames[target]).join(" or ")} session and ask it to find and load ${firstSkillName} from TheHiveComb.`
+    : status === "preview" && hostNeedsAttention ? "Review the host line above and use its verification or recovery command."
     : status === "preview" ? "Run again without --dry-run to do it."
     : reason === "no_host_connected" ? "No agent host was connected. Install Claude Code or Codex, then run thehivecomb init again."
     : "Fix the line marked above, then run thehivecomb init again. It only repeats what is missing.";

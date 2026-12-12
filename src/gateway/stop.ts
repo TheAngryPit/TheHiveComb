@@ -18,6 +18,13 @@ function alive(pid: number): boolean {
   }
 }
 
+async function exited(pid: number): Promise<boolean> {
+  if (!alive(pid)) return true;
+  if (process.platform !== "linux") return false;
+  const status = await fs.readFile(`/proc/${pid}/status`, "utf8").catch(() => "");
+  return /^State:\s+Z\b/m.test(status);
+}
+
 const realPath = (folder: string) => fs.realpath(folder).catch(() => path.resolve(folder));
 
 async function procCommandLine(pid: number): Promise<string | null> {
@@ -65,8 +72,8 @@ async function stopBackground(gatewayDir: string): Promise<Background> {
   }
   if (whose === "other_gateway") return { state: "not_ours", pid };
   try { process.kill(pid, "SIGTERM"); } catch { }
-  for (let i = 0; i < 100 && alive(pid); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-  if (alive(pid)) return { state: "did_not_stop", pid };
+  for (let i = 0; i < 100 && !(await exited(pid)); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+  if (!(await exited(pid))) return { state: "did_not_stop", pid };
   await forget();
   return { state: "stopped", pid };
 }
