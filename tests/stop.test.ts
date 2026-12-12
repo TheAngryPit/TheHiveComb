@@ -52,10 +52,10 @@ function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-function assertExited(pid: number) {
+async function assertExited(pid: number) {
   if (process.platform === 'linux' && alive(pid)) {
-    const state = spawnSync('ps', ['-p', String(pid), '-o', 'stat='], { encoding: 'utf8' });
-    if (state.status === 0 && state.stdout.trim().startsWith('Z')) return;
+    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    if (/^\d+ \(.*\) Z /s.test(stat)) return;
   }
   assert.equal(alive(pid), false);
 }
@@ -106,7 +106,7 @@ test('stop ends a gateway that init started in the background, and a second stop
   assert.equal(first.body.reason, 'gateway_stopped');
   assert.deepEqual(first.body.background, { state: 'stopped', pid });
   assert.equal(await answers(machine.port), false, 'the port is free again');
-  assertExited(pid);
+  await assertExited(pid);
   assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
 
   const second = stop(machine);
@@ -129,7 +129,7 @@ test('stop ends a gateway that init started through another spelling of the same
   assert.equal(result.exit, 0, JSON.stringify(result.body));
   assert.equal(result.body.reason, 'gateway_stopped', JSON.stringify(result.body));
   assert.equal(await answers(machine.port), false, 'the port is free again');
-  assertExited(pid);
+  await assertExited(pid);
 });
 
 test('stop succeeds after the gateway exits even while its parent has not reaped it', { skip: process.platform !== 'linux' }, async (t) => {
@@ -142,7 +142,7 @@ test('stop succeeds after the gateway exits even while its parent has not reaped
   await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
   const result = stop(machine);
   assert.equal(result.body.reason, 'gateway_stopped', JSON.stringify(result.body));
-  assertExited(pid);
+  await assertExited(pid);
   assert.equal(await answers(port), false);
   assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
   assert.equal(stop(machine).body.reason, 'nothing_to_stop');
