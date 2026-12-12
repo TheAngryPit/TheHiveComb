@@ -237,10 +237,11 @@ async function call(port: number, token: string, name: string, args: Record<stri
   return isRecord(content) ? content : 0;
 }
 
-async function checkSkill(port: number, vault: Vault, token: string): Promise<Check> {
+async function checkSkill(port: number, vault: Vault, token: string | null): Promise<Check> {
   const skill = vault.source === "sample" ? "meeting-checklist" : await firstSkill(vault.root);
   if (!skill) return { status: "failed", query: "", reason: "vault_has_no_skills" };
   const query = skill.replace(/[-_]+/g, " ");
+  if (token === null) return { status: "skipped", query };
   try {
     const found = await call(port, token, "search", { query, limit: 5 });
     if (typeof found === "number") return { status: "failed", query, reason: found === 401 ? "port_answers_for_another_gateway" : `search_http_${found}` };
@@ -258,7 +259,7 @@ async function checkSkill(port: number, vault: Vault, token: string): Promise<Ch
 }
 
 async function check(options: Options, vault: Vault): Promise<Check> {
-  if (options.dryRun) return { status: "skipped", query: "" };
+  if (options.dryRun) return checkSkill(options.port, vault, null);
   const vaultRoot = await fs.realpath(vault.root);
   const { entry, token } = await enrollHarness(options.gatewayDir, { mode: "owner_vault", host: "init-check", vaultRoot });
   try {
