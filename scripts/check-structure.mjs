@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const repoRoot = path.resolve(import.meta.dirname, "..");
 
 const nameLengthBounds = (text) => {
   const lines = text.split("\n");

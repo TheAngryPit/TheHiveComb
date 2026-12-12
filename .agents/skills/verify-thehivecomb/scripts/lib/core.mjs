@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-export const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../..");
+export const repoRoot = path.resolve(import.meta.dirname, "../../../../..");
 export const cliJs = path.join(repoRoot, "dist/src/cli.js");
 export const launcher = path.join(repoRoot, "bin/thehivecomb");
 export const realHome = os.userInfo().homedir;

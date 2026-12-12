@@ -45,6 +45,12 @@ jobs:
       - name: Check the packed OpenClaw plugin installs and loads
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npm run check:plugin
+      - name: Install the packed CLI offline and exercise both command names
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:package
+      - name: Check installer recovery after interrupted writes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:installers
       - name: Run portable tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash

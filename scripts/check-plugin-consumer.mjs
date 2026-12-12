@@ -1,43 +1,26 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempDisposableSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { installConsumer, pluginFiles } from "./package-consumer.mjs";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const pluginRoot = path.join(repoRoot, "integrations/openclaw");
+const pluginRoot = path.resolve(import.meta.dirname, "../integrations/openclaw");
 const packageName = "thehivecomb";
 const pluginId = "theangry-skills";
-const shippedFiles = ["package.json", "openclaw.plugin.json", "index.js", "hint.js", "skills/skill-vault/SKILL.md"];
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const sorted = (list) => [...list].sort();
 
-const work = mkdtempSync(path.join(os.tmpdir(), "plugin-consumer-"));
-const env = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toLowerCase().startsWith("npm_"))),
-  npm_config_cache: path.join(work, "npm-cache"),
-  npm_config_update_notifier: "false",
-};
-const npmCli = /\.[cm]?js$/.test(process.env.npm_execpath ?? "") ? process.env.npm_execpath : undefined;
-const npm = (args, cwd) =>
-  execFileSync(npmCli ? process.execPath : "npm", npmCli ? [npmCli, ...args] : args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-
+using work = mkdtempDisposableSync(path.join(os.tmpdir(), "plugin-consumer-"));
+const { consumer, packed } = installConsumer(pluginRoot, work.path);
 const realFetch = globalThis.fetch;
 const networkCalls = [];
 
 try {
-  const packed = JSON.parse(npm(["pack", "--json", "--ignore-scripts", "--pack-destination", work], pluginRoot))[0];
   const packedPaths = packed.files.map((file) => file.path);
-  assert.deepEqual(sorted(packedPaths), sorted([...shippedFiles, "README.md"]), "the tarball must hold exactly the shipped files: check \"files\" in integrations/openclaw/package.json");
-  for (const file of shippedFiles) assert.ok(packedPaths.includes(file), `npm pack left ${file} out of the tarball: add it to the plugin folder or to "files" in integrations/openclaw/package.json`);
-
-  const consumer = path.join(work, "consumer");
-  mkdirSync(consumer);
-  writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: "plugin-consumer", version: "0.0.0", private: true }));
-  npm(["install", "--offline", "--no-audit", "--no-fund", "--ignore-scripts", path.join(work, packed.filename)], consumer);
+  assert.deepEqual(sorted(packedPaths), sorted(pluginFiles), "the tarball must hold exactly the shipped files: check \"files\" in integrations/openclaw/package.json");
 
   const installed = path.join(consumer, "node_modules", packageName);
   assert.ok(existsSync(installed), `installing the tarball put nothing at node_modules/${packageName}: the package name in integrations/openclaw/package.json must be "${packageName}"`);
@@ -83,5 +66,4 @@ try {
   process.stdout.write(`installed ${path.basename(packed.filename)} into a fresh folder: ${pkg.name} ${pkg.version}, plugin ${manifest.id}, entry ${pkg.openclaw.extensions[0]}, tools ${sorted(manifest.contracts.tools).join(" ")}, hooks ${sorted(hooks).join(" ")}, no network calls\n`);
 } finally {
   globalThis.fetch = realFetch;
-  rmSync(work, { recursive: true, force: true });
 }

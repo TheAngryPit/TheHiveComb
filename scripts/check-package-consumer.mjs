@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { accessSync, constants, mkdtempDisposableSync, readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { installConsumer, pluginFiles } from "./package-consumer.mjs";
+
+using work = mkdtempDisposableSync(path.join(os.tmpdir(), "thehivecomb-package-"));
+const { consumer, env, packed } = installConsumer(path.resolve(import.meta.dirname, ".."), work.path);
+const installed = path.join(consumer, "node_modules", "thehivecomb");
+const run = (bin, ...args) => execFileSync(path.join(consumer, "node_modules", ".bin", bin), args, { cwd: consumer, env, encoding: "utf8" });
+
+assert.match(run("thehivecomb", "--help"), /thehivecomb init/);
+assert.match(run("theangry-skills", "bench", "suite", "--suite", "v1"), /^v1:/);
+assert.match(run("thehivecomb", "bench", "suite", "--suite", "v2"), /^v2:/);
+accessSync(path.join(installed, "scripts/set-typesafe-key.sh"), constants.X_OK);
+for (const file of pluginFiles) {
+  accessSync(path.join(installed, "integrations/openclaw", file));
+}
+const readme = readFileSync(path.join(installed, "README.md"), "utf8");
+for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(installed, target));
+process.stdout.write(`installed ${packed.filename} offline: both CLI names, both benchmark suites, plugin files and README links OK\n`);
