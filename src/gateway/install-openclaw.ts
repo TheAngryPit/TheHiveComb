@@ -14,7 +14,6 @@ import { routerSkillName } from "./router-skill.js";
  * the native plugin (integrations/openclaw)
  * in a folder of its own under the gateway folder and links OpenClaw to it:
  *   openclaw plugins install --link --force --accept-capabilities <folder>   (without both flags OpenClaw cancels: a local path is outside ClawHub review)
- *   openclaw config set plugins.entries.theangry-skills.config.<key> <value>
  *   openclaw plugins enable theangry-skills
  * and checks the result with `openclaw plugins inspect theangry-skills --json` and `openclaw config get`. The token is kept in a
  * private file the plugin reads, never in openclaw.json. `openclaw plugins uninstall --force` removes the plugin settings, install

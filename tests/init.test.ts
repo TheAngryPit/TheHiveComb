@@ -78,30 +78,6 @@ async function cleanMachine(t: TestContext): Promise<Machine> {
   return machine;
 }
 
-async function reportClaudeStatus(machine: Machine, status: string | null, exit: number): Promise<void> {
-  const bin = path.join(machine.scratch, 'bin', 'claude');
-  const realBin = path.join(machine.scratch, 'bin', 'claude-real');
-  await fs.rename(bin, realBin);
-  machine.env.FAKE_CLAUDE_REAL = realBin;
-  machine.env.FAKE_CLAUDE_STATUS = status ?? '__missing__';
-  machine.env.FAKE_CLAUDE_GET_EXIT = String(exit);
-  await fs.writeFile(bin, `#!/bin/sh
-if [ "$1" = mcp ] && [ "$2" = get ]; then
-  "$FAKE_CLAUDE_REAL" "$@" > "$FAKE_CLAUDE_OUTPUT"
-  code=$?
-  if [ "$FAKE_CLAUDE_STATUS" = __missing__ ]; then
-    sed '/^  Status:/d' "$FAKE_CLAUDE_OUTPUT"
-  else
-    sed "s/^  Status: .*/  Status: $FAKE_CLAUDE_STATUS/" "$FAKE_CLAUDE_OUTPUT"
-  fi
-  if [ "$FAKE_CLAUDE_GET_EXIT" != 0 ]; then exit "$FAKE_CLAUDE_GET_EXIT"; fi
-  exit "$code"
-fi
-exec "$FAKE_CLAUDE_REAL" "$@"
-`, { mode: 0o700 });
-  machine.env.FAKE_CLAUDE_OUTPUT = path.join(machine.scratch, 'claude-output.txt');
-}
-
 function init(machine: Machine, extra: string[] = [], json = true) {
   const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'init',
     '--gateway-dir', machine.gateway, '--port', String(machine.port), '--label', machine.label, '--launch-agents-dir', machine.agents,
@@ -159,7 +135,8 @@ test('init does not report Claude connected on the first install unless its stat
   ] as const) {
     await t.test(label, async (subtest) => {
       const machine = await cleanMachine(subtest);
-      await reportClaudeStatus(machine, status, exit);
+      machine.env.FAKE_CLAUDE_STATUS = status ?? '';
+      machine.env.FAKE_CLAUDE_GET_EXIT = String(exit);
       const run = init(machine);
       assert.equal(run.exit, 1, run.stdout + run.stderr);
       const body = report(run.stdout);
@@ -219,10 +196,7 @@ test('a dry run with an existing vault can plan a fresh Codex install without st
 test('Claude reporting Disconnected cannot pass as Connected on repeat init', async (t) => {
   const machine = await cleanMachine(t);
   assert.equal(init(machine, ['--hosts', 'claude']).exit, 0);
-  const bin = path.join(machine.scratch, 'bin', 'claude');
-  await fs.writeFile(bin, `#!/bin/sh
-printf '%s\\n' 'Status: Disconnected' 'URL: http://127.0.0.1:${machine.port}/mcp' 'Authorization: [REDACTED]'
-`);
+  machine.env.FAKE_CLAUDE_STATUS = 'Disconnected';
   const checked = init(machine, ['--hosts', 'claude']);
   assert.equal(checked.exit, 1, checked.stdout);
   assert.equal(field(report(checked.stdout), 'hosts', 'claude', 'reason'), 'host_registration_unavailable');
