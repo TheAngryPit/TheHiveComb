@@ -45,6 +45,12 @@ const tokenFileFor = (gatewayDir: string) => path.join(gatewayDir, "installs", t
 /** Claude Code's default config lives elsewhere than CLAUDE_CONFIG_DIR/.claude.json, so for the default the variable must be absent. */
 const runClaude = (bin: string, args: string[], effective: string | null, env?: NodeJS.ProcessEnv | null) => runHost(bin, args, { CLAUDE_CONFIG_DIR: effective }, 60_000, env ?? process.env);
 
+function claudeMcpHealth(result: ReturnType<typeof runClaude>): { status: string; connected: boolean } {
+  const status = /^\s*Status:[ \t]*(.+?)\s*$/im.exec(result.stdout)?.[1]?.trim() ?? "unknown";
+  const connected = result.ok && /^\s*Status:[ \t]*[✓✔]?[ \t]*Connected\s*$/im.test(result.stdout);
+  return { status, connected };
+}
+
 /** Strict: a receipt is data from disk, and what uninstall deletes is decided from it. */
 function parseReceipt(text: string): Receipt {
   return parseReceiptFor(text, receiptSchema, "claude", (row, str) => {
@@ -135,13 +141,13 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
     },
     fields: () => ({ plugin_dir: plan.pluginDir, files: plan.files.map((file) => ({ path: file.path, sha256: hashToken(file.content) })), claude_config_dir: plan.effective, token_file: plan.tokenFile }),
     installed: ({ bin }) => {
-      const health = runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective, options.hostEnv).text;
-      const mcpStatus = /Status:\s*(.+)/.exec(health)?.[1]?.trim() ?? "unknown";
+      const health = claudeMcpHealth(runClaude(bin, ["mcp", "get", plan.mcpName], plan.effective, options.hostEnv));
+      const mcpStatus = health.status;
       const common = {
         plugin_dir: plan.pluginDir, token_file: plan.tokenFile, mcp_name: plan.mcpName, url: plan.url,
         mcp_status: mcpStatus, governed: false, certified: false, serve_command: options.serveCommand,
       };
-      if (/fail/i.test(mcpStatus)) {
+      if (!health.connected) {
         return {
           ...common, status: "degraded", reason: "installed_gateway_unreachable",
           next: options.remote
@@ -172,7 +178,7 @@ export function claudeRegistrationProblem(bin: string, receipt: Receipt): string
   const result = runClaude(bin, ["mcp", "get", receipt.mcp_name], receipt.claude_config_dir);
   if (!result.ok) return "host_registration_missing";
   if (!registrationUnchanged(result.stdout, receipt)) return "host_registration_changed";
-  return /^\s*Status:[ \t]*[✓✔]?[ \t]*Connected\s*$/im.test(result.stdout) ? null : "host_registration_unavailable";
+  return claudeMcpHealth(result).connected ? null : "host_registration_unavailable";
 }
 
 function serverAbsent(bin: string, receipt: Receipt): boolean {
