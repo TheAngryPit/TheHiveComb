@@ -177,6 +177,7 @@ test('a repeat dry run records no usage and never claims a live host connection'
   const preview = report(init(machine, ['--dry-run']).stdout);
   assert.equal(store.count(), activity, 'preview does not issue a load with the installed identity');
   assert.equal(field(preview, 'check', 'status'), 'skipped');
+  assert.equal(field(preview, 'check', 'query'), 'meeting checklist');
   assert.deepEqual(await calls(), before);
   for (const host of ['claude', 'codex']) assert.equal(field(preview, 'hosts', host, 'status'), 'unverified');
 });
@@ -187,6 +188,9 @@ test('a dry run with an existing vault can plan a fresh Codex install without st
   await fs.mkdir(path.join(vault, 'brief'), { recursive: true });
   await fs.writeFile(path.join(vault, 'brief', 'SKILL.md'), '---\nname: brief\ndescription: Write a short brief\n---\n# Brief\n');
   const preview = report(init(machine, ['--dry-run', '--vault-root', vault, '--hosts', 'codex']).stdout);
+  assert.equal(field(preview, 'check', 'query'), 'brief');
+  const plain = init(machine, ['--dry-run', '--vault-root', vault, '--hosts', 'codex'], false);
+  assert.match(plain.stdout, /would search "brief" and load the top match/);
   assert.equal(field(preview, 'hosts', 'codex', 'status'), 'would_connect', JSON.stringify(preview));
   assert.equal(await exists(path.join(machine.scratch, 'codex.log')), false);
   assert.equal(await exists(machine.gateway), false);
