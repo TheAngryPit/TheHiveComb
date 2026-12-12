@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { shellQuote } from '../src/gateway/router-skill.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { cli } from './fixtures/gateway.js';
 
@@ -49,7 +50,7 @@ test('the hint hook and the serve command run node by its PATH name, which survi
   await fs.mkdir(claudeHome);
   const bin = path.join(base, 'claude');
   await fs.writeFile(bin, fakeClaudeSource(process.execPath), { mode: 0o755 });
-  const stable = path.join(base, 'stable-bin');
+  const stable = path.join(base, 'stable bin');
   await fs.mkdir(stable);
   await fs.symlink(await fs.realpath(process.execPath), path.join(stable, 'node'));
   const stableNode = path.join(stable, 'node');
@@ -59,7 +60,7 @@ test('the hint hook and the serve command run node by its PATH name, which survi
   { encoding: 'utf8', env: { ...process.env, PATH: `${stable}${path.delimiter}${process.env.PATH ?? ''}` } });
   const body: unknown = JSON.parse(child.stdout);
   assert.ok(body !== null && typeof body === 'object' && 'serve_command' in body && typeof body.serve_command === 'string', child.stdout);
-  assert.ok(body.serve_command.startsWith(`${stableNode} `), body.serve_command);
+  assert.ok(body.serve_command.startsWith(`${shellQuote(stableNode)} `), body.serve_command);
   const hooks = await fs.readFile(path.join(claudeHome, 'skills', 'theangry-skills', 'hooks', 'hooks.json'), 'utf8');
-  assert.ok(hooks.includes(`"command": "${stableNode} `), hooks);
+  assert.ok(hooks.includes(`"command": "${shellQuote(stableNode)} `), hooks);
 });

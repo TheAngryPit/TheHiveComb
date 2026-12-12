@@ -30,6 +30,8 @@ For pull requests from a `release/` branch in this repository, the host installa
 
 From the public checkout, run the portable suite in Bash after building. It uses fixture hosts and does not run the real launchd integration test. Leave the real-host tests disabled.
 
+Use the system temporary directory outside any checkout. The benchmark refuses to start below a repository, host settings or an instruction file such as `AGENTS.md`, since those would influence its results.
+
 ```bash
 (
   unset THEANGRY_REAL_OPENCLAW THEANGRY_REAL_HERMES

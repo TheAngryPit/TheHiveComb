@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { shellQuote } from '../src/gateway/router-skill.js';
 
 async function unusedPort(): Promise<number> {
   await using server = net.createServer().listen(0, '127.0.0.1');
@@ -87,7 +88,7 @@ test('a refused launchd bootstrap names launchctl exit code and stderr and the c
   await Promise.all([home, bin].map((dir) => fs.mkdir(dir)));
   await fs.writeFile(path.join(bin, 'launchctl'), refusingLaunchctl, { mode: 0o700 });
   const label = `com.theangryskills.gateway.${path.basename(scratch)}`;
-  const gateway = path.join(scratch, 'gateway');
+  const gateway = path.join(scratch, 'my gateway');
   const agents = path.join(home, 'Library', 'LaunchAgents');
   const port = await unusedPort();
   const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'v2', 'gateway', 'autostart',
@@ -99,7 +100,7 @@ test('a refused launchd bootstrap names launchctl exit code and stderr and the c
   assert.ok(body !== null && typeof body === 'object' && 'reason' in body && body.reason === 'launchctl_bootstrap_failed', child.stdout);
   assert.ok('launchctl_exit' in body && body.launchctl_exit === 5);
   assert.ok('launchctl_stderr' in body && body.launchctl_stderr === 'Bootstrap failed: 5: Input/output error');
-  assert.ok('next' in body && typeof body.next === 'string' && body.next.includes(`v2 gateway serve --gateway-dir ${gateway} --port ${port} --json`), String('next' in body && body.next));
+  assert.ok('next' in body && typeof body.next === 'string' && body.next.includes(`v2 gateway serve --gateway-dir ${shellQuote(gateway)} --port ${port} --json`), String('next' in body && body.next));
   assert.equal('log' in body, false, 'no log is named: launchd never ran the job, so it never wrote one');
   assert.equal(await fs.stat(path.join(agents, `${label}.plist`)).then(() => true, () => false), false, 'the agent file is rolled back');
 });
