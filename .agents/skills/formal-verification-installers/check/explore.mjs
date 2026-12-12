@@ -102,13 +102,8 @@ async function exercise(host, scenario, phase, schedule, expected) {
 
     const recovered = await host.uninstall(world).catch((error) => ({ status: "threw", reason: error.message }));
     const final = host.snapshot(world);
-    const toldKept = phase === "uninstall" && !thrown && !crashed && result?.status === "ok" && Array.isArray(result.kept) && result.kept.length > 0;
-    const leftovers = toldKept
-      ? [...final.registry.map((entry) => `a live token is still registered (${entry.slice(0, 8)})`), ...(final.configProblem ? [final.configProblem] : [])]
-      : dirty(final);
-    if (toldKept) {
-      if (leftovers.length > 0) record("recovery-reaches-clean", `uninstall told the operator it kept ${result.kept.join(", ")} but ${leftovers.join("; ")}`);
-    } else if (leftovers.length > 0 || !["ok", "denied"].includes(recovered.status) || (recovered.status === "denied" && recovered.reason !== "not_installed") || (recovered.kept && recovered.kept.length > 0)) {
+    const leftovers = dirty(final);
+    if (leftovers.length > 0 || !["ok", "denied"].includes(recovered.status) || (recovered.status === "denied" && recovered.reason !== "not_installed") || (recovered.kept && recovered.kept.length > 0)) {
       record("recovery-reaches-clean", `after uninstall (${recovered.status}/${recovered.reason}${recovered.kept?.length ? `, kept ${recovered.kept.join(", ")}` : ""}): ${leftovers.length ? leftovers.join("; ") : "nothing else left"}`);
     }
     return { violations, diverged, trace, crashed };

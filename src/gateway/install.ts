@@ -1,9 +1,9 @@
-import { constants, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { hostHome } from "../home.js";
 import { resolveHostBinary } from "./host-binary.js";
 import { commandLine } from "./serve-command.js";
-import { chosenHome, createFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, plainDirectory, readReceipt, receiptPath, removeFiles, removeTokenFile, resolveLanding, runHost, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
+import { chosenHome, createStagedFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, readReceipt, receiptPath, removeManagedFiles, removeTokenFile, resolveLanding, runHost, uninstallFiles, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
 import { exists } from "./owned-file.js";
 import { hashToken, revokeHarness } from "./registry.js";
 import { claudePluginFiles, defaultMcpName, legacyClaudePluginFiles, pluginName } from "./router-skill.js";
@@ -86,7 +86,7 @@ export async function planClaudeInstall(options: InstallOptions) {
     { kind: "run_command", description: "Register the gateway as a user-scope HTTP MCP server in Claude Code", detail: command.join(" ") },
     { kind: "write_receipt", description: "Record what was installed so it can be undone", detail: receiptPath(path.resolve(options.gatewayDir), "claude") },
   ];
-  return { mcpName, effective, pluginDir, tokenFile, files, skillText, hookText: files.find((file) => file.path === "hooks/hint.mjs")!.content, url, changes, state, vaultReal, bin: options.claudeBin ?? await resolveHostBinary("claude") };
+  return { mcpName, effective, pluginDir, tokenFile, files, skillText, hookText: files.find((file) => file.path === "hooks/hint.mjs")!.content, url, changes, state, existing, vaultReal, bin: options.claudeBin ?? await resolveHostBinary("claude") };
 }
 
 /** Without `apply` this only describes the changes. With it, every step is undone again if a later one fails. */
@@ -95,7 +95,7 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
   const written: string[] = [];
   let pluginReal: string | null = null;
   let mcpAdded = false;
-  const steps = async ({ bin, token, done }: InstallRun<Receipt>) => {
+  const steps = async ({ bin, token, done, receipt }: InstallRun<Receipt>) => {
     // Write through the resolved real path, checked once more here: a symlink swapped in afterwards cannot redirect the writes.
     await fs.mkdir(path.dirname(plan.pluginDir), { recursive: true });
     const skillsReal = await fs.realpath(path.dirname(plan.pluginDir));
@@ -105,12 +105,11 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
     for (const file of plan.files) {
       const target = path.join(pluginReal, file.path);
       await fs.mkdir(path.dirname(target), { recursive: true });
-      const handle = await fs.open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, file.mode);
+      await createStagedFile(target, file.content, file.mode, receipt.token_sha256);
       written.push(target);
-      try { await handle.writeFile(file.content); } finally { await handle.close(); }
     }
     done.push("write_plugin");
-    await createFile(plan.tokenFile, `${token}\n`, 0o600);
+    await createStagedFile(plan.tokenFile, `${token}\n`, 0o600, receipt.token_sha256);
     done.push("write_token_file");
     const added = runClaude(bin, ["mcp", "add", "--scope", "user", "--transport", "http", plan.mcpName, plan.url, "--header", `Authorization: Bearer ${token}`], plan.effective, options.hostEnv);
     if (!added.ok) throw new Error("mcp_add_failed");
@@ -124,8 +123,8 @@ export async function installClaude(options: InstallOptions, apply: boolean): Pr
       if (there.ok && registrationUnchanged(there.text, receipt)) mcpAdded = true;
     }
     if (mcpAdded) await attempt("mcp_server", () => { if (!runClaude(bin, ["mcp", "remove", plan.mcpName, "--scope", "user"], plan.effective, options.hostEnv).ok) throw new Error("x"); });
-    await attempt("token_file", async () => { if ((await removeTokenFile(plan.tokenFile, receipt.token_sha256)) === "kept") throw new Error("token_file_changed"); });
-    if (pluginReal) await attempt("plugin_files", () => removeFiles(written, pluginReal!));
+    await attempt("token_file", async () => { if ((await removeTokenFile(plan.tokenFile, receipt.token_sha256, receipt.state === "installing")) === "kept") throw new Error("token_file_changed"); });
+    if (pluginReal) await attempt("plugin_files", () => removeManagedFiles(written, pluginReal!, receipt));
   };
   return installGateway<Receipt>({
     host: "claude", schema: receiptSchema, options, apply, plan, steps, rollback,
@@ -169,6 +168,13 @@ function registrationUnchanged(text: string, receipt: Receipt): boolean {
   return shown !== undefined && hashToken(shown) === receipt.token_sha256;
 }
 
+export function claudeRegistrationProblem(bin: string, receipt: Receipt): string | null {
+  const result = runClaude(bin, ["mcp", "get", receipt.mcp_name], receipt.claude_config_dir);
+  if (!result.ok) return "host_registration_missing";
+  if (!registrationUnchanged(result.stdout, receipt)) return "host_registration_changed";
+  return /^\s*Status:[ \t]*[✓✔]?[ \t]*Connected\s*$/im.test(result.stdout) ? null : "host_registration_unavailable";
+}
+
 function serverAbsent(bin: string, receipt: Receipt): boolean {
   const listed = runClaude(bin, ["mcp", "list"], receipt.claude_config_dir);
   return listed.ok && !listed.text.split("\n").some((line) => line.startsWith(`${receipt.mcp_name}: `));
@@ -198,30 +204,18 @@ export async function uninstallClaude(options: InstallOptions): Promise<InstallR
   else if (runClaude(bin, ["mcp", "remove", receipt.mcp_name, "--scope", "user"], receipt.claude_config_dir).ok) removed.push("mcp_server");
   else kept.push("mcp_server_not_removed");
 
-  const pluginReal = await plainDirectory(receipt.plugin_dir);
-  if (!pluginReal && await exists(receipt.plugin_dir)) kept.push("plugin_dir_redirected_kept");
-  const intact: string[] = [];
-  for (const file of receipt.files) {
-    if (!pluginReal) break;
-    const target = path.join(pluginReal, file.path);
-    // A regular file, reached without a symlink anywhere below the plugin folder, whose content is still what was installed.
-    const stat = await fs.lstat(target).catch(() => null);
-    if (!stat) continue;
-    const real = await fs.realpath(target).catch(() => null);
-    if (!stat.isFile() || real !== target) { kept.push(`not_a_plain_file_kept:${file.path}`); continue; }
-    const content = await fs.readFile(target).catch(() => null);
-    if (content !== null && hashToken(content) === file.sha256) intact.push(target); else kept.push(`modified_kept:${file.path}`);
-  }
-  if (pluginReal) {
-    await removeFiles(intact, pluginReal);
-    removed.push(await exists(pluginReal) ? "plugin_files_unmodified" : "plugin");
-  } else if (!kept.includes("plugin_dir_redirected_kept")) removed.push("plugin_already_gone");
+  await uninstallFiles(receipt.plugin_dir, "plugin", receipt, removed, kept);
 
   if (!receipt.remote && (await revokeHarness(gatewayDir, receipt.harness_id))) removed.push("harness");
   if (receipt.token_file !== undefined) {
-    const token = await removeTokenFile(receipt.token_file, receipt.token_sha256);
-    if (token === "removed") removed.push("token_file"); else if (token === "gone") removed.push("token_file_already_gone"); else kept.push("token_file_changed_kept");
+    try {
+      const token = await removeTokenFile(receipt.token_file, receipt.token_sha256, receipt.state === "installing");
+      if (token === "removed") removed.push("token_file"); else if (token === "gone") removed.push("token_file_already_gone"); else kept.push("token_file_changed_kept");
+    } catch { kept.push("token_file_unreadable_kept"); }
   }
-  await fs.rm(receiptPath(gatewayDir, "claude"), { force: true });
+  if (kept.length === 0) {
+    try { await fs.rm(receiptPath(gatewayDir, "claude"), { force: true }); }
+    catch { kept.push("receipt_not_removed"); }
+  }
   return uninstalled(receipt, removed, kept);
 }

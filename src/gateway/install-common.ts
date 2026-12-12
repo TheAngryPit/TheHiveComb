@@ -100,6 +100,7 @@ export function receiptPath(gatewayDir: string, target: string): string {
 }
 
 export const isSha256 = (value: string) => /^[0-9a-f]{64}$/.test(value);
+const isMissingError = (error: unknown) => error instanceof Error && "code" in error && error.code === "ENOENT";
 
 /** What every install receipt has: the first five fields and the last four (the target's own sit between them). */
 export type ReceiptCommon = {
@@ -185,11 +186,15 @@ export function overlapsVault(landing: string, vaultReal: string): boolean {
  * ours to delete), so anything else is null.
  */
 export async function plainDirectory(dir: string): Promise<string | null> {
-  const stat = await fs.lstat(dir).catch(() => null);
-  if (!stat || !stat.isDirectory() || stat.isSymbolicLink()) return null;
-  const parent = await fs.realpath(path.dirname(dir)).catch(() => null);
-  const real = await fs.realpath(dir).catch(() => null);
-  return parent && real && real === path.join(parent, path.basename(dir)) ? real : null;
+  return inspectDirectory(dir).catch(() => null);
+}
+
+async function inspectDirectory(dir: string): Promise<string | null> {
+  const stat = await fs.lstat(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) return null;
+  const parent = await fs.realpath(path.dirname(dir));
+  const real = await fs.realpath(dir);
+  return real === path.join(parent, path.basename(dir)) ? real : null;
 }
 
 /** Writes `bytes` to a file that must not exist yet; whatever a failed write leaves is removed again (the file is this call's own). */
@@ -203,14 +208,94 @@ export async function createFile(file: string, bytes: Buffer | string, mode: num
   }
 }
 
+export const stagedFileFor = (file: string, id: string) => `${file}.theangry-${id}.tmp`;
+
+export async function createStagedFile(file: string, bytes: Buffer | string, mode: number, id: string): Promise<void> {
+  const temporary = stagedFileFor(file, id);
+  const handle = await fs.open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode);
+  try {
+    try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+    await fs.link(temporary, file);
+  } catch (error) {
+    const [staged, target] = await Promise.all([
+      fs.lstat(temporary).catch(() => null),
+      fs.lstat(file).catch(() => null),
+    ]);
+    if (staged && target && staged.dev === target.dev && staged.ino === target.ino) await fs.unlink(file).catch(() => undefined);
+    await fs.unlink(temporary).catch(() => undefined);
+    throw error;
+  }
+  await fs.unlink(temporary);
+}
+
 /** Removes a token file while it still holds the token whose hash the receipt recorded; anything else there is not ours. */
-export async function removeTokenFile(file: string, tokenSha256: string): Promise<"removed" | "gone" | "kept"> {
-  const stat = await fs.lstat(file).catch(() => null);
-  if (!stat) return "gone";
-  const content = stat.isFile() ? await fs.readFile(file, "utf8").catch(() => null) : null;
-  if (content === null || hashToken(content.trim()) !== tokenSha256) return "kept";
-  await fs.unlink(file);
-  return "removed";
+export async function removeTokenFile(file: string, tokenSha256: string, installing = false): Promise<"removed" | "gone" | "kept"> {
+  if (installing && await removeToken(stagedFileFor(file, tokenSha256), tokenSha256, true) === "kept") return "kept";
+  return removeToken(file, tokenSha256, false);
+}
+
+async function removeToken(file: string, tokenSha256: string, staged: boolean): Promise<"removed" | "gone" | "kept"> {
+  try {
+    if (!(await fs.lstat(file)).isFile()) return "kept";
+    const content = await fs.readFile(file, "utf8");
+    if (hashToken(content.trim()) !== tokenSha256 && !(staged && content === "")) return "kept";
+    await fs.unlink(file);
+    return "removed";
+  } catch (error) {
+    if (isMissingError(error)) return "gone";
+    throw error;
+  }
+}
+
+type FileReceipt = ReceiptCommon & { files: Array<{ path: string; sha256: string }> };
+
+export async function removeManagedFiles(files: string[], root: string, receipt: FileReceipt): Promise<void> {
+  for (const file of files) await fs.rm(file, { force: true });
+  const parents = new Set(receipt.files.map((file) => path.dirname(path.join(root, file.path))));
+  parents.add(root);
+  for (const dir of [...parents].sort((a, b) => b.length - a.length)) {
+    try { await fs.rmdir(dir); } catch (error) { if (!isMissingError(error)) throw error; }
+  }
+}
+
+export async function uninstallFiles(dir: string, part: "plugin" | "skill", receipt: FileReceipt, removed: string[], kept: string[]): Promise<void> {
+  let root: string | null;
+  try {
+    root = await inspectDirectory(dir);
+  } catch (error) {
+    if (isMissingError(error)) removed.push(`${part}_already_gone`);
+    else kept.push(`${part}_dir_unreadable_kept`);
+    return;
+  }
+  if (root === null) {
+    kept.push(`${part}_dir_redirected_kept`);
+    return;
+  }
+  const intact: string[] = [];
+  for (const file of receipt.files) {
+    const target = path.join(root, file.path);
+    const candidates = receipt.state === "installing" ? [target, stagedFileFor(target, receipt.token_sha256)] : [target];
+    for (const candidate of candidates) {
+      try {
+        const stat = await fs.lstat(candidate);
+        if (!stat.isFile() || await fs.realpath(candidate) !== candidate) {
+          kept.push(`not_a_plain_file_kept:${file.path}`);
+          continue;
+        }
+        const content = await fs.readFile(candidate);
+        if (hashToken(content) === file.sha256 || (candidate !== target && content.length === 0)) intact.push(candidate);
+        else kept.push(`modified_kept:${file.path}`);
+      } catch (error) {
+        if (!isMissingError(error)) kept.push(`file_unreadable_kept:${file.path}`);
+      }
+    }
+  }
+  try {
+    await removeManagedFiles(intact, root, receipt);
+    removed.push(part);
+  } catch {
+    kept.push(`${part}_cleanup_incomplete`);
+  }
 }
 
 /** Removes the given files, then any directory under `root` they leave empty, then `root` itself if it is empty. */

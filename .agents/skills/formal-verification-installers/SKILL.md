@@ -46,6 +46,7 @@ Tool: Node 26 (CI pins 26.14.0). Run in a disposable box. This is bounded fault-
 ```
 npm run build
 node --test .agents/skills/formal-verification-installers/check/config-oracles.test.mjs
+node --test .agents/skills/formal-verification-installers/check/regressions.test.mjs
 node .agents/skills/formal-verification-installers/check/run.mjs
 ```
 
@@ -110,13 +111,13 @@ Historical baseline: `6a9f16d` (TheHiveComb `main`). Do not treat its known find
 
 | Code | What the check covers |
 | --- | --- |
-| `src/gateway/install-common.ts` | `installGateway` and `runInstall` (journal, enroll, steps, publish, rollback order), `publishReceipt`, `removeReceiptIfOurs`, `createFile`, `removeTokenFile`, `removeFiles`, `plainDirectory`, `openUninstall`, `uninstalled` |
+| `src/gateway/install-common.ts` | `installGateway` and `runInstall` (journal, enroll, steps, publish, rollback order), `publishReceipt`, `removeReceiptIfOurs`, `createFile`, `createStagedFile`, `stagedFileFor`, `removeTokenFile`, `removeFiles`, `plainDirectory`, `plainDirectoryForCleanup`, `openUninstall`, `uninstalled` |
 | `src/gateway/install.ts` | `installClaude` (steps, rollback) and `uninstallClaude` |
 | `src/gateway/install-codex.ts` | `installCodex` (steps, rollback), `uninstallCodex`, `removeTable`, `undoConfigEntry`, `replaceConfig`, `ourTable` |
 | `src/gateway/install-codex-hook.ts` | `installCodexHook`, `removeCodexHook` as called by the two above |
 | `src/gateway/registry.ts` | `enrollHarness` and `revokeHarness`, as the installers call them |
 
-When any of these files changes after the sync commit, run the check, then compare what `snapshot()` and `installed()` in `check/hosts.mjs` list with what the installers now write. Move the sync commit above forward only after both match at the new commit.
+When any of these files changes after the sync commit, run the check, then compare what `snapshot()` and `installed()` in `check/hosts.mjs` list with what the installers now write, including receipt-addressed staged files. Move the sync commit above forward only after both match at the new commit.
 
 ### Not covered
 
