@@ -26,7 +26,7 @@ The installer links a local copy of this plugin and accepts its declared convers
 
 ## Hint configuration
 
-The vault tools work without a hint model or a TypeSafe key. For **vault only**, set `plugins.entries.theangry-skills.config.hint` to `false` as shown in the install guide. The plugin enables hints by default when this field is unset.
+The vault tools work without a hint model or a TypeSafe key. For a new install, TheHiveComb writes `plugins.entries.theangry-skills.config.hint` as `false` before enabling the plugin. Existing installations are left alone. If you link the plugin yourself, set this field to `false` for vault access only. Leaving the field unset enables hints.
 
 With hints enabled, `plugins.entries.theangry-skills.config.hintSource` chooses the decision provider:
 

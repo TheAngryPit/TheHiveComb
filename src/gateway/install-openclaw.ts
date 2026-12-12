@@ -14,7 +14,7 @@ import { routerSkillName } from "./router-skill.js";
  * the native plugin (integrations/openclaw)
  * in a folder of its own under the gateway folder and links OpenClaw to it:
  *   openclaw plugins install --link --force --accept-capabilities <folder>   (without both flags OpenClaw cancels: a local path is outside ClawHub review)
- *   openclaw config set plugins.entries.theangry-skills.config.<key> <value>  (one key at a time: gatewayUrl, tokenFile, vaultRoot)
+ *   openclaw config set plugins.entries.theangry-skills.config.<key> <value>
  *   openclaw plugins enable theangry-skills
  * and checks the result with `openclaw plugins inspect theangry-skills --json` and `openclaw config get`. The token is kept in a
  * private file the plugin reads, never in openclaw.json. `openclaw plugins uninstall --force` removes the plugin settings, install
@@ -34,7 +34,6 @@ const pluginId = "theangry-skills";
 /** The files of the plugin, as they sit in integrations/openclaw. Nothing else is copied. */
 /** Paths relative to the plugin folder, "/" separated. The entry skill sits in a folder of its own, as OpenClaw reads plugin skills. */
 const pluginFileNames = ["openclaw.plugin.json", "package.json", "index.js", "hint.js", "README.md", "skills/skill-vault/SKILL.md"] as const;
-const configKeys = ["gatewayUrl", "tokenFile", "vaultRoot"] as const;
 
 export type OpenclawInstallOptions = {
   gatewayDir: string;
@@ -193,12 +192,11 @@ function inspectPlugin(bin: string, state: string | null): Inspected {
   }
 }
 
-/** `openclaw config get`: the value as it prints (a string prints bare; JSON-quoted is accepted too). */
-function configGet(bin: string, state: string | null, key: string): string | null {
-  const result = run(bin, ["config", "get", `plugins.entries.${pluginId}.config.${key}`], state, null);
+function configGet(bin: string, state: string | null, key: string): unknown {
+  const result = run(bin, ["config", "get", `plugins.entries.${pluginId}.config.${key}`, "--json"], state, null);
   if (!result.ok) return null;
-  const line = result.stdout.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "";
-  try { const parsed: unknown = JSON.parse(line); return typeof parsed === "string" ? parsed : line; } catch { return line; }
+  const line = result.stdout.trim().split("\n").at(-1) ?? "";
+  try { return JSON.parse(line); } catch { return null; }
 }
 
 const sameFolder = async (a: string, b: string) => (await fs.realpath(a).catch(() => path.resolve(a))) === (await fs.realpath(b).catch(() => path.resolve(b)));
@@ -236,22 +234,28 @@ export async function planOpenclawInstall(options: OpenclawInstallOptions) {
     : await exists(tokenFile) ? "token_file_exists"
     : bin && unreachable ? "openclaw_unavailable"
     : taken ? "plugin_id_taken" : "ready";
-  const configure = (key: string, value: string, why: string): Change => ({ kind: "run_command", description: why, detail: `openclaw config set plugins.entries.${pluginId}.config.${key} ${value}` });
+  const setting = (key: string, value: string | boolean, description: string) => ({
+    key, value, description,
+    args: ["config", "set", `plugins.entries.${pluginId}.config.${key}`, String(value), ...(typeof value === "boolean" ? ["--strict-json"] : [])],
+  });
+  const settings = [
+    setting("hint", false, "Start with vault access only. Enabling hints later can send prompt text and skill metadata to your chosen model provider."),
+    setting("gatewayUrl", url, "Tell the plugin where the gateway is"),
+    setting("tokenFile", tokenFile, "Tell the plugin which file holds the token"),
+  ];
+  if (vaultReal) settings.push(setting("vaultRoot", vaultReal, "Record loads under the skill's file in OpenClaw's skill memory"));
   const changes: Change[] = [
     identityChange(options),
     { kind: "write_plugin_source", description: `Copy the OpenClaw plugin (${pluginFileNames.join(", ")}) into a folder of its own that OpenClaw is linked to; an existing folder is never adopted`, detail: pluginDir },
     { kind: "write_token_file", description: "Write the harness token to a private file (mode 0600) the plugin reads on each call. The token goes there, not into openclaw.json", detail: tokenFile },
     { kind: "run_command", description: "Link the plugin into OpenClaw. --force and --accept-capabilities are passed because the plugin is a local path, which OpenClaw treats as outside ClawHub review: without both it cancels", detail: `openclaw plugins install --link --force --accept-capabilities ${pluginDir}` },
-    configure("gatewayUrl", url, "Tell the plugin where the gateway is"),
-    configure("tokenFile", tokenFile, "Tell the plugin which file holds the token"),
-    vaultReal
-      ? configure("vaultRoot", vaultReal, "Tell the plugin the vault folder, so each load is recorded in OpenClaw's skill memory under the skill's file")
-      : { kind: "note", description: "This install is remote, so there is no vault on this machine: vaultRoot is not set, and the plugin records each load in OpenClaw's skill memory under a stand-in path (/theangryskills-vault/<skill folder>/SKILL.md)", detail: "plugins.entries.theangry-skills.config.vaultRoot (left unset)" },
+    ...settings.map(({ args, description }): Change => ({ kind: "run_command", description, detail: ["openclaw", ...args].join(" ") })),
+    ...(vaultReal ? [] : [{ kind: "note", description: "This install is remote, so there is no vault on this machine: vaultRoot is not set, and the plugin records each load in OpenClaw's skill memory under a stand-in path (/theangryskills-vault/<skill folder>/SKILL.md)", detail: "plugins.entries.theangry-skills.config.vaultRoot (left unset)" } satisfies Change]),
     { kind: "run_command", description: "Enable the plugin", detail: `openclaw plugins enable ${pluginId}` },
-    { kind: "run_command", description: "Check the result", detail: `openclaw plugins inspect ${pluginId} --json (linked to ${pluginDir}, enabled), then openclaw config get for gatewayUrl, tokenFile and vaultRoot` },
+    { kind: "run_command", description: "Check the result", detail: `openclaw plugins inspect ${pluginId} --json (linked to ${pluginDir}, enabled), then openclaw config get --json for ${settings.map(({ key }) => key).join(", ")}` },
     { kind: "write_receipt", description: "Record what was installed so it can be undone", detail: receiptPath(gatewayDir, "openclaw") },
   ];
-  return { mcpName: pluginId, stateDir, pluginDir, tokenFile, url, source, changes, state, vaultReal, bin, gatewayDir };
+  return { mcpName: pluginId, stateDir, pluginDir, tokenFile, url, source, changes, settings, state, vaultReal, bin, gatewayDir };
 }
 
 /** Without `apply` this only describes the changes. With it, every step is undone again if a later one fails. */
@@ -281,16 +285,14 @@ export async function installOpenclaw(options: OpenclawInstallOptions, apply: bo
     done.push("write_token_file");
     if (!run(bin, ["plugins", "install", "--link", "--force", "--accept-capabilities", plan.pluginDir], plan.stateDir, null).ok) throw new Error("plugins_install_failed");
     done.push("plugins_install");
-    const values: Partial<Record<typeof configKeys[number], string>> = { gatewayUrl: plan.url, tokenFile: plan.tokenFile, ...(plan.vaultReal ? { vaultRoot: plan.vaultReal } : {}) };
-    const keys = configKeys.filter((key) => values[key] !== undefined);
-    for (const key of keys) if (!run(bin, ["config", "set", `plugins.entries.${pluginId}.config.${key}`, values[key]!], plan.stateDir, null).ok) throw new Error("config_set_failed");
+    for (const { args } of plan.settings) if (!run(bin, args, plan.stateDir, null).ok) throw new Error("config_set_failed");
     done.push("config_set");
     if (!run(bin, ["plugins", "enable", pluginId], plan.stateDir, null).ok) throw new Error("plugins_enable_failed");
     done.push("plugins_enable");
     // OpenClaw must report the plugin as the one just linked, enabled, and hold each value that was set.
     const inspected = inspectPlugin(bin, plan.stateDir);
     if (inspected.kind !== "present" || inspected.id !== pluginId || inspected.enabled !== true || !inspected.installPath || !(await sameFolder(inspected.installPath, plan.pluginDir))) throw new Error("openclaw_did_not_accept_the_plugin");
-    for (const key of keys) if (configGet(bin, plan.stateDir, key) !== values[key]) throw new Error("openclaw_did_not_keep_the_setting");
+    for (const { key, value } of plan.settings) if (configGet(bin, plan.stateDir, key) !== value) throw new Error("openclaw_did_not_keep_the_setting");
     configPath = configFor(plan.stateDir);
     return { config_path: configPath };
   };
@@ -308,7 +310,8 @@ export async function installOpenclaw(options: OpenclawInstallOptions, apply: bo
     installed: () => ({
       plugin_id: pluginId, plugin_dir: plan.pluginDir, token_file: plan.tokenFile, config_path: configPath, url: plan.url,
       governed: false, certified: false, serve_command: options.serveCommand,
-      note: "A running OpenClaw Gateway picks the plugin up on its next start (`openclaw gateway restart`). The plugin reads the token from the token file on each call; if its tools report the gateway unreachable, it is not running: " + options.serveCommand,
+      hint: false,
+      note: "Hints are off. Enabling them can send prompt text and skill metadata to your chosen model provider. A running OpenClaw Gateway picks the plugin up on its next start (`openclaw gateway restart`). The plugin reads the token from the token file on each call; if its tools report the gateway unreachable, it is not running: " + options.serveCommand,
     }),
   });
 }

@@ -12,7 +12,7 @@ In a Claude Code benchmark on requests with a matching skill, the agent loaded t
 
 You need Git, Node.js 26 with npm, Apple’s Command Line Tools, and a working host from the table below. Follow the [install guide](docs/install.md) to clone the public source, build it, start the local gateway, and connect your host. Keep the checkout in place so the login service can find the built CLI.
 
-**Vault only:** You don’t need a TypeSafe key to search or load skills. Skip key setup. On OpenClaw, disable hints as shown in the guide; a plugin left at its default can ask OpenClaw’s decision model even without a TypeSafe key.
+**Vault only:** You don’t need a TypeSafe key to search or load skills. Skip key setup. New OpenClaw installations made with TheHiveComb start with hints off. If you linked the plugin yourself or installed an older version, [check the hint setting](docs/install.md#openclaw). An unset value lets the plugin ask OpenClaw’s decision model.
 
 **Optional hints:** Claude Code, Codex, and OpenClaw can use the gateway’s TypeSafe Jev hint. That requires your own [TypeSafe](https://typesafe.ai/) key, may count toward your usage, and can send prompt text and skill metadata to TypeSafe even when no hint appears. OpenClaw can also use its own decision model instead. [Read the privacy details](#privacy-what-leaves-your-machine) before opting in.
 
