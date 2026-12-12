@@ -78,6 +78,30 @@ async function cleanMachine(t: TestContext): Promise<Machine> {
   return machine;
 }
 
+async function reportClaudeStatus(machine: Machine, status: string | null, exit: number): Promise<void> {
+  const bin = path.join(machine.scratch, 'bin', 'claude');
+  const realBin = path.join(machine.scratch, 'bin', 'claude-real');
+  await fs.rename(bin, realBin);
+  machine.env.FAKE_CLAUDE_REAL = realBin;
+  machine.env.FAKE_CLAUDE_STATUS = status ?? '__missing__';
+  machine.env.FAKE_CLAUDE_GET_EXIT = String(exit);
+  await fs.writeFile(bin, `#!/bin/sh
+if [ "$1" = mcp ] && [ "$2" = get ]; then
+  "$FAKE_CLAUDE_REAL" "$@" > "$FAKE_CLAUDE_OUTPUT"
+  code=$?
+  if [ "$FAKE_CLAUDE_STATUS" = __missing__ ]; then
+    sed '/^  Status:/d' "$FAKE_CLAUDE_OUTPUT"
+  else
+    sed "s/^  Status: .*/  Status: $FAKE_CLAUDE_STATUS/" "$FAKE_CLAUDE_OUTPUT"
+  fi
+  if [ "$FAKE_CLAUDE_GET_EXIT" != 0 ]; then exit "$FAKE_CLAUDE_GET_EXIT"; fi
+  exit "$code"
+fi
+exec "$FAKE_CLAUDE_REAL" "$@"
+`, { mode: 0o700 });
+  machine.env.FAKE_CLAUDE_OUTPUT = path.join(machine.scratch, 'claude-output.txt');
+}
+
 function init(machine: Machine, extra: string[] = [], json = true) {
   const child = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'init',
     '--gateway-dir', machine.gateway, '--port', String(machine.port), '--label', machine.label, '--launch-agents-dir', machine.agents,
@@ -125,6 +149,25 @@ test('init on a clean machine starts a gateway, makes the sample vault, connects
   assert.equal(field(body, 'check', 'loaded'), 'meeting-checklist', run.stdout);
   assert.equal(await loadWithInstalledToken(machine, 'claude', 'meeting checklist'), 'meeting-checklist', 'Claude Code\'s own token loads the skill');
   assert.equal(await loadWithInstalledToken(machine, 'codex', 'meeting checklist'), 'meeting-checklist', 'Codex\'s own token loads the skill');
+});
+
+test('init does not report Claude connected on the first install unless its status command proves Connected', async (t) => {
+  for (const [label, status, exit] of [
+    ['Disconnected', 'Disconnected', 0],
+    ['unknown status', null, 0],
+    ['nonzero command with Connected output', '✔ Connected', 9],
+  ] as const) {
+    await t.test(label, async (subtest) => {
+      const machine = await cleanMachine(subtest);
+      await reportClaudeStatus(machine, status, exit);
+      const run = init(machine);
+      assert.equal(run.exit, 1, run.stdout + run.stderr);
+      const body = report(run.stdout);
+      assert.equal(body.status, 'degraded', run.stdout);
+      assert.equal(field(body, 'hosts', 'claude', 'status'), 'failed', run.stdout);
+      assert.equal(field(body, 'hosts', 'claude', 'reason'), 'installed_gateway_unreachable', run.stdout);
+    });
+  }
 });
 
 test('init run a second time changes nothing and still proves the skill loads, and its summary is plain text without --json', async (t) => {
