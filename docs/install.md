@@ -38,7 +38,7 @@ After step 1, `./bin/thehivecomb init` does steps 2, 4 and 5 for Claude Code and
 
 ## Choose vault only or add hints
 
-- **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. Follow the OpenClaw section to turn its hint off; without that step the plugin can still use OpenClaw’s decision model. Hermes only supports vault access.
+- **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. TheHiveComb turns off hints when it sets up a new OpenClaw plugin. Check the setting on older or manually linked copies. Hermes only supports vault access.
 - **Gateway hints (optional):** Use step 3 with your own [TypeSafe](https://typesafe.ai/) API key. The vault stays on your Mac, but Jev can receive prompt text, previous-turn context passed by OpenClaw, and descriptions or excerpts of candidate skills. Calls may count toward your TypeSafe usage even when the hook gives no hint. Use a sample vault and non-sensitive prompts. OpenClaw can use its own decision model instead of Jev; see the [plugin reference](../integrations/openclaw/README.md#hint-configuration) for that option.
 
 In either mode, your host’s model provider may receive anything the agent loads into context.
@@ -163,19 +163,25 @@ OPENCLAW_BIN=$(command -v openclaw) &&
 
 Continue only if the status check exits 0 and its output shows `Read check: ok`. Registration of a service alone is not proof that it is reachable. If the check fails, resolve the OpenClaw Gateway startup issue and rerun the status check.
 
-The installer copies and links a local plugin, sets its gateway URL and vault path, and points it at a private token file. It accepts the local plugin’s conversation-read capability, which the hint hook uses to read prompts when enabled. Review the [plugin files](../integrations/openclaw/) before applying the install. Stop at any error; don’t send prompts in OpenClaw until you’ve chosen the hint setting and verified the restart.
+The installer copies and links a local plugin, sets its gateway URL and vault path, and points it at a private token file. It accepts the local plugin’s conversation-read capability, which the hint hook uses to read prompts when enabled. Review the [plugin files](../integrations/openclaw/) before applying the install. New installations start with hints off. Wait for a successful restart before sending prompts.
 
 ```sh
 ./bin/thehivecomb v2 gateway install --target openclaw --openclaw-bin "$OPENCLAW_BIN" --gateway-dir "$GATEWAY_DIR" --vault-root "$VAULT_ROOT" --port "$PORT" --json --apply
 ```
 
-For **vault only**, turn off the plugin’s hint:
+For **vault only**, look for `"hint": false` in the install result. You can also check it at any time.
+
+```sh
+"$OPENCLAW_BIN" config get plugins.entries.theangry-skills.config.hint --json
+```
+
+The expected result is `false`. An older or manually linked plugin with this setting missing can use OpenClaw’s decision model. To turn off hints on that installation, run the following command and restart the OpenClaw Gateway as shown below.
 
 ```sh
 "$OPENCLAW_BIN" config set plugins.entries.theangry-skills.config.hint false --strict-json
 ```
 
-If you **opted into the TypeSafe gateway hint** and step 3 succeeded, run this instead:
+To **enable the TypeSafe gateway hint** after step 3 succeeds, run both commands below. This lets the gateway send prompt text, previous-turn context and skill metadata to TypeSafe. Calls can count toward your usage even when there is no suggestion.
 
 ```sh
 "$OPENCLAW_BIN" config set plugins.entries.theangry-skills.config.hintSource gateway &&
@@ -184,7 +190,7 @@ If you **opted into the TypeSafe gateway hint** and step 3 succeeded, run this i
 
 To use **OpenClaw’s decision model only**, use `native` instead of `gateway` in that block, keeping `hint` set to `true`. This path skips the TypeSafe key and the gateway-hint prompt test.
 
-After configuring hints, restart and verify the OpenClaw Gateway:
+Restart and verify the OpenClaw Gateway after installation or any hint change.
 
 ```sh
 "$OPENCLAW_BIN" gateway restart &&
@@ -239,6 +245,25 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
    Run the same stats command again. An increase in `decisions` shows the prompt hook reached the gateway and it recorded a decision. No increase is inconclusive: a hook can run without recording a decision, for example if the gateway cannot get a model answer. If Claude Code or Codex shows hook execution for the turn, check for the installed `UserPromptSubmit` hook there; that shows local execution, not a server decision. In Codex, check hook trust first.
 3. **Server chose a skill.** Compare `actions` before and after (an absent counter is zero). An increase in `hint` means the server recommended a skill; `search` means it suggested a search, sometimes with a shortlist; `quiet` means it gave no hint. These counters do not identify which skill the server recommended or prove that the agent used it.
 4. **Agent loaded the skill.** In the turn’s tool activity, look for a successful `load` from the `theangry-skills` MCP server (Claude Code or Codex) or `vault_load` (OpenClaw) returning `meeting-checklist`. The hint may not appear in the chat reply, and a checklist alone is not evidence that the vault was used. For your own vault, use a prompt that fits one of its skills and look for the matching load.
+
+### Measure what happened after a hint
+
+This read-only report counts OpenClaw turns marked `user`. Change `--host` to `claude` or `codex` to check that host separately.
+
+```sh
+./bin/thehivecomb v2 gateway hint --gateway-dir "$GATEWAY_DIR" --json --action stats --host openclaw --trigger user --days 4
+```
+
+| Question | Count or calculation |
+| --- | --- |
+| How often did the agent get a search suggestion? | `actions.search / decisions` |
+| How often did any skill load after a single suggestion? | `loads_by_action.hint / actions.hint` |
+| How often did the suggested skill itself load? | `outcomes.followed / actions.hint` |
+| How much activity is covered? | `observed_ms` is the elapsed time between the first and last matching decisions. `with_agent` counts those with a recorded agent. |
+
+An absent counter is zero. A zero denominator means there is no rate to report. `skipped` counts turns without a decision and is excluded from all three rates. The window you requested can be longer than the activity it contains.
+
+The gateway can match one vault load or reported native read to a decision within 15 minutes. A load can be attributed to an earlier suggestion for the same skill. These figures measure follow-through. They cannot tell you whether the skill helped or the task succeeded.
 
 ## Optional: skill preload (off by default)
 
