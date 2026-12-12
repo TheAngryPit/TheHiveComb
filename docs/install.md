@@ -6,15 +6,16 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
 
 ## Before you start
 
-- Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (26.14.0 is the version used in CI), npm, and Apple’s Command Line Tools. The build needs npm registry access and a working C compiler. In the terminal you’ll install from, run:
+- Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (CI uses 26.14.0), npm and access to the npm registry. In the terminal you’ll install from, run:
 
   ```sh
+  git --version
   node -v
   node -p 'process.execPath'
-  /usr/bin/cc --version
+  npm -v
   ```
 
-  Expect `v26.x.x`, the absolute path to the Node you intend to use, and Apple Clang version output. After switching Node versions, repeat the first two checks in the install terminal; if the old version or path persists, open a fresh terminal and recheck.
+  Check that Git and npm print a version, Node prints `v26.x.x` and the path points to the Node you intend to use. If macOS prompts for Apple’s Command Line Tools when you run Git, finish installing them before continuing. After switching Node versions, open a fresh terminal and recheck.
 
   The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. The block below checks the download against `SHASUMS256.txt` from the same nodejs.org folder before it unpacks anything:
 
@@ -29,12 +30,23 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
 
   The `shasum` line must print `OK`; if it does not, stop and download again.
 
-  Open a fresh terminal and repeat the two checks.
+  Open a fresh terminal and repeat the checks above.
 - Install at least one host: Claude Code, Codex, OpenClaw, or Hermes. The `command -v` in that host’s install block must resolve to an absolute executable path, not an alias. Sign in or configure a model in your host before the live prompt test; that’s separate from registering the local vault.
 
 ## Fast path: one command
 
-After step 1, `./bin/thehivecomb init` does steps 2, 4 and 5 for Claude Code and Codex in one go. It starts the gateway (at login through launchd, or in the background if launchd refuses), makes the sample vault below if you have no vault yet, connects every Claude Code and Codex it finds, then searches for and loads a skill through the gateway to prove the path works. It only reports OpenClaw and Hermes, with the command to connect each. Run it with `--dry-run` first to see the plan, and with `--json` for a machine-readable report. Running it again changes nothing that already works. Use `--vault-root <dir>` for your own vault. The sections below are the same steps done by hand.
+After [building the checkout](#1-get-the-code-and-build), use these commands for Claude Code and Codex. Read the preview before running the second command.
+
+```sh
+./bin/thehivecomb init --dry-run
+./bin/thehivecomb init
+```
+
+The preview makes no changes. An existing host or listener can show as `unverified` because the preview skips the live connection check. If you already have a vault, pass `--vault-root <dir>` to both commands. Use `--hosts claude` or `--hosts codex` to connect only one, and `--json` for a machine-readable report.
+
+The second command starts a login service through launchd, or a background process if launchd refuses. It makes a sample vault if needed, checks that the gateway can load a skill and connects the hosts it finds. A repeat run checks each existing connection. Look for a named skill on the **Check** line, then [verify a load in the host](#verify-a-vault-load). If a connection fails, read the reason before running the suggested recovery command. Use `./bin/thehivecomb` for the command name if you haven’t put it on your PATH.
+
+For [OpenClaw](#openclaw) and [Hermes](#hermes-vault-only), `init` only shows the install command. Follow the manual steps below to connect them.
 
 ## Choose vault only or add hints
 
@@ -279,6 +291,10 @@ Each turn it sends the request and the descriptions of the skills the host may s
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 
 The usage store moves to schema 7 the first time this build opens it. A build from before receipts then refuses it (`usage_store_version`) until the store is migrated back; keep a copy of `usage.sqlite` first if you may return to the older build.
+
+## Send feedback
+
+If you tried the alpha, fill in a [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include where you stopped, how many minutes it took and whether you saw a skill load. The form is public. Leave out personal paths, prompts, keys and config files.
 
 ## Troubleshooting
 

@@ -10,7 +10,7 @@ In a Claude Code benchmark on requests with a matching skill, the agent loaded t
 
 ## Install on macOS
 
-You need Git, Node.js 26 with npm, Apple’s Command Line Tools, and a working host from the table below. Follow the [install guide](docs/install.md) to clone the public source, build it, start the local gateway, and connect your host. Keep the checkout in place so the login service can find the built CLI.
+You need Git, Node.js 26 with npm, and a working host from the table below. Follow the [install guide](docs/install.md) to clone the public source, build it, start the local gateway, and connect your host. Keep the checkout in place so the login service can find the built CLI.
 
 **Vault only:** You don’t need a TypeSafe key to search or load skills. Skip key setup. New OpenClaw installations made with TheHiveComb start with hints off. If you linked the plugin yourself or installed an older version, [check the hint setting](docs/install.md#openclaw). An unset value lets the plugin ask OpenClaw’s decision model.
 
@@ -25,7 +25,7 @@ You need Git, Node.js 26 with npm, Apple’s Command Line Tools, and a working h
 
 ## Quick start: watch a skill load
 
-From a built checkout, `./bin/thehivecomb init` starts the gateway, makes a sample vault, connects Claude Code and Codex, and proves a skill loads. Add `--dry-run` to see the plan first. [More in the guide](docs/install.md#fast-path-one-command).
+From a built checkout, preview the changes with `./bin/thehivecomb init --dry-run`. Then run `./bin/thehivecomb init`. It starts the gateway, creates a sample vault if needed, connects the Claude Code and Codex installations it finds, and loads a skill. OpenClaw and Hermes have separate setup steps. [More in the guide](docs/install.md#fast-path-one-command).
 
 After connecting a host with the guide’s sample vault, start a fresh session. Ask the agent to find and load `meeting-checklist` from TheHiveComb. Look for a successful MCP `load` or OpenClaw `vault_load` that returns the skill, not just an answer in checklist form.
 
@@ -35,7 +35,7 @@ If you enabled the TypeSafe gateway hint, try the [prompt check](docs/install.md
 
 In a [Claude Code benchmark](bench/skill-trigger/README.md#claude-code-results), the agent loaded the right skill on **2 of 77 requests without a hint** and **51 of 77 with one**. All 77 had a matching skill, but none mentioned skills. The benchmark used the OpenClaw plugin’s hint code; it did not test the gateway hint code used by the installed Claude Code and Codex hooks.
 
-In [controlled OpenClaw trials](bench/skill-trigger-openclaw/README.md#controlled-openclaw-results), the vault went from **70 to 103 correct loads out of 120**. Separately, **25.4% of single-skill hints** were followed by a load in an [earlier OpenClaw rollout](bench/skill-trigger-openclaw/README.md#live-openclaw-follow-through). That measures follow-through, not whether the skill was right.
+In [controlled OpenClaw trials](bench/skill-trigger-openclaw/README.md#controlled-openclaw-results), the agent loaded the labelled skill in **70 of 120** target trials without the hint and **103 of 120** with it. With hints, it also loaded a skill in **9 of 60** trials where none matched. These tests measured skill selection. They did not score task completion.
 
 ## How it works
 
@@ -51,22 +51,15 @@ The vault is not uploaded as a folder. A loaded skill, its resources, or a searc
 
 ## Uninstall
 
-Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the local service](docs/install.md#stop-the-local-service) with `thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json`. It does not delete your vault, gateway data, or key file; [what stays on disk](docs/install.md#what-stays-on-disk) lists each one and how to remove it.
+Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the local service](docs/install.md#stop-the-local-service) with `./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json`. It does not delete your vault, gateway data, or key file; [what stays on disk](docs/install.md#what-stays-on-disk) lists each one and how to remove it.
 
 ## Status
 
 Alpha, available from source. The [macOS install guide](docs/install.md) covers setup, checks, and troubleshooting.
 
-### OpenClaw hint gate (interim reading, 6 Dec 2026)
+In a live OpenClaw rollout through 1 December 2026, 27.7% of single-skill hints were followed by a recorded load. The [live results and their limits](bench/skill-trigger-openclaw/README.md#live-vs-bench) explain what changed in December and how to measure your own install.
 
-Live OpenClaw turns a person started, from one install, over the 3 days from about 3 Dec 2026 10:00 UTC to 6 Dec 2026 10:00 UTC (959 decisions; scheduled turns and skipped rows excluded). The gate is dated 15 Dec 2026; this is a reading on the way, not the final result.
-
-| Measure | Numerator / denominator | Result | Bar | Pass or fail |
-|---|---|---|---|---|
-| Short-list menus, share of decisions | 177 / 959 | 18.5% | at most 25% | ✅ pass |
-| Single-skill hints followed by a load | 81 / 156 | 51.9% | at least 50% | ✅ pass |
-
-The follow-through numerator counts loads of the hinted skill itself. The gate counts any load after a hint; the aggregate stats cannot split 3 other loads between hints and menus, so that reading is between 51.9% and 53.8%, a pass either way. The baseline before the fix was 64.5% menus and 27.7% follow-through.
+Tried the alpha? A short [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) helps us see where setup was slow or confusing. Please leave out prompts, keys, configuration files and personal paths.
 
 ## Development and contributing
 
