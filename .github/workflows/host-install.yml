@@ -1,0 +1,74 @@
+name: Host installation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/')
+    name: Clean macOS install (${{ matrix.host }})
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [claude, codex, openclaw, hermes]
+    env:
+      HOST: ${{ matrix.host }}
+    steps:
+      - name: Set up Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Prepare the host without an account
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/host"
+          mkdir "$tools"
+          cd "$tools"
+          case "$HOST" in
+            claude)
+              package="@anthropic-ai/claude-code-darwin-$(node -p 'process.arch')"
+              npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts "$package@2.1.332"
+              bin="$tools/node_modules/$package/claude"
+              ;;
+            codex|openclaw)
+              package="@openai/codex@0.177.3"
+              if [[ "$HOST" == openclaw ]]; then package="openclaw@2026.12.6-beta.3"; fi
+              npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts "$package"
+              bin="$tools/node_modules/.bin/$HOST"
+              ;;
+            hermes)
+              python3 -m venv uv-env
+              uv-env/bin/pip install --only-binary=:all: uv==0.13.14
+              curl -fsSL --retry 2 -o hermes.tar.gz https://codeload.github.com/NousResearch/hermes-agent/tar.gz/bf0203a794a07aac3ff764972ab9087baa4e4f4e
+              echo '0dc2cca54657d162845a77f634e107c61c3fb0bd6c8505212aa2e200591b7cc9  hermes.tar.gz' | shasum -a 256 -c -
+              mkdir hermes
+              tar -xzf hermes.tar.gz -C hermes --strip-components=1
+              uv-env/bin/uv sync --directory hermes --python 3.14.10 --frozen --extra mcp --no-default-groups
+              bin="$tools/hermes/.venv/bin/hermes"
+              ;;
+          esac
+          test -x "$bin"
+          echo "HOST_BINARY=$bin" >> "$GITHUB_ENV"
+      - name: Start timing before checkout
+        run: echo "INSTALL_STARTED_MS=$(node -p 'Date.now()')" >> "$GITHUB_ENV"
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build from source
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      - name: Start the login service, verify the host and uninstall
+        run: node scripts/check-host-install.mjs "$HOST" "$HOST_BINARY"

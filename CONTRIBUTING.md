@@ -26,6 +26,8 @@ The package checks install the plugin and the built CLI in separate temporary pr
 
 The installer check replays known failures with disposable Claude Code and Codex configurations. If you change how the installers write or remove files, also run the [full fault sweep](https://github.com/TheAngryPit/TheHiveComb/blob/main/.agents/skills/formal-verification-installers/SKILL.md) and its negative controls.
 
+For pull requests from a `release/` branch in this repository, the host installation workflow also uses a fresh macOS runner per host. The ten-minute timer starts just before checkout, with Node and the host CLI already installed. It includes the source build, launchd startup, host registration and the sample check. The workflow then uninstalls, compares the profile and stops the service. It never signs in or starts a model session. The logs distinguish host-added metadata from the settings the test put there.
+
 From the public checkout, run the portable suite in Bash after building. It uses fixture hosts and does not run the real launchd integration test. Leave the real-host tests disabled.
 
 ```bash
