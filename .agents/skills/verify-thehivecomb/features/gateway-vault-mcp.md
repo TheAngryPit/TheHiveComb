@@ -1,6 +1,6 @@
 # Vault over MCP
 
-An agent host connects to the gateway with a bearer token and finds, describes and loads skills from the operator's vault over MCP. The vault is read-only and says so. Every answer names its scope, an unknown or stale handle says what call would work next, and each load, describe and file read leaves a usage count the operator can read from the CLI.
+An agent host connects to the gateway with a bearer token and finds, describes and loads skills from the operator's vault over MCP. The vault is read-only and says so. Search and catalog name their scope. An unknown or stale handle points to the next call. The CLI reports usage counts for loads, descriptions and file reads.
 
 ## Sub-features
 

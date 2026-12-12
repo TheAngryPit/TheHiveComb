@@ -10,6 +10,11 @@ const checkRelative = path.relative(repo, here);
 const breaks = JSON.parse(fs.readFileSync(path.join(here, "breaks.json"), "utf8"));
 const only = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 const skipFull = process.argv.includes("--quick");
+const shards = process.argv.find((arg) => arg.startsWith("--shards="))?.slice("--shards=".length);
+if (shards !== undefined && !/^([1-9]|1[0-2])$/.test(shards)) {
+  process.stderr.write("Use --shards=1 through --shards=12.\n");
+  process.exit(2);
+}
 
 const copy = (from, to) => fs.cpSync(path.join(repo, from), path.join(to, from), { recursive: true });
 
@@ -27,7 +32,10 @@ function prove(entry) {
     }
     const built = spawnSync("npm", ["run", "build", "--silent"], { cwd: scratch, encoding: "utf8" });
     if (built.status !== 0) return { ok: false, why: `the broken variant does not compile:\n${built.stdout}${built.stderr}` };
-    const ran = spawnSync(process.execPath, [path.join(scratch, checkRelative, "run.mjs"), "--host", entry.host, "--no-build", "--brief", ...(entry.level === "quick" ? ["--quick"] : [])], { cwd: scratch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const args = [path.join(scratch, checkRelative, "run.mjs"), "--host", entry.host, "--no-build", "--brief"];
+    if (entry.level === "quick") args.push("--quick");
+    if (shards) args.push("--shards", shards);
+    const ran = spawnSync(process.execPath, args, { cwd: scratch, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const fresh = ran.stdout.split("\n").filter((line) => /^\s+\[\d+\]/.test(line));
     const hit = fresh.find((line) => new RegExp(entry.expect).test(line));
     return ran.status === 1 && hit ? { ok: true, why: `exit ${ran.status}: ${hit.trim().slice(0, 220)}` } : { ok: false, why: `expected exit 1 and a new violation matching /${entry.expect}/, got exit ${ran.status}:\n${ran.stdout.slice(0, 1500)}${ran.stderr.slice(0, 500)}` };

@@ -74,16 +74,17 @@ test('preview describes every command, shows no token, and changes nothing', asy
     const { exit, body, stdout } = run('install', env);
     assert.equal(exit, 0, stdout);
     assert.equal(body.status, 'preview');
-    assert.deepEqual(body.changes.map((c: { kind: string }) => c.kind), ['enroll_harness', 'write_plugin_source', 'write_token_file', 'run_command', 'run_command', 'run_command', 'run_command', 'run_command', 'run_command', 'write_receipt']);
+    assert.deepEqual(body.changes.map((c: { kind: string }) => c.kind), ['enroll_harness', 'write_plugin_source', 'write_token_file', 'run_command', 'run_command', 'run_command', 'run_command', 'run_command', 'run_command', 'run_command', 'write_receipt']);
     const commands = body.changes.filter((c: { kind: string }) => c.kind === 'run_command').map((c: { detail: string }) => c.detail);
     assert.equal(commands[0], `openclaw plugins install --link --force --accept-capabilities ${pluginDir(env)}`);
     assert.match(body.changes[3].description, /--force and --accept-capabilities are passed because the plugin is a local path.*outside ClawHub review/);
-    assert.deepEqual(commands.slice(1, 4), [
+    assert.deepEqual(commands.slice(1, 5), [
+      'openclaw config set plugins.entries.theangry-skills.config.hint false --strict-json',
       `openclaw config set plugins.entries.theangry-skills.config.gatewayUrl http://127.0.0.1:${env.port}/mcp`,
       `openclaw config set plugins.entries.theangry-skills.config.tokenFile ${tokenFile(env)}`,
       `openclaw config set plugins.entries.theangry-skills.config.vaultRoot ${env.vault}`,
     ]);
-    assert.equal(commands[4], 'openclaw plugins enable theangry-skills');
+    assert.equal(commands[5], 'openclaw plugins enable theangry-skills');
     assert.match(body.changes[2].description, /private file.*not into openclaw\.json/);
     assert.equal(/[0-9a-f]{64}/.test(stdout), false, 'no token in the preview');
     assert.equal(await exists(env.state), false);
@@ -116,16 +117,17 @@ test('apply copies the plugin, keeps the token in a private file, links and enab
     for (const [, args] of (await calls(env)).entries()) assert.equal(args.some((a) => a.includes(token)), false, 'the token is on no command line');
 
     // what OpenClaw was asked, in order, and nothing else
-    assert.deepEqual(await verbs(env), ['plugins inspect', 'plugins install', 'config set', 'config set', 'config set', 'plugins enable', 'plugins inspect', 'config get', 'config get', 'config get']);
+    assert.deepEqual(await verbs(env), ['plugins inspect', 'plugins install', 'config set', 'config set', 'config set', 'config set', 'plugins enable', 'plugins inspect', 'config get', 'config get', 'config get', 'config get']);
     const all = await calls(env);
     assert.deepEqual(all[1], ['plugins', 'install', '--link', '--force', '--accept-capabilities', pluginDir(env)]);
-    assert.deepEqual(all.slice(2, 5).map((c) => c.slice(2)), [
+    assert.deepEqual(all.slice(2, 6).map((c) => c.slice(2)), [
+      ['plugins.entries.theangry-skills.config.hint', 'false', '--strict-json'],
       ['plugins.entries.theangry-skills.config.gatewayUrl', `http://127.0.0.1:${env.port}/mcp`],
       ['plugins.entries.theangry-skills.config.tokenFile', tokenFile(env)],
       ['plugins.entries.theangry-skills.config.vaultRoot', env.vault],
     ]);
-    assert.deepEqual(all[5], ['plugins', 'enable', 'theangry-skills']);
-    assert.deepEqual(await settings(env), { gatewayUrl: `http://127.0.0.1:${env.port}/mcp`, tokenFile: tokenFile(env), vaultRoot: env.vault });
+    assert.deepEqual(all[6], ['plugins', 'enable', 'theangry-skills']);
+    assert.deepEqual(await settings(env), { hint: false, gatewayUrl: `http://127.0.0.1:${env.port}/mcp`, tokenFile: tokenFile(env), vaultRoot: env.vault });
     const config = await openclawConfig(env);
     assert.deepEqual(config.plugins.load.paths, [pluginDir(env)]);
     assert.equal(config.plugins.entries['theangry-skills'].enabled, true);
@@ -152,6 +154,26 @@ test('apply copies the plugin, keeps the token in a private file, links and enab
     assert.equal(receipt.plugin_sha256, hashPluginFiles(await Promise.all(pluginFiles.map(async (name) => ({ name, bytes: await fs.readFile(path.join(source, name)) })))));
     assert.equal(JSON.stringify(receipt).includes(token), false, 'a hash, not the token');
     assert.equal((await fs.stat(receiptFile(env))).mode & 0o777, 0o600);
+  });
+});
+
+test('the installer rolls back if the hint setting was stored as text instead of a boolean', async () => {
+  await withEnv(async (env) => {
+    const failed = apply(env, { FAKE_OPENCLAW_FAIL: 'text-hint' });
+    assert.equal(failed.exit, 1, failed.stdout);
+    assert.equal(failed.body.reason, 'install_rolled_back');
+    await nothingLeft(env);
+  });
+});
+
+test('rerunning installation leaves a user who opted in to hints alone', async () => {
+  await withEnv(async (env) => {
+    assert.equal(apply(env).exit, 0);
+    const config = await openclawConfig(env);
+    config.plugins.entries['theangry-skills'].config.hint = true;
+    await fs.writeFile(configFile(env), JSON.stringify(config));
+    assert.equal(apply(env).body.reason, 'already_installed');
+    assert.equal((await settings(env)).hint, true);
   });
 });
 
@@ -453,6 +475,7 @@ test('end to end against the real OpenClaw, in an isolated state directory', { s
     const row = JSON.parse(inspect.stdout.slice(inspect.stdout.indexOf('{')));
     assert.equal(row.plugin.enabled, true);
     assert.equal(await fs.realpath(row.install.installPath), await fs.realpath(pluginDir(env)));
+    assert.equal(oc('config', 'get', 'plugins.entries.theangry-skills.config.hint', '--json').stdout.trim(), 'false');
     assert.equal(oc('config', 'get', 'plugins.entries.theangry-skills.config.tokenFile').stdout.trim(), tokenFile(env));
     assert.equal((await fs.readFile(path.join(state, 'openclaw.json'), 'utf8')).includes(await tokenOf(env)), false, 'the token is not in OpenClaw\'s config');
     // The plugin's entry skill is in the agent's skill list, where the model sees it.

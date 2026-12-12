@@ -24,13 +24,13 @@ import { dumpYaml, parseYaml } from './mini-yaml.js';
  * FAKE_HERMES_LOG names a file that every invocation's arguments are appended to.
  */
 export const fakeHermesSource = (nodePath: string) => `#!${nodePath}
-const fs = require('node:fs');
-const path = require('node:path');
+const fs = process.getBuiltinModule('node:fs');
+const path = process.getBuiltinModule('node:path');
 const argv = process.argv.slice(2);
 if (process.env.FAKE_HERMES_LOG) fs.appendFileSync(process.env.FAKE_HERMES_LOG, JSON.stringify(argv) + '\\n');
 if (process.env.FAKE_HERMES_ENV_LOG) fs.appendFileSync(process.env.FAKE_HERMES_ENV_LOG, JSON.stringify(process.env.HERMES_HOME === undefined ? null : process.env.HERMES_HOME) + '\\n');
 if (process.env.FAKE_HERMES_PREAMBLE) process.stderr.write('hermes: preparing dependencies for this data root...\\nPreparing the isolated Hermes runtime\\n');
-const home = process.env.HERMES_HOME || path.join(require('node:os').homedir(), '.hermes');
+const home = process.env.HERMES_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.hermes');
 const configPath = path.join(home, 'config.yaml');
 const envPath = path.join(home, '.env');
 const fail = process.env.FAKE_HERMES_FAIL;

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { plistText } from '../src/gateway/autostart.js';
+import { startDaemon } from './fixtures/gateway.js';
 import { isRecord } from './fixtures/is-record.js';
 
 const refusingLaunchctl = `#!/bin/sh
@@ -49,6 +50,14 @@ const exists = (file: string) => fs.lstat(file).then(() => true, () => false);
 
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+async function assertExited(pid: number) {
+  if (process.platform === 'linux' && alive(pid)) {
+    const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    if (/^\d+ \(.*\) Z /s.test(stat)) return;
+  }
+  assert.equal(alive(pid), false);
 }
 
 async function cleanMachine(t: TestContext, launchctl = refusingLaunchctl): Promise<Machine> {
@@ -97,7 +106,7 @@ test('stop ends a gateway that init started in the background, and a second stop
   assert.equal(first.body.reason, 'gateway_stopped');
   assert.deepEqual(first.body.background, { state: 'stopped', pid });
   assert.equal(await answers(machine.port), false, 'the port is free again');
-  assert.equal(alive(pid), false);
+  await assertExited(pid);
   assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
 
   const second = stop(machine);
@@ -120,7 +129,23 @@ test('stop ends a gateway that init started through another spelling of the same
   assert.equal(result.exit, 0, JSON.stringify(result.body));
   assert.equal(result.body.reason, 'gateway_stopped', JSON.stringify(result.body));
   assert.equal(await answers(machine.port), false, 'the port is free again');
-  assert.equal(alive(pid), false);
+  await assertExited(pid);
+});
+
+test('stop succeeds after the gateway exits even while its parent has not reaped it', { skip: process.platform !== 'linux' }, async (t) => {
+  const machine = await cleanMachine(t);
+  await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
+  const { child, port } = await startDaemon(machine.gateway);
+  t.after(() => { child.kill(); });
+  const pid = child.pid;
+  assert.ok(pid);
+  await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
+  const result = stop(machine);
+  assert.equal(result.body.reason, 'gateway_stopped', JSON.stringify(result.body));
+  await assertExited(pid);
+  assert.equal(await answers(port), false);
+  assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
+  assert.equal(stop(machine).body.reason, 'nothing_to_stop');
 });
 
 test('stop leaves a gateway of another folder running and keeps the pid file that names it', async (t) => {

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { hostHome } from "../home.js";
 import { resolveHostBinary } from "./host-binary.js";
-import { chosenHome, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, plainDirectory, publishReceipt, readReceipt, receiptPath, removeFiles, resolveLanding, runHost, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
+import { chosenHome, createStagedFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, publishReceipt, readReceipt, receiptPath, removeManagedFiles, resolveLanding, runHost, stagedFileFor, uninstallFiles, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
 import { codexHookBinding, installCodexHook, isCodexHookReceipt, planCodexHook, removeCodexHook, safeCodexHookInstalls, type CodexHookReceipt } from "./install-codex-hook.js";
 import { exists, unique } from "./owned-file.js";
 import { hashToken, revokeHarness } from "./registry.js";
@@ -56,7 +56,7 @@ const configPathFor = (effective: string | null) => path.join(homeDirOf(effectiv
 
 const runCodex = (bin: string, args: string[], effective: string | null, env?: NodeJS.ProcessEnv | null) => runHost(bin, args, { CODEX_HOME: effective }, 60_000, env ?? process.env);
 
-type Server = { name: string; transport?: { url?: string; http_headers?: Record<string, string> | null } };
+type Server = { name: string; enabled?: boolean; auth_status?: string; transport?: { type?: string; url?: string; http_headers?: Record<string, string> | null } };
 
 /** Codex's own reading of the configuration: null if it will not even load it. */
 function listServers(bin: string, effective: string | null, env?: NodeJS.ProcessEnv | null): Server[] | null {
@@ -100,12 +100,10 @@ async function readConfig(file: string): Promise<Config> {
  * A file that did not exist is created only if it still does not. An edit made in the instant between the comparison and
  * the rename is the one thing this cannot see.
  */
-async function replaceConfig(file: string, expected: string | null, next: string): Promise<void> {
+async function replaceConfig(file: string, expected: string | null, next: string, stageId?: string): Promise<void> {
   if (expected === null) {
-    const handle = await fs.open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600).catch((error: NodeJS.ErrnoException) => {
-      throw new Error(error.code === "EEXIST" ? "config_changed" : error.message);
-    });
-    try { await handle.writeFile(next); await handle.sync(); } finally { await handle.close(); }
+    if (!stageId) throw new Error("config_stage_id_missing");
+    await createStagedFile(file, next, 0o600, stageId);
     return;
   }
   const before = await fs.stat(file);
@@ -175,8 +173,17 @@ type Removal = "removed" | "removed_with_file" | "changed" | "gone";
  * but is not what was written (it is left alone).
  */
 async function removeTable(receipt: Receipt, bin: string | null = null): Promise<Removal> {
+  if (receipt.state === "installing" && receipt.created_config) {
+    const temporary = stagedFileFor(receipt.config_path, receipt.token_sha256);
+    const staged = await readConfig(temporary);
+    if (staged.digest !== null) {
+      if (staged.text !== "" && ourTable(staged.text, receipt) !== staged.text) throw new Error("config_staging_changed");
+      await fs.unlink(temporary);
+    }
+  }
   const config = await readConfig(receipt.config_path);
   if (config.digest === null) return "gone";
+  if (receipt.state === "installing" && receipt.created_config && config.text === "") return "changed";
   const table = ourTable(config.text, receipt);
   if (table === null) return new RegExp(`^\\s*\\[mcp_servers\\.${receipt.mcp_name.replace(/[-]/g, "\\-")}\\]`, "m").test(config.text) ? "changed" : "gone";
   const rest = config.text.replace(table, "");
@@ -215,7 +222,7 @@ function ourTable(text: string, receipt: Receipt): string | null {
   return found[0];
 }
 
-export async function planCodexInstall(options: CodexInstallOptions) {
+export async function planCodexInstall(options: CodexInstallOptions, inspect: "live" | "files" = "live") {
   const mcpName = defaultMcpName;
   const effective = chosenHome(options.codexHome, process.env.CODEX_HOME);
   const gatewayDir = path.resolve(options.gatewayDir);
@@ -242,7 +249,7 @@ export async function planCodexInstall(options: CodexInstallOptions) {
   const eol = eolOf(config.text);
   const leading = leadingFor(config.text, eol);
   // No config file means nothing for Codex to be unable to read (and a home that does not exist yet cannot be asked at all).
-  const servers = bin && !configProblem ? (config.digest === null ? [] : listServers(bin, effective, options.hostEnv)) : null;
+  const servers = bin && !configProblem ? (config.digest === null || inspect === "files" ? [] : listServers(bin, effective, options.hostEnv)) : null;
   let state = existing === "invalid" ? "receipt_invalid"
     : existing?.state === "installed" ? "already_installed"
     : existing?.state === "installing" ? "incomplete_install"
@@ -267,7 +274,24 @@ export async function planCodexInstall(options: CodexInstallOptions) {
     { kind: "write_receipt", description: "Record what was installed so it can be undone", detail: receiptPath(gatewayDir, "codex") },
   ];
   const readable = config.digest !== null && (await fs.stat(configPath).then((s) => (s.mode & 0o077) !== 0, () => false));
-  return { mcpName, effective, skillDir, configPath, files, url, changes, state, vaultReal, bin, config, eol, leading, hook, readableByOthers: readable };
+  return { mcpName, effective, skillDir, configPath, files, url, changes, state, existing, vaultReal, bin, config, eol, leading, hook, readableByOthers: readable };
+}
+
+export async function codexRegistrationProblem(bin: string, receipt: Receipt, dryRun: boolean): Promise<string | null> {
+  const config = await readConfig(receipt.config_path).catch(() => null);
+  if (!config || config.digest === null) return "codex_config_invalid";
+  if (!dryRun) {
+    const servers = listServers(bin, receipt.codex_home);
+    if (!servers) return "codex_config_invalid";
+    const server = servers.find((item) => item?.name === receipt.mcp_name);
+    if (!server) return "host_registration_missing";
+    if (!server.enabled || server.auth_status !== "bearer_token" || server.transport?.type !== "streamable_http" || server.transport.url !== receipt.url) return "host_registration_changed";
+    const headers = server.transport.http_headers;
+    const authorization = headers?.Authorization ?? headers?.authorization;
+    if (authorization && !/^(?:Bearer\s+)?\[?REDACTED\]?$/i.test(authorization)
+      && hashToken(authorization.replace(/^Bearer\s+/i, "")) !== receipt.token_sha256) return "host_token_changed";
+  }
+  return ourTable(config.text, receipt) === null ? "host_registration_changed" : null;
 }
 
 /** Without `apply` this only describes the changes. With it, every step is undone again if a later one fails. */
@@ -278,7 +302,7 @@ export async function installCodex(options: CodexInstallOptions, apply: boolean)
   let skillReal: string | null = null;
   let configChanged = false;
   let hookStarted = false;
-  const steps = async ({ bin, gatewayDir, token, done }: InstallRun<Receipt>) => {
+  const steps = async ({ bin, gatewayDir, token, done, receipt }: InstallRun<Receipt>) => {
     const appended = plan.leading + tableText(plan.mcpName, plan.url, token, plan.eol);
     await fs.mkdir(path.dirname(plan.skillDir), { recursive: true });
     const skillsReal = await fs.realpath(path.dirname(plan.skillDir));
@@ -287,13 +311,12 @@ export async function installCodex(options: CodexInstallOptions, apply: boolean)
     await fs.mkdir(skillReal);
     for (const file of plan.files) {
       const target = path.join(skillReal, file.path);
-      const handle = await fs.open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, file.mode);
+      await createStagedFile(target, file.content, file.mode, receipt.token_sha256);
       written.push(target);
-      try { await handle.writeFile(file.content); } finally { await handle.close(); }
     }
     done.push("write_skill");
     configChanged = true; // from here on a failure may have left the table behind
-    await replaceConfig(plan.configPath, plan.config.digest, plan.config.text + appended);
+    await replaceConfig(plan.configPath, plan.config.digest, plan.config.text + appended, receipt.token_sha256);
     // Codex itself must read the result and see exactly this server with exactly this header.
     const servers = listServers(bin, plan.effective, options.hostEnv);
     const mine = servers?.find((server) => server.name === plan.mcpName);
@@ -315,7 +338,7 @@ export async function installCodex(options: CodexInstallOptions, apply: boolean)
       });
     }
     if (configChanged) await attempt("config", () => undoConfigEntry(receipt));
-    if (skillReal) await attempt("skill_files", () => removeFiles(written, skillReal!));
+    if (skillReal) await attempt("skill_files", () => removeManagedFiles(written, skillReal!, receipt));
   };
   return installGateway<Receipt>({
     host: "codex", schema: receiptSchema, options, apply, plan, steps, rollback,
@@ -363,27 +386,13 @@ export async function uninstallCodex(options: CodexInstallOptions): Promise<Inst
     kept.push("config_entry_not_removed");
   }
 
-  const skillReal = await plainDirectory(receipt.skill_dir);
-  if (!skillReal && await exists(receipt.skill_dir)) kept.push("skill_dir_redirected_kept");
-  const intact: string[] = [];
-  for (const file of receipt.files) {
-    if (!skillReal) break;
-    const target = path.join(skillReal, file.path);
-    const stat = await fs.lstat(target).catch(() => null);
-    if (!stat) continue;
-    const real = await fs.realpath(target).catch(() => null);
-    if (!stat.isFile() || real !== target) { kept.push(`not_a_plain_file_kept:${file.path}`); continue; }
-    const content = await fs.readFile(target).catch(() => null);
-    if (content !== null && hashToken(content) === file.sha256) intact.push(target); else kept.push(`modified_kept:${file.path}`);
-  }
-  if (skillReal) {
-    await removeFiles(intact, skillReal);
-    removed.push(await exists(skillReal) ? "skill_files_unmodified" : "skill");
-  } else if (!kept.includes("skill_dir_redirected_kept")) removed.push("skill_already_gone");
+  await uninstallFiles(receipt.skill_dir, "skill", receipt, removed, kept);
 
   if (!receipt.remote && (await revokeHarness(gatewayDir, receipt.harness_id))) removed.push("harness");
-  // The receipt stays while anything of the config entry is still out there: it is the only record of it.
-  if (!kept.some((entry) => entry.startsWith("config_") || entry.startsWith("hook_"))) await fs.rm(receiptPath(gatewayDir, "codex"), { force: true });
+  if (kept.length === 0) {
+    try { await fs.rm(receiptPath(gatewayDir, "codex"), { force: true }); }
+    catch { kept.push("receipt_not_removed"); }
+  }
   else if (hookDetached && receipt.hook && !receipt.hook.detached) {
     await publishReceipt(gatewayDir, { ...receipt, hook: { ...receipt.hook, detached: true } }, true, "codex").catch(() => { kept.push("hook_receipt_not_updated"); });
   }

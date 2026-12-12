@@ -521,7 +521,52 @@ test('a skipped turn is stored, but a load never settles it and the stats do not
     const skipped = raw.prepare("SELECT action, why, harness, rubric, outcome, loaded_at FROM hint_decision WHERE action = 'skipped'").get() as Record<string, unknown>;
     raw.close();
     assert.deepEqual({ ...skipped }, { action: 'skipped', why: 'model: unavailable: transport', harness: hintHarness, rubric: 'skill-hint-4', outcome: null, loaded_at: null }, 'stored like any row, never settled');
-    assert.deepEqual(store.hintStats(0), { decisions: 0, skipped: 1, actions: {}, outcomes: {}, why: {}, triggers: {} });
+    assert.deepEqual(store.hintStats(0), { decisions: 0, skipped: 1, actions: {}, outcomes: {}, why: {}, triggers: {}, loads_by_action: {}, observed_ms: 0, with_agent: 0 });
+  });
+});
+
+test('hint stats distinguish any load after a single hint from menu loads and exact matches', async () => {
+  await withDecisions((store, decide, t0, dir) => {
+    const turn = { trigger: 'user', agent: 'agent-gamma' };
+    const load = (name: string, at: number, op: Use['op'] = 'load') =>
+      store.record({ ...loadBy(name, hintHarness, op), host: 'openclaw', agent: turn.agent }, at);
+    decide('hint', t0 - 4 * DAY, { ...turn, folder: 'past' });
+    decide('hint', t0, { ...turn, folder: 'alpha' });
+    load('different', t0 + 1_000);
+    decide('search', t0 + 2_000, { ...turn, leads: ['beta'] });
+    load('elsewhere', t0 + 3_000);
+    decide('hint', t0 + 4_000, { ...turn, folder: 'gamma' });
+    load('gamma', t0 + 5_000, 'native_read');
+    decide('quiet', t0 + 6_000, turn);
+    load('delta', t0 + 7_000);
+    decide('hint', t0 + 8_000, { trigger: 'user', folder: 'epsilon' });
+    decide('hint', t0 + 9_000, { ...turn, trigger: 'cron', folder: 'scheduled' });
+    load('scheduled', t0 + 10_000);
+    decide('hint', t0 + 11_000, { ...turn, host: 'claude', folder: 'other-host' });
+    decide('skipped', t0 + 12_000, turn);
+
+    const stats = cli(['hint', '--gateway-dir', dir, '--action', 'stats', '--days', '3', '--host', 'openclaw', '--trigger', 'user']);
+    assert.equal(stats.exit, 0, JSON.stringify(stats.body));
+    assert.deepEqual(stats.body.actions, { hint: 3, search: 1, quiet: 1 });
+    assert.equal(stats.body.outcomes.followed, 1);
+    assert.equal(stats.body.outcomes.other, 2);
+    assert.deepEqual(stats.body.loads_by_action, { hint: 2, search: 1, quiet: 1 });
+    assert.equal(stats.body.decisions, 5);
+    assert.equal(stats.body.skipped, 1);
+    assert.equal(stats.body.with_agent, 4);
+    assert.equal(stats.body.observed_ms, 8_000);
+    assert.doesNotMatch(JSON.stringify(stats.body), /agent-gamma|epsilon|different/);
+  });
+});
+
+test('hint stats with no usage store report no evidence and create no store', async () => {
+  await inGateway(async (dir) => {
+    const stats = cli(['hint', '--gateway-dir', dir, '--action', 'stats', '--days', '3']);
+    assert.equal(stats.exit, 0);
+    assert.deepEqual(stats.body.loads_by_action, {});
+    assert.equal(stats.body.observed_ms, 0);
+    assert.equal(stats.body.with_agent, 0);
+    assert.deepEqual(await fs.readdir(dir), []);
   });
 });
 
@@ -557,7 +602,7 @@ test('a load settles the real decision, never a skip made after it, and a skip b
     decide('skipped', t0 + 5_000);
     decide('skipped', t0 + 6_000);
     store.record(loadBy('delta'), t0 + 10_000);
-    assert.deepEqual(store.hintStats(0), { decisions: 1, skipped: 2, actions: { hint: 1 }, outcomes: { other: 1 }, why: { strong_fit: 1 }, triggers: { none: 1 } });
+    assert.deepEqual(store.hintStats(0), { decisions: 1, skipped: 2, actions: { hint: 1 }, outcomes: { other: 1 }, why: { strong_fit: 1 }, triggers: { none: 1 }, loads_by_action: { hint: 1 }, observed_ms: 0, with_agent: 0 });
     assert.equal(store.hintStats(t0 + 4_000).decisions, 0, 'since a time');
     assert.equal(store.hintStats(t0 + 4_000).skipped, 2);
   });
@@ -590,7 +635,7 @@ test('a schema-2 store gains the decision table in place and keeps its rows', as
     raw.close();
     await fs.chmod(usagePath(dir), 0o600);
     const reader = await UsageStore.openReadOnly(dir);
-    assert.deepEqual(reader!.hintStats(0), { decisions: 0, skipped: 0, actions: {}, outcomes: {}, why: {}, triggers: {} }, 'a reader of schema 2 knows no decisions');
+    assert.deepEqual(reader!.hintStats(0), { decisions: 0, skipped: 0, actions: {}, outcomes: {}, why: {}, triggers: {}, loads_by_action: {}, observed_ms: 0, with_agent: 0 }, 'a reader of schema 2 knows no decisions');
     reader!.close();
     const store = await UsageStore.openWritable(dir);
     assert.equal(store.count(), 1);

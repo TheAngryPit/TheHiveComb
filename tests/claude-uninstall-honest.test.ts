@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { shellQuote } from '../src/gateway/router-skill.js';
 import { fakeClaudeSource } from './fixtures/fake-claude.js';
 import { isRecord } from './fixtures/is-record.js';
 
@@ -17,10 +18,10 @@ async function closedPort(): Promise<number> {
   return address.port;
 }
 
-type Setup = { run: (verb: 'install' | 'uninstall', fail?: string) => Record<string, unknown>; registered: () => Promise<boolean>; receipt: () => Promise<boolean>; forget: () => Promise<void>; bin: string; replaceRegistrations: (servers: Record<string, string>) => Promise<void> };
+type Setup = { run: (verb: 'install' | 'uninstall', fail?: string) => Record<string, unknown>; registered: () => Promise<boolean>; receipt: () => Promise<boolean>; forget: () => Promise<void>; bin: string; gateway: string; claudeHome: string; replaceRegistrations: (servers: Record<string, string>) => Promise<void> };
 
 async function installedClaude(t: TestContext): Promise<Setup> {
-  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'claude-uninstall-')));
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'claude uninstall ')));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const vault = path.join(base, 'vault');
   await fs.mkdir(path.join(vault, 'one'), { recursive: true });
@@ -47,7 +48,7 @@ async function installedClaude(t: TestContext): Promise<Setup> {
   const installed = run('install');
   assert.ok(typeof installed.harness_id === 'string', JSON.stringify(installed));
   assert.equal(await registered(), true);
-  return { run, registered, receipt, forget, bin, replaceRegistrations };
+  return { run, registered, receipt, forget, bin, gateway, claudeHome, replaceRegistrations };
 }
 
 test('a Claude Code uninstall that cannot read the registration does not say it is uninstalled, and a retry finishes', async (t) => {
@@ -86,7 +87,8 @@ test('the rerun command an unconfirmed Claude Code uninstall prints names the sa
   const claude = await installedClaude(t);
   const first = claude.run('uninstall', 'get');
   assert.equal(first.reason, 'mcp_server_unconfirmed', JSON.stringify(first));
-  assert.match(String(first.next), new RegExp(`thehivecomb v2 gateway uninstall --target claude --gateway-dir \\S+ --claude-config-dir \\S+ --claude-bin ${claude.bin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --json`));
+  const expected = `thehivecomb v2 gateway uninstall --target claude --gateway-dir ${shellQuote(claude.gateway)} --claude-config-dir ${shellQuote(claude.claudeHome)} --claude-bin ${shellQuote(claude.bin)} --json`;
+  assert.ok(String(first.next).includes(expected), String(first.next));
 });
 
 test('a Claude Code uninstall still finishes when the person already removed the registration', async (t) => {

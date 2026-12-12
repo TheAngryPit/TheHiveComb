@@ -1,0 +1,75 @@
+name: Tester report
+description: Tell us how setup went and whether your agent loaded a skill.
+title: "Tester report — "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Use the sample vault. Leave out personal paths, prompts, keys, vault content, logs and configuration files. Report security issues privately.
+  - type: dropdown
+    id: host
+    attributes:
+      label: Which host did you try?
+      options:
+        - Claude Code
+        - Codex
+        - OpenClaw
+        - Hermes
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Which versions did you use?
+      description: Include the host, macOS and Node versions, plus the TheHiveComb tag or short commit if you have it.
+    validations:
+      required: true
+  - type: input
+    id: minutes
+    attributes:
+      label: How many minutes did setup take?
+      description: Count from cloning TheHiveComb to the first successful load or the step where you stopped. An estimate is fine.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far did you get?
+      options:
+        - My agent loaded the sample skill
+        - A CLI check loaded a skill but I did not see a load in the agent
+        - The host connected but I saw no load
+        - I could not connect the host
+        - I stopped before connecting a host
+    validations:
+      required: true
+  - type: dropdown
+    id: hint
+    attributes:
+      label: Did a hint lead to a visible skill load?
+      description: Look for a successful load or vault_load call in the same turn. You can leave hints off.
+      options:
+        - Hints were off or unavailable
+        - Hints were on but I saw no hint
+        - I saw a hint and the suggested skill loaded
+        - I saw a hint and a different skill loaded
+        - I saw a hint without a load
+        - I could not tell
+    validations:
+      required: true
+  - type: textarea
+    id: confusion
+    attributes:
+      label: What was confusing or unexpected?
+      description: Name the step, what you expected, and what happened. Please use your own words and omit private details.
+  - type: dropdown
+    id: uninstall
+    attributes:
+      label: What happened when you uninstalled?
+      options:
+        - I kept the installation
+        - My previous settings were restored
+        - Something changed or was left behind
+        - Uninstall failed
+        - I could not tell
+        - I did not get that far

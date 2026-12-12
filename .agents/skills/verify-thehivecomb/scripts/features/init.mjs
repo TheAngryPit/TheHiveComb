@@ -54,6 +54,7 @@ export default async function run(state) {
         ["exit 0 and status preview", r.exit === 0 && body?.status === "preview"],
         ["the plan says it would make a sample vault, and made none", /sample vault/.test(String(field(body, "vault", "plan"))) && field(body, "vault", "created") === false],
         ["the gateway would start", field(body, "gateway", "mode") === "would_start"],
+        ["the sample lookup is planned without loading a skill", field(body, "check", "status") === "skipped" && field(body, "check", "query") === "meeting checklist"],
         ["Claude Code would be connected", field(body, "hosts", "claude", "status") === "would_connect"],
         ["no gateway folder, vault or login agent exists", !exists(path.join(machine.home, ".theangryskills")) && !exists(machine.agents)],
         ["Claude Code's config folder is untouched", fs.readdirSync(machine.claudeConfig).length === 0],

@@ -41,7 +41,15 @@ export type SkillChange = {
 };
 export type SkillChangeReport = Omit<SkillChange, "at"> & { host: string; harness?: string };
 /** `decisions` and the breakdowns count real decisions only. `skipped` counts turns no judge answered: an outage, not a decision. */
-export type HintStats = { decisions: number; skipped: number; actions: Record<string, number>; outcomes: Record<string, number>; why: Record<string, number>; triggers: Record<string, number> };
+export type HintStats = {
+  decisions: number; skipped: number; with_agent: number; observed_ms: number;
+  actions: Record<string, number>; loads_by_action: Record<string, number>; outcomes: Record<string, number>;
+  why: Record<string, number>; triggers: Record<string, number>;
+};
+
+export function emptyHintStats(): HintStats {
+  return { decisions: 0, skipped: 0, with_agent: 0, observed_ms: 0, actions: {}, loads_by_action: {}, outcomes: {}, why: {}, triggers: {} };
+}
 
 /**
  * One row per activation of a skill: the preload that put its text in a prompt, a load through the vault, or a read of the harness's own
@@ -267,17 +275,43 @@ export class UsageStore {
   }
 
   hintStats(sinceMs: number, only: { trigger?: HintTrigger; host?: string } = {}): HintStats {
-    const empty = { decisions: 0, skipped: 0, actions: {}, outcomes: {}, why: {}, triggers: {} };
-    if (this.version < 3 || (only.trigger && this.version < 6)) return empty;
+    const stats = emptyHintStats();
+    if (this.version < 3 || (only.trigger && this.version < 6)) return stats;
     const filters: Array<[string, string | number]> = [["at >= ?", sinceMs]];
     if (only.trigger) filters.push(["trigger = ?", only.trigger]);
     if (only.host) filters.push(["host = ?", only.host]);
     const where = filters.map(([clause]) => clause).join(" AND ");
     const args = filters.map(([, value]) => value);
-    const group = (column: string) => Object.fromEntries((this.db.prepare(`SELECT COALESCE(${column}, 'none') AS k, COUNT(*) AS n FROM hint_decision WHERE ${where} AND action != 'skipped' GROUP BY k ORDER BY n DESC`)
-      .all(...args) as Array<{ k: string; n: number }>).map((r) => [r.k, r.n]));
-    const count = (op: "=" | "!=") => (this.db.prepare(`SELECT COUNT(*) AS n FROM hint_decision WHERE ${where} AND action ${op} 'skipped'`).get(...args) as { n: number }).n;
-    return { decisions: count("!="), skipped: count("="), actions: group("action"), outcomes: group("outcome"), why: group("why"), triggers: this.version >= 6 ? group("trigger") : {} };
+    const rows = this.db.prepare(`SELECT action, outcome, why, ${this.version >= 6 ? "trigger" : "NULL"} AS origin,
+      COUNT(*) AS n, COUNT(loaded_folder) AS loaded, ${this.version >= 5 ? "COUNT(agent)" : "0"} AS agents,
+      MIN(at) AS first_at, MAX(at) AS last_at FROM hint_decision WHERE ${where}
+      GROUP BY action, outcome, why, origin`).iterate(...args);
+    const actions = new Map<string, number>();
+    const loaded = new Map<string, number>();
+    const outcomes = new Map<string, number>();
+    const reasons = new Map<string, number>();
+    const triggers = new Map<string, number>();
+    const add = (counts: Map<string, number>, key: string, n: number) => counts.set(key, (counts.get(key) ?? 0) + n);
+    const sorted = (counts: Map<string, number>) => Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]));
+    let first = Infinity;
+    let last = -Infinity;
+    for (const row of rows) {
+      const n = Number(row.n);
+      if (row.action === "skipped") { stats.skipped += n; continue; }
+      stats.decisions += n;
+      stats.with_agent += Number(row.agents);
+      first = Math.min(first, Number(row.first_at));
+      last = Math.max(last, Number(row.last_at));
+      add(actions, String(row.action), n);
+      if (row.loaded) add(loaded, String(row.action), Number(row.loaded));
+      add(outcomes, String(row.outcome ?? "none"), n);
+      add(reasons, String(row.why ?? "none"), n);
+      if (this.version >= 6) add(triggers, String(row.origin ?? "none"), n);
+    }
+    return {
+      ...stats, observed_ms: stats.decisions ? last - first : 0, actions: sorted(actions), loads_by_action: sorted(loaded),
+      outcomes: sorted(outcomes), why: sorted(reasons), triggers: sorted(triggers),
+    };
   }
 
   /**

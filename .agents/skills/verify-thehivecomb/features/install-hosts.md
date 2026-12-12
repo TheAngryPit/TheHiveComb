@@ -1,13 +1,13 @@
 # Install on each host
 
-An operator connects one agent host to the gateway with `v2 gateway install --target <host>` and removes it with `uninstall`. The install enrolls a harness for that host, writes the host's router plugin or skill and its MCP registration, keeps the token in a private place the host reads (never in a config the host shows or rewrites), and records a receipt so uninstall removes exactly what was installed.
+An operator connects one agent host to the gateway with `v2 gateway install --target <host>` and removes it with `uninstall`. The install enrolls a harness for that host, writes the host's router plugin or skill and its MCP registration, and records a receipt for cleanup. Token storage varies by host. Treat configuration files and raw test evidence as private.
 
 ## Sub-features
 
 - `install-preview` describes every change and the commands it would run, prints no token, and changes nothing (no host folder, no receipt, no harness).
-- `install-claude` writes the router plugin into Claude Code's `skills/`, writes `installs/claude.token` (0600) and registers a user-scope HTTP MCP server with `claude mcp add`.
+- `install-claude` writes the router plugin into Claude Code's `skills/`, writes `installs/claude.token` (0600) and registers a user-scope HTTP MCP server with `claude mcp add`. A successful `mcp get` must report `Connected` for a healthy install.
 - `install-codex` writes the router skill and a `[mcp_servers.theangry-skills]` table with a bearer header into `config.toml`.
-- `install-openclaw` copies `integrations/openclaw` into `installs/openclaw-plugin`, keeps the token in `installs/openclaw.token`, and links, configures and enables the plugin only through OpenClaw's own `plugins` and `config` commands.
+- `install-openclaw` copies `integrations/openclaw` into `installs/openclaw-plugin`, keeps the token in `installs/openclaw.token`, and links, configures and enables the plugin only through OpenClaw's own `plugins` and `config` commands. A new managed install sets `hint` to the boolean `false`.
 - `install-hermes` registers the gateway with `hermes config set`, keeps the token in Hermes's `.env`, and installs the router skill; `config.yaml` holds a `Bearer ${MCP_THEANGRY_SKILLS_API_KEY}` template, not the token.
 - `install-receipt` records `installs/<host>.json` (state `installed`, the harness id, a hash of the token) and refuses a second install with `already_installed`.
 - `uninstall` removes the host registration, the router files, the token file, the receipt and the harness, so the old token is refused (401) by the running gateway.
@@ -37,4 +37,5 @@ Preconditions:
 - Uninstall is attempted after every apply, and the second-install step runs between them, so a failed step can leave a harness and a receipt in the run's gateway. `$C gw uninstall` with the same flags, or `$C cleanup`, removes them.
 - Preview for OpenClaw runs one real stand-in command (`plugins inspect`) to check that the plugin id is free. That is the only host command a preview runs.
 - The receipts and token files are the source of truth for what uninstall removes. A file the operator changed since install is kept and reported (`*_kept`), not deleted.
+- Claude Code and Codex keep the receipt when they cannot finish cleanup. Inspect the reported items before retrying uninstall. The installer fault sweep covers these recovery paths separately.
 - Claude Code with `CLAUDE_CONFIG_DIR` unset means its default folder. This skill always passes `--claude-config-dir`, so the default is never reached.

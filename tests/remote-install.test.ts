@@ -129,6 +129,7 @@ for (const target of targets) {
       if (target.name === 'openclaw') {
         const config = JSON.parse(await fs.readFile(path.join(m.base, 'openclaw state', 'openclaw.json'), 'utf8'));
         assert.equal(config.plugins.entries['theangry-skills'].config.vaultRoot, undefined);
+        assert.equal(config.plugins.entries['theangry-skills'].config.hint, false);
         assert.equal(JSON.stringify(config).includes(identity.token), false, "OpenClaw's config never holds the token");
         assert.ok(preview.body.changes.some((c: { description: string }) => /remote, so there is no vault on this machine/.test(c.description)), 'the preview says why');
       }

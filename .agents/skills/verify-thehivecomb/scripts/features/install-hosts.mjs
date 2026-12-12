@@ -63,6 +63,7 @@ export default async function run(state) {
         checks: [
           ["OpenClaw's own commands linked and enabled the plugin", config.plugins?.entries?.["theangry-skills"]?.enabled === true && config.plugins?.load?.paths?.length === 1],
           ["the plugin settings point at this run's gateway, token file and vault", settings.gatewayUrl === `http://127.0.0.1:${state.port}/mcp` && settings.tokenFile === tokenFile("openclaw") && settings.vaultRoot === state.vault],
+          ["fresh installations start with hints off", settings.hint === false],
           ["openclaw.json never holds the token", !JSON.stringify(config).includes(tokenOf("openclaw"))],
           ["the stand-in was asked for plugin and config commands only", verbs.includes("plugins install") && verbs.includes("plugins enable") && verbs.every((verb) => ["plugins inspect", "plugins install", "plugins enable", "config set", "config get"].includes(verb))],
           ["no argument of any command carried the token", !calls("openclaw").some((row) => row.some((arg) => arg.includes(tokenOf("openclaw"))))],

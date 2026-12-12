@@ -43,7 +43,7 @@
     "edits": [
       {
         "file": "src/gateway/install.ts",
-        "find": "    if (pluginReal) await attempt(\"plugin_files\", () => removeFiles(written, pluginReal!));\n",
+        "find": "    if (pluginReal) await attempt(\"plugin_files\", () => removeManagedFiles(written, pluginReal!, receipt));\n",
         "replace": ""
       }
     ],
@@ -93,7 +93,7 @@
       },
       {
         "file": "src/gateway/install.ts",
-        "find": "  await fs.rm(receiptPath(gatewayDir, \"claude\"), { force: true });\n  return uninstalled(receipt, removed, kept);",
+        "find": "  if (kept.length === 0) {\n    try { await fs.rm(receiptPath(gatewayDir, \"claude\"), { force: true }); }\n    catch { kept.push(\"receipt_not_removed\"); }\n  }\n  return uninstalled(receipt, removed, kept);",
         "replace": "  return uninstalled(receipt, removed, kept);"
       }
     ],
@@ -158,5 +158,35 @@
       }
     ],
     "expect": "uninstall-claim-is-true \\| codex/uninstall .*config_table"
+  },
+  {
+    "id": "claude-staged-file-not-cleared",
+    "property": "success-is-real",
+    "host": "claude",
+    "level": "quick",
+    "what": "an installed Claude token also remains in a staging file",
+    "edits": [
+      {
+        "file": "src/gateway/install-common.ts",
+        "find": "  await fs.unlink(temporary);\n}\n",
+        "replace": "  if (!file.endsWith(\"claude.token\")) await fs.unlink(temporary);\n}\n"
+      }
+    ],
+    "expect": "success-is-real \\| claude/install .*temporary file remains"
+  },
+  {
+    "id": "codex-staged-file-not-cleared",
+    "property": "success-is-real",
+    "host": "codex",
+    "level": "quick",
+    "what": "the new Codex config also remains in a staging file",
+    "edits": [
+      {
+        "file": "src/gateway/install-common.ts",
+        "find": "  await fs.unlink(temporary);\n}\n",
+        "replace": "  if (!file.endsWith(\"config.toml\")) await fs.unlink(temporary);\n}\n"
+      }
+    ],
+    "expect": "success-is-real \\| codex/install .*temporary file remains"
   }
 ]

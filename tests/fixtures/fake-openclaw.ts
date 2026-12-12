@@ -26,11 +26,11 @@
  * every invocation's arguments are appended to.
  */
 export const fakeOpenclawSource = (nodePath: string) => `#!${nodePath}
-const fs = require('node:fs');
-const path = require('node:path');
+const fs = process.getBuiltinModule('node:fs');
+const path = process.getBuiltinModule('node:path');
 const argv = process.argv.slice(2);
 if (process.env.FAKE_OPENCLAW_LOG) fs.appendFileSync(process.env.FAKE_OPENCLAW_LOG, JSON.stringify(argv) + '\\n');
-const state = process.env.OPENCLAW_STATE_DIR || path.join(require('node:os').homedir(), '.openclaw');
+const state = process.env.OPENCLAW_STATE_DIR || path.join(process.getBuiltinModule('node:os').homedir(), '.openclaw');
 const configPath = process.env.OPENCLAW_CONFIG_PATH || path.join(state, 'openclaw.json');
 const fail = process.env.FAKE_OPENCLAW_FAIL;
 const out = (text) => process.stdout.write(text + '\\n');
@@ -175,7 +175,7 @@ const noise = () => err('[skills] Skipping invalid skill: file=' + state + '/plu
       if (keys.slice(0, 2).join('.') !== 'plugins.entries' || keys[3] !== 'config' || keys.length !== 5) { err('fake openclaw: unsupported config path ' + argv[2]); process.exit(64); }
       const config = readConfig(); const p = plugins(config);
       p.entries[keys[2]] = p.entries[keys[2]] || {}; p.entries[keys[2]].config = p.entries[keys[2]].config || {};
-      p.entries[keys[2]].config[keys[4]] = argv[3]; writeConfig(config);
+      p.entries[keys[2]].config[keys[4]] = argv.includes('--strict-json') && fail !== 'text-hint' ? JSON.parse(argv[3]) : argv[3]; writeConfig(config);
       out('Updated ' + argv[2] + '. Change will apply without restarting the gateway.'); return;
     }
     if (a === 'config' && b === 'get') {
@@ -184,7 +184,7 @@ const noise = () => err('[skills] Skipping invalid skill: file=' + state + '/plu
       if (argv[2] === 'agents') { value = { ...(value.agents || {}), entries: (value.agents || {}).entries || { main: {} } }; out(JSON.stringify(value, null, 2)); return; }
       for (const key of argv[2].split('.')) value = value === undefined || value === null ? undefined : value[key];
       if (value === undefined) { err('Config path not found: ' + argv[2]); process.exit(1); }
-      out(typeof value === 'string' ? value : JSON.stringify(value, null, 2)); return;
+      out(typeof value === 'string' && !argv.includes('--json') ? value : JSON.stringify(value, null, 2)); return;
     }
   }
   err('fake openclaw: unsupported ' + argv.join(' ')); process.exit(64);

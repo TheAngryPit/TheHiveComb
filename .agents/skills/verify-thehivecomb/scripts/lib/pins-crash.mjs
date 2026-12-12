@@ -2,7 +2,7 @@
 import { promises as fsp } from "node:fs";
 import path from "node:path";
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../../../../..");
 const argValue = (flag) => {
   const at = process.argv.indexOf(flag);
   return at === -1 ? null : process.argv[at + 1];

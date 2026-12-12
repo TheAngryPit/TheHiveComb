@@ -10,7 +10,7 @@ const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : nu
 const hex64 = /^[0-9a-f]{64}$/;
 const serverName = "theangry-skills";
 
-export const distRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../../dist");
+export const distRoot = path.resolve(import.meta.dirname, "../../../../dist");
 
 const load = (relative) => import(pathToFileURL(path.join(distRoot, relative)).href);
 
@@ -96,6 +96,12 @@ async function claudeHost() {
       const tokenFile = tokenFileOf(path.join(base.installs, "claude.token"), "token_file");
       artifacts.push(...tokenFile.artifacts);
       bearing.push(...tokenFile.bearing);
+      for (const name of names(base.installs).filter((entry) => entry.includes(".theangry-"))) {
+        const label = `temporary:${name}`;
+        const stagedToken = tokenFileOf(path.join(base.installs, name), label);
+        artifacts.push(...stagedToken.artifacts);
+        bearing.push(...stagedToken.bearing);
+      }
       const litter = [...base.litter, ...names(base.installs).filter((name) => !["claude.json", "claude.token"].includes(name) && !name.startsWith(".tmp-")).map((name) => `installs/${name}`)];
       let configProblem = null;
       const configText = read(world.config);
@@ -128,6 +134,7 @@ async function claudeHost() {
       if (!receipt || receipt === "invalid" || receipt.state !== "installed") problems.push("receipt is not in state installed");
       for (const needed of ["token_file", "mcp_registration", "plugin:SKILL.md"]) if (!snapshot.artifacts.includes(needed)) problems.push(`missing ${needed}`);
       if (!snapshot.artifacts.some((artifact) => artifact.startsWith("registry:"))) problems.push("missing registry entry");
+      if (snapshot.artifacts.some((artifact) => artifact.includes(".theangry-") || artifact.startsWith("temporary:"))) problems.push("temporary file remains");
       return problems;
     },
   };
@@ -173,8 +180,14 @@ async function codexHost() {
       bearing.push(...hookToken.bearing);
       const installNames = names(base.installs);
       for (const name of installNames) if (/^codex-hint-[0-9a-f]{24}\.mjs$/.test(name)) artifacts.push("hook_script");
+      for (const name of names(world.codexHome).filter((entry) => entry.includes(".theangry-"))) {
+        const configStage = read(path.join(world.codexHome, name));
+        artifacts.push(`temporary:${name}`);
+        const token = /Bearer ([0-9a-f]{64})/.exec(configStage ?? "")?.[1];
+        if (token) bearing.push({ where: "config_stage", sha: sha(token) });
+      }
       const litter = [...base.litter, ...installNames.filter((name) => !["codex.json", "codex.token"].includes(name) && !/^codex-hint-[0-9a-f]{24}\.mjs$/.test(name) && !name.startsWith(".tmp-")).map((name) => `installs/${name}`)];
-      litter.push(...names(world.codexHome).filter((name) => name.includes(".tmp-")).map((name) => name));
+      litter.push(...names(world.codexHome).filter((name) => name.includes(".tmp-") || name.includes(".theangry-")).map((name) => name));
       let configProblem = null;
       const configText = read(world.config);
       if (configText !== null && configText.includes(`[mcp_servers.${serverName}]`)) {
@@ -201,6 +214,7 @@ async function codexHost() {
       if (!receipt || receipt === "invalid" || receipt.state !== "installed") problems.push("receipt is not in state installed");
       for (const needed of ["config_table", "hook_group", "hook_token_file", "hook_script", "skill:SKILL.md"]) if (!snapshot.artifacts.includes(needed)) problems.push(`missing ${needed}`);
       if (!snapshot.artifacts.some((artifact) => artifact.startsWith("registry:"))) problems.push("missing registry entry");
+      if (snapshot.artifacts.some((artifact) => artifact.includes(".theangry-") || artifact.startsWith("temporary:"))) problems.push("temporary file remains");
       return problems;
     },
   };

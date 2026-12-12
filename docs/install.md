@@ -6,15 +6,16 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
 
 ## Before you start
 
-- Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (26.14.0 is the version used in CI), npm, and Apple’s Command Line Tools. The build needs npm registry access and a working C compiler. In the terminal you’ll install from, run:
+- Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (CI uses 26.14.0), npm and access to the npm registry. In the terminal you’ll install from, run:
 
   ```sh
+  git --version
   node -v
   node -p 'process.execPath'
-  /usr/bin/cc --version
+  npm -v
   ```
 
-  Expect `v26.x.x`, the absolute path to the Node you intend to use, and Apple Clang version output. After switching Node versions, repeat the first two checks in the install terminal; if the old version or path persists, open a fresh terminal and recheck.
+  Check that Git and npm print a version, Node prints `v26.x.x` and the path points to the Node you intend to use. If macOS prompts for Apple’s Command Line Tools when you run Git, finish installing them before continuing. After switching Node versions, open a fresh terminal and recheck.
 
   The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. The block below checks the download against `SHASUMS256.txt` from the same nodejs.org folder before it unpacks anything:
 
@@ -29,16 +30,27 @@ TheHiveComb was called TheAngrySkills, and its installed parts keep that name so
 
   The `shasum` line must print `OK`; if it does not, stop and download again.
 
-  Open a fresh terminal and repeat the two checks.
+  Open a fresh terminal and repeat the checks above.
 - Install at least one host: Claude Code, Codex, OpenClaw, or Hermes. The `command -v` in that host’s install block must resolve to an absolute executable path, not an alias. Sign in or configure a model in your host before the live prompt test; that’s separate from registering the local vault.
 
 ## Fast path: one command
 
-After step 1, `./bin/thehivecomb init` does steps 2, 4 and 5 for Claude Code and Codex in one go. It starts the gateway (at login through launchd, or in the background if launchd refuses), makes the sample vault below if you have no vault yet, connects every Claude Code and Codex it finds, then searches for and loads a skill through the gateway to prove the path works. It only reports OpenClaw and Hermes, with the command to connect each. Run it with `--dry-run` first to see the plan, and with `--json` for a machine-readable report. Running it again changes nothing that already works. Use `--vault-root <dir>` for your own vault. The sections below are the same steps done by hand.
+After [building the checkout](#1-get-the-code-and-build), use these commands for Claude Code and Codex. Read the preview before running the second command.
+
+```sh
+./bin/thehivecomb init --dry-run
+./bin/thehivecomb init
+```
+
+The preview makes no changes. An existing host or listener can show as `unverified` because the preview skips the live connection check. If you already have a vault, pass `--vault-root <dir>` to both commands. Use `--hosts claude` or `--hosts codex` to connect only one, and `--json` for a machine-readable report.
+
+The second command starts a login service through launchd, or a background process if launchd refuses. It makes a sample vault if needed, checks that the gateway can load a skill and connects the hosts it finds. A repeat run checks each existing connection. Look for a named skill on the **Check** line, then [verify a load in the host](#verify-a-vault-load). If a connection fails, read the reason before running the suggested recovery command. Use `./bin/thehivecomb` for the command name if you haven’t put it on your PATH.
+
+For [OpenClaw](#openclaw) and [Hermes](#hermes-vault-only), `init` only shows the install command. Follow the manual steps below to connect them.
 
 ## Choose vault only or add hints
 
-- **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. Follow the OpenClaw section to turn its hint off; without that step the plugin can still use OpenClaw’s decision model. Hermes only supports vault access.
+- **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. TheHiveComb turns off hints when it sets up a new OpenClaw plugin. Check the setting on older or manually linked copies. Hermes only supports vault access.
 - **Gateway hints (optional):** Use step 3 with your own [TypeSafe](https://typesafe.ai/) API key. The vault stays on your Mac, but Jev can receive prompt text, previous-turn context passed by OpenClaw, and descriptions or excerpts of candidate skills. Calls may count toward your TypeSafe usage even when the hook gives no hint. Use a sample vault and non-sensitive prompts. OpenClaw can use its own decision model instead of Jev; see the [plugin reference](../integrations/openclaw/README.md#hint-configuration) for that option.
 
 In either mode, your host’s model provider may receive anything the agent loads into context.
@@ -163,19 +175,25 @@ OPENCLAW_BIN=$(command -v openclaw) &&
 
 Continue only if the status check exits 0 and its output shows `Read check: ok`. Registration of a service alone is not proof that it is reachable. If the check fails, resolve the OpenClaw Gateway startup issue and rerun the status check.
 
-The installer copies and links a local plugin, sets its gateway URL and vault path, and points it at a private token file. It accepts the local plugin’s conversation-read capability, which the hint hook uses to read prompts when enabled. Review the [plugin files](../integrations/openclaw/) before applying the install. Stop at any error; don’t send prompts in OpenClaw until you’ve chosen the hint setting and verified the restart.
+The installer copies and links a local plugin, sets its gateway URL and vault path, and points it at a private token file. It accepts the local plugin’s conversation-read capability, which the hint hook uses to read prompts when enabled. Review the [plugin files](../integrations/openclaw/) before applying the install. New installations start with hints off. Wait for a successful restart before sending prompts.
 
 ```sh
 ./bin/thehivecomb v2 gateway install --target openclaw --openclaw-bin "$OPENCLAW_BIN" --gateway-dir "$GATEWAY_DIR" --vault-root "$VAULT_ROOT" --port "$PORT" --json --apply
 ```
 
-For **vault only**, turn off the plugin’s hint:
+For **vault only**, look for `"hint": false` in the install result. You can also check it at any time.
+
+```sh
+"$OPENCLAW_BIN" config get plugins.entries.theangry-skills.config.hint --json
+```
+
+The expected result is `false`. An older or manually linked plugin with this setting missing can use OpenClaw’s decision model. To turn off hints on that installation, run the following command and restart the OpenClaw Gateway as shown below.
 
 ```sh
 "$OPENCLAW_BIN" config set plugins.entries.theangry-skills.config.hint false --strict-json
 ```
 
-If you **opted into the TypeSafe gateway hint** and step 3 succeeded, run this instead:
+To **enable the TypeSafe gateway hint** after step 3 succeeds, run both commands below. This lets the gateway send prompt text, previous-turn context and skill metadata to TypeSafe. Calls can count toward your usage even when there is no suggestion.
 
 ```sh
 "$OPENCLAW_BIN" config set plugins.entries.theangry-skills.config.hintSource gateway &&
@@ -184,7 +202,7 @@ If you **opted into the TypeSafe gateway hint** and step 3 succeeded, run this i
 
 To use **OpenClaw’s decision model only**, use `native` instead of `gateway` in that block, keeping `hint` set to `true`. This path skips the TypeSafe key and the gateway-hint prompt test.
 
-After configuring hints, restart and verify the OpenClaw Gateway:
+Restart and verify the OpenClaw Gateway after installation or any hint change.
 
 ```sh
 "$OPENCLAW_BIN" gateway restart &&
@@ -240,6 +258,25 @@ This check is for Claude Code, Codex, or OpenClaw with the **TypeSafe gateway hi
 3. **Server chose a skill.** Compare `actions` before and after (an absent counter is zero). An increase in `hint` means the server recommended a skill; `search` means it suggested a search, sometimes with a shortlist; `quiet` means it gave no hint. These counters do not identify which skill the server recommended or prove that the agent used it.
 4. **Agent loaded the skill.** In the turn’s tool activity, look for a successful `load` from the `theangry-skills` MCP server (Claude Code or Codex) or `vault_load` (OpenClaw) returning `meeting-checklist`. The hint may not appear in the chat reply, and a checklist alone is not evidence that the vault was used. For your own vault, use a prompt that fits one of its skills and look for the matching load.
 
+### Measure what happened after a hint
+
+This read-only report counts OpenClaw turns marked `user`. Change `--host` to `claude` or `codex` to check that host separately.
+
+```sh
+./bin/thehivecomb v2 gateway hint --gateway-dir "$GATEWAY_DIR" --json --action stats --host openclaw --trigger user --days 4
+```
+
+| Question | Count or calculation |
+| --- | --- |
+| How often did the agent get a search suggestion? | `actions.search / decisions` |
+| How often did any skill load after a single suggestion? | `loads_by_action.hint / actions.hint` |
+| How often did the suggested skill itself load? | `outcomes.followed / actions.hint` |
+| How much activity is covered? | `observed_ms` is the elapsed time between the first and last matching decisions. `with_agent` counts those with a recorded agent. |
+
+An absent counter is zero. A zero denominator means there is no rate to report. `skipped` counts turns without a decision and is excluded from all three rates. The window you requested can be longer than the activity it contains.
+
+The gateway can match one vault load or reported native read to a decision within 15 minutes. A load can be attributed to an earlier suggestion for the same skill. These figures measure follow-through. They cannot tell you whether the skill helped or the task succeeded.
+
 ## Optional: skill preload (off by default)
 
 With gateway hints on, you can let the gateway put a skill's SKILL.md in the prompt itself when Jev is sure that one skill is made for the request (p_fit and p_pick both at least 0.7), so the agent has it before its turn. It is off until you set it, for Claude Code and OpenClaw only (Codex never preloads):
@@ -254,6 +291,10 @@ Each turn it sends the request and the descriptions of the skills the host may s
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 
 The usage store moves to schema 7 the first time this build opens it. A build from before receipts then refuses it (`usage_store_version`) until the store is migrated back; keep a copy of `usage.sqlite` first if you may return to the older build.
+
+## Send feedback
+
+If you tried the alpha, fill in a [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include where you stopped, how many minutes it took and whether you saw a skill load. The form is public. Leave out personal paths, prompts, keys and config files.
 
 ## Troubleshooting
 
@@ -290,4 +331,4 @@ Stopping the service and uninstalling the hosts leaves these behind. Delete each
 - **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). Remove it first, because the command builds its path from the gateway folder: `rm -r "${GATEWAY_DIR:?}/../sample-vault"`. Your own vault is never touched.
 - **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): the registry, the usage database `usage.sqlite`, `gateway.log`, the hint settings, and `typesafe.key` if you set a TypeSafe key. After a clean uninstall `installs/` and `harnesses/` are empty. A receipt stays in `installs/` only while its host is still installed, or when an uninstall failed and kept it so you can rerun it. Remove the folder with `rm -r "${GATEWAY_DIR:?}"`. The `:?` makes the shell stop if `GATEWAY_DIR` is unset, so the command can never turn into `rm -r` on the current folder.
 - **Claude Code skills folder**: Claude Code leaves an empty `~/.claude/skills/` (or `skills/` inside your `--claude-config-dir`). It is harmless. `rmdir ~/.claude/skills` removes it, and refuses if anything is in it.
-- **OpenClaw settings entry**: OpenClaw may keep a disabled `plugins.entries.theangry-skills` entry in its config after the plugin is uninstalled. Check with `openclaw config get plugins.entries.theangry-skills`. If it is still there, remove it with `openclaw config unset plugins.entries.theangry-skills`.
+- **OpenClaw settings entry**. OpenClaw can leave a disabled marker after uninstall. Run `openclaw config get plugins.entries.theangry-skills --json` in the same profile. If the result is exactly `{"enabled":false}`, you can leave it in place or remove it with `openclaw config unset plugins.entries.theangry-skills`. If you see other settings, review them first.

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { childEnv, recorder, repoRoot } from "../lib/core.mjs";
 
-const harness = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../lib/pins-crash.mjs");
+const harness = path.resolve(import.meta.dirname, "../lib/pins-crash.mjs");
 const properties = ["P1 native safe", "P2 no displaced", "P3 ledger true", "P4 settled", "P5 retry converges"];
 
 function crash(state, args) {

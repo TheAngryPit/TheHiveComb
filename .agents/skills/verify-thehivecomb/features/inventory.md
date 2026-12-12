@@ -18,7 +18,7 @@
 
 Preconditions:
 
-- `$C doctor` exits 0. The fixture roots are the repo's own `tests/fixtures/...` folders. `scripts/lib/fixtures.mjs` lists the flags (`--codex-root`, `--claude-root` and the rest) and passes `--no-default-roots`, so no real folder is read.
+- `$C doctor` exits 0. The fixture roots are the repo's own `tests/fixtures/...` folders. `scripts/lib/fixtures.mjs` lists the flags (`--codex-root`, `--claude-root` and the rest) and supplies explicit roots. Only the empty scan needs `--no-default-roots`.
 
 - **Whole journey.** Run `$C drive inventory`. Four steps print `PASS`; evidence is in `evidence/inventory/`.
 - **Needs `--json`.** `bin/thehivecomb inventory` exits 2 with `inventory currently requires --json`, and stdout is empty.
@@ -30,6 +30,6 @@ Preconditions:
 ## Gotchas
 
 - The snapshot keeps the `theangryskills.inventory.v1` schema name. That is the product's own identifier, not a typo.
-- Without `--no-default-roots` the command reads the operator's real roots. Every step here passes it. Do not remove it to "see more".
+- Pass explicit fixture roots or `--no-default-roots` on JSON scans. Omitting both would select the operator’s default roots.
 - The fixture folders are checked in. This feature never copies or mutates them. `handoff` is the feature that works on a copy.
 - Counts such as "at least 6 installations" follow the checked-in fixtures. A new fixture folder changes the count and the assertion with it.

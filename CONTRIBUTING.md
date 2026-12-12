@@ -4,7 +4,7 @@
 
 - Open an issue and agree on the approach with a maintainer before starting a nontrivial change. Use the bug or feature form. Report vulnerabilities privately instead; see [SECURITY.md](SECURITY.md).
 - Keep each pull request to one behavior change. Explain what changes for users and why, add or update the closest test, and leave unrelated cleanup for another PR. For a bug fix, put the failing regression test in a commit before the fix when practical.
-- Do not add comments to shipped JavaScript or TypeScript. Prefer names, types, and tests that explain the behavior. The [comment check](scripts/no-comments.mjs) documents and enforces the narrow exceptions.
+- Do not add comments to shipped JavaScript or TypeScript. Prefer names, types, and tests that explain the behavior. The [comment check](https://github.com/TheAngryPit/TheHiveComb/blob/main/scripts/no-comments.mjs) documents and enforces the narrow exceptions.
 
 ## Build and test
 
@@ -17,9 +17,20 @@ npm run build
 npm run lint
 npm run check
 npm run check:comments
+npm run check:plugin
+npm run check:package
+npm run check:installers
 ```
 
+The package checks install the plugin and the built CLI in separate temporary projects. They use the dependencies from `npm ci` and work offline. Run `npm run build` again after changing the CLI.
+
+The installer check replays known failures with disposable Claude Code and Codex configurations. If you change how the installers write or remove files, also run the [full fault sweep](https://github.com/TheAngryPit/TheHiveComb/blob/main/.agents/skills/formal-verification-installers/SKILL.md) and its negative controls.
+
+For pull requests from a `release/` branch in this repository, the host installation workflow also uses a fresh macOS runner per host. The ten-minute timer starts just before checkout, with Node and the host CLI already installed. It includes the source build, launchd startup, host registration and the sample check. The workflow then uninstalls, compares the profile and stops the service. It never signs in or starts a model session. The logs distinguish host-added metadata from the settings the test put there.
+
 From the public checkout, run the portable suite in Bash after building. It uses fixture hosts and does not run the real launchd integration test. Leave the real-host tests disabled.
+
+Use the system temporary directory outside any checkout. The benchmark refuses to start below a repository, host settings or an instruction file such as `AGENTS.md`, since those would influence its results.
 
 ```bash
 (

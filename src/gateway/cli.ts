@@ -155,7 +155,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
         const predictFlags = ["--predict-model", "--predict-base-url", "--predict-key-file"].filter((flag) => flags.has(flag));
         const setOnly = flags.has("--key-file") || flags.has("--model") || flags.has("--base-url") || predictFlags.length > 0;
         if (action === "stats" && !setOnly) {
-          const { UsageStore, isHintTrigger } = await import("./usage.js");
+          const { UsageStore, isHintTrigger, emptyHintStats } = await import("./usage.js");
           const days = flags.has("--days") ? Number(flags.get("--days")) : 30;
           if (!Number.isInteger(days) || days < 1 || days > 365) return out("invalid_request", "invalid_arguments");
           const trigger = flags.get("--trigger");
@@ -165,7 +165,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
           const store = await UsageStore.openReadOnly(gatewayDir);
           try {
             return out("ok", "hint_stats", { days, ...(isHintTrigger(trigger) ? { trigger } : {}), ...(host ? { host } : {}),
-              ...(store ? store.hintStats(Date.now() - days * 86_400_000, { trigger: isHintTrigger(trigger) ? trigger : undefined, host }) : { decisions: 0, skipped: 0, actions: {}, outcomes: {}, why: {}, triggers: {} }) });
+              ...(store?.hintStats(Date.now() - days * 86_400_000, { trigger: isHintTrigger(trigger) ? trigger : undefined, host }) ?? emptyHintStats()) });
           } finally { store?.close(); }
         }
         if (flags.has("--days") || flags.has("--trigger") || flags.has("--host")) return out("invalid_request", "invalid_arguments");

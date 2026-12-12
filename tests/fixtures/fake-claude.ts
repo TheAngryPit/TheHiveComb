@@ -112,12 +112,14 @@ export async function fakeClaudeMain(): Promise<void> {
     if (!server) fail(`No MCP server named "${name}". Run \`claude mcp add\` to add one.`);
     const health = await probe(server!);
     const headers = Object.entries(server!.headers ?? {});
+    const reported = process.env.FAKE_CLAUDE_STATUS ?? status(health);
     out([
-      `${name}:`, '  Scope: User config (available in all your projects)', `  Status: ${status(health)}`,
+      `${name}:`, '  Scope: User config (available in all your projects)', ...(reported ? [`  Status: ${reported}`] : []),
       ...(health.ok ? [] : [`  Issue: ${health.issue}`]), `  Type: ${server!.type}`, `  URL: ${server!.url}`,
       ...(headers.length > 0 ? ['  Headers:', ...headers.map(([key, value]) => `    ${key}: ${value}`)] : []),
       '', `To remove this server, run: claude mcp remove ${name} -s user`, '',
     ].join('\n'));
+    if (process.env.FAKE_CLAUDE_GET_EXIT) process.exitCode = Number(process.env.FAKE_CLAUDE_GET_EXIT);
     return;
   }
 
