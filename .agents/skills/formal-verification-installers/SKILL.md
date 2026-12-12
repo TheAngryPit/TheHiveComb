@@ -50,7 +50,7 @@ node --test .agents/skills/formal-verification-installers/check/regressions.test
 node .agents/skills/formal-verification-installers/check/run.mjs
 ```
 
-About 2 minutes on 12 cores (4,773 schedules). For a quick look (single faults only, about 40 seconds): add `--quick`. Options: `--host claude|codex`, `--brief` (one line per finding), `--no-build`. Exit 0 means no violation beyond the known findings below; 1 means a new or a vanished finding; 2 means the harness itself broke (read the message: a trace that no longer matches means the installer's steps moved and the check needs updating).
+Run with `--quick` for single faults only. Use `--shards 2` to limit parallel work, `--host claude|codex` to select a host, `--brief` for one line per finding and `--no-build` after a fresh build. Exit 0 means the observed signatures match `check/baseline.json`. Exit 1 means a new or vanished finding. Exit 2 means the harness itself broke. A trace mismatch usually means an installer's steps moved.
 
 To replay one schedule with the full step list (the step numbers come from the report):
 
@@ -74,17 +74,19 @@ Read the reported step list first: it uses the installer's own names. Then:
 4. Do not loosen an oracle in `check/explore.mjs` to make a finding go away. A finding is fixed in `src/` or accepted in `check/baseline.json` with a note and the owner's decision.
 5. A property that never fails proves nothing: after you add a property or an artifact, add a break for it in `check/breaks.json` and run `prove-breaks.mjs`.
 
-## Known findings
+## Findings and recovery
 
-These findings were first recorded on `6a9f16d`. `check/baseline.json` retains the unresolved signatures. A complete run also fails if a recorded signature disappears: replay and confirm the behavior changed before retiring that entry.
+The full sweep on `8c37dae` reproduced 34 accepted signatures across F2–F5. The same fixtures on `e48fbd9` needed no exceptions. Keep `check/baseline.json` empty unless an owner accepts a documented finding. Both a new signature and a vanished one must be investigated.
 
-- F1 (fixed by [#15](https://github.com/TheAngryPit/TheHiveComb/pull/15)): Claude uninstall no longer announces removal when it cannot confirm the MCP registration state. Both historical F1 signatures were absent in the full `4387635` sweep after correcting the local fixture. No other baseline entry was retired.
-- F2, uninstall treats a failed read as "not there" and then drops the receipt. In `uninstallClaude` and `uninstallCodex`, `fs.lstat(target).catch(() => null)` then `continue`; `removeFiles` swallows the `rmdir` error; in Claude, `removeTokenFile` returns `gone` when `lstat` fails. Counterexample: `lstat` of `skills/theangry-skills/SKILL.md` (or `hooks/hooks.json`, or `installs/claude.token`) fails once. Uninstall answers `uninstalled`, kept empty, deletes the receipt, and the file or the empty folder stays. A failed `realpath` or `readFile` is reported as `modified_kept`, which is honest, but the receipt is still deleted (Claude always; Codex unless a config or hook entry was kept), so the next uninstall says `not_installed`. The leftover plugin files include the prompt hook; what Claude Code does with that hook once the token file is gone was not checked.
-- F3, a crash between creating a file and writing it leaves an empty file that blocks reinstall. `fs.open(..., O_EXCL)` runs, `written.push(target)` runs, the process is killed before `handle.writeFile`. Plugin or skill files, the Claude token file, and the Codex skill file are affected. Uninstall compares the receipt's sha256, finds an empty file, answers `uninstalled_with_leftovers` with `modified_kept:<file>` (or `token_file_changed_kept`), and leaves it. A new install is refused (`plugin_path_exists`) until the person deletes the file by hand. The report is honest; no token is live.
-- F4, Codex: a failed install leaves an empty `config.toml` when none existed. `replaceConfig` creates it with `O_EXCL` and writes after; if the write fails or the process dies between, the empty file stays. Rollback calls `removeTable`, finds no table, answers `gone`, and never removes the file although the receipt says `created_config: true`. The person's `CODEX_HOME` now has a file that was not there. The baseline accepts only this empty file in the `nothing-yet` fixture, not a missing or modified pre-existing file.
-- F5, rollback swallows a failed `rmdir`. When the last step of removing the plugin (Claude) or skill (Codex) folder fails after the files are gone, `removeFiles` ignores it, rollback reports complete, and the receipt is deleted. The empty `skills/theangry-skills` folder stays, no receipt names it, `uninstall` says `not_installed`, and the next install is refused until the person deletes the folder. Needs a second fault, so it only shows in the full run.
+| Historical failure | Recovery checked |
+| --- | --- |
+| F1. Claude could report success without confirming removal. | [#15](https://github.com/TheAngryPit/TheHiveComb/pull/15) keeps the registration and receipt when the host cannot confirm its state. |
+| F2. Inspection errors could make uninstall forget files. | Unreadable files and incomplete cleanup keep the receipt. A later uninstall can finish. |
+| F3. A crash could publish empty files. | Write the contents to a staging path derived from the receipt, then link the completed file into place. A retry also checks staging paths. |
+| F4. Creating a new Codex config could leave an empty file. | Stage a new config before publication. Undo removes a matching staged file and preserves pre-existing config bytes. |
+| F5. Rollback could lose track of empty folders after a failed removal. | Propagate the failure and keep the journal until cleanup finishes. |
 
-Not found: a token left valid. In every run the registry entry is revoked whenever rollback or uninstall said it finished, and the receipt was never deleted while the token was still registered. Within the bounds above, the "token left valid after uninstall" harm did not occur.
+The checks track the named host artifacts, token registrations and receipt-derived staging paths. Other scratch files such as receipt-write `.tmp-*` files are recorded separately and fall outside these properties.
 
 ## Scratch breaks (prove-breaks)
 
@@ -102,16 +104,16 @@ Each row is a break that the named property must catch. `check/breaks.json` hold
 | Codex rollback leaves its config table | `failure-leaves-no-residue` |
 | Codex rollback leaves its hook | `failure-leaves-no-residue` |
 | Codex uninstall counts an unremoved table as removed | `uninstall-claim-is-true` |
-
-`recovery-reaches-clean` and `uninstall-claim-is-true` also fail on the real code (F1 to F5). That is how they are shown to fail; the Codex rows above show they catch a new break as well.
+| Claude leaves a staged token after install | `success-is-real` |
+| Codex leaves a staged config after install | `success-is-real` |
 
 ## Coverage record
 
-Historical baseline: `6a9f16d` (TheHiveComb `main`). Do not treat its known findings as current or advance the sync commit until the full sweep and its negative controls have run against a named revision.
+Sync commit `e48fbd9`. On Linux arm64 with Node 26.14.0, the full two-shard sweep exercised 5,213 schedules with zero findings. All 12 deliberate breaks were detected. Counts depend on path depth and sharding, so compare signatures and inspect the operation trace when counts change.
 
 | Code | What the check covers |
 | --- | --- |
-| `src/gateway/install-common.ts` | `installGateway` and `runInstall` (journal, enroll, steps, publish, rollback order), `publishReceipt`, `removeReceiptIfOurs`, `createFile`, `createStagedFile`, `stagedFileFor`, `removeTokenFile`, `removeFiles`, `plainDirectory`, `plainDirectoryForCleanup`, `openUninstall`, `uninstalled` |
+| `src/gateway/install-common.ts` | `installGateway` and `runInstall` (journal, enroll, steps, publish, rollback order), `publishReceipt`, `removeReceiptIfOurs`, `createFile`, `createStagedFile`, `stagedFileFor`, `removeTokenFile`, `uninstallFiles`, `removeManagedFiles`, `plainDirectory`, `inspectDirectory`, `openUninstall`, `uninstalled` |
 | `src/gateway/install.ts` | `installClaude` (steps, rollback) and `uninstallClaude` |
 | `src/gateway/install-codex.ts` | `installCodex` (steps, rollback), `uninstallCodex`, `removeTable`, `undoConfigEntry`, `replaceConfig`, `ourTable` |
 | `src/gateway/install-codex-hook.ts` | `installCodexHook`, `removeCodexHook` as called by the two above |

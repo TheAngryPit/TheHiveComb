@@ -7,7 +7,7 @@ An agent host's router plugin asks the gateway for a hint about which skill fits
 - `hint-show` reports `hint_not_configured` when no key is set.
 - `hint-unavailable` answers the MCP method `theangryskills/hint` with status `unavailable` and reason `hint_not_configured`, and calls no model.
 - `hint-record` stores a decision sent through `theangryskills/hint_record` with action `hint`, `search`, `quiet` or `skipped`, and rejects any other action as `invalid_request` / `action_required`.
-- `hint-stats` counts decisions and skipped turns, so an outage shows in the store.
+- `hint-stats` counts skipped turns separately. For the selected window and filters, `loads_by_action.hint` counts hints followed by any load and `outcomes.followed` counts exact matches. Missing counts mean zero. `observed_ms` spans the first and last decisions and excludes skipped turns.
 
 ## How to get to it (user POV)
 
@@ -30,6 +30,7 @@ Preconditions:
 
 ## Gotchas
 
+- This journey sends records directly to the gateway. It exercises neither a host plugin nor a real user session.
 - The hosted hint path (a model call made with a configured key) is not driven: it is a paid call. `gw hint --action set` is refused unless the base URL is loopback, and this skill has no loopback stand-in for the hosted model, so hint decisions that carry a model verdict are unverified here.
 - Stats are written by an async recorder. The step polls for up to five seconds. A count that is still short after that means the recorder failed, not that the call was lost.
 - `hint_record` takes a skill name, not a handle.

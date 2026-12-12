@@ -1,10 +1,11 @@
 # Init
 
-A person who has just installed TheHiveComb runs `thehivecomb init` once. It makes a sample vault if they have none, starts the gateway, connects Claude Code and Codex to it, reports (without touching) OpenClaw and Hermes, and proves a skill really loads through the same path an agent uses. Run again, it repeats only what is missing.
+A person who has just installed TheHiveComb runs `thehivecomb init` once. It makes a sample vault if they have none, starts the gateway, connects Claude Code and Codex to it, reports (without touching) OpenClaw and Hermes, and proves a skill really loads through the same path an agent uses. On a second run it checks the saved registration and tries a load with the installed token. A broken connection gets recovery instructions instead of a silent reinstall.
 
 ## Sub-features
 
 - `init-dry-run` prints the plan with status `preview` and writes nothing: no folder, no gateway, no login agent, no host file.
+- An existing connection can be `unverified` in a dry run. Only a live check can return `already_connected`. A missing or changed token fails even in preview.
 - `init-sample-vault` creates `sample-vault/` (`meeting-checklist`, `unit-converter`) next to the gateway folder when there is no `--vault-root` and no enrolled harness with a vault.
 - `init-gateway` starts the gateway: through a launchd login agent when launchd takes it (mode `autostart`), else detached in the background with `init-gateway.pid` (mode `background`), or reports `already_running`.
 - `init-connect` installs the router into Claude Code and Codex (`--hosts claude,codex`, `claude`, `codex` or `none`) and reports `connected`, `already_connected`, `not_found` or `failed` with a `next` command.
@@ -38,7 +39,7 @@ Preconditions:
 
 ## Gotchas
 
-- The journey proves the background-gateway path, not the launchd path. Real launchd autostart (`mode: autostart`, a login agent that survives logout) is not driven: loading a job into this account's launchd cannot be isolated. It is covered by `tests/autostart-readiness.test.ts`.
+- The journey proves the background-gateway path, not the launchd path. The local readiness tests use a stand-in for launchctl. The release PR workflow checks real launchd startup and shutdown on disposable Macs. Neither check covers a logout or reboot.
 - Claude Code, Codex, OpenClaw and Hermes are the repo's stand-ins. The journey proves what init sends and writes, and that the token it leaves loads a skill from the gateway; it does not prove the real host accepts the config.
 - `hosts.openclaw` and `hosts.hermes` appear only when a binary is found on PATH. The stand-ins make them appear; on a machine without them the keys are absent.
 - The port must be free. A second init on a port another gateway holds answers `already_running` even if that gateway serves another vault; the check then fails with `port_answers_for_another_gateway` when the token is refused.

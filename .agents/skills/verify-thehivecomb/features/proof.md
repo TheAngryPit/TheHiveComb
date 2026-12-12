@@ -29,5 +29,5 @@ Preconditions:
 
 - Check the file after the process has exited, not from its stdout. A path that was printed is not a path that was written.
 - The pack keeps the `theangryskills.proof.v1` schema name. That is the product's own identifier.
-- `proof` reads the same roots as `inventory`. Always pass the fixture flags, which include `--no-default-roots`.
+- `proof` reads the same roots as `inventory`. The fixture flags provide explicit roots. Use `--no-default-roots` for an empty scan.
 - A pack that says `read_only: true` is the product's claim. The journey checks the field and the written file. It does not diff the fixture tree, so a change that makes `proof` write into a root needs a before and after tree check added here.
