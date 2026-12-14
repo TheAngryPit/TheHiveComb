@@ -1105,3 +1105,26 @@ test('OpenClaw rebuild preserves the hint in the final Codex prompt', async () =
     assert.equal(await ask('two'), undefined);
   });
 });
+
+test('shortcuts survive a 289-entry prompt over a 353-skill vault and repeated builds', async () => {
+  await withPlugin(async ({ hooks, decide, vault }) => {
+    const names = Array.from({ length: 350 }, (_, i) => 'fixture-' + String(i).padStart(3, '0'));
+    for (const name of [...names, 'zoom-out']) {
+      const dir = path.join(vault, name);
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, 'SKILL.md'), '---\nname: ' + name + '\ndescription: Check a design\n---\nbody-' + name);
+    }
+    const prompt = ['alpha-design', 'beta-security', ...names.slice(0, 287)].join('\n');
+    for (const prefix of ['$', '/', '/skill ']) {
+      const ctx = { trigger: 'user', agentId: 'agent-gamma', sessionId: 'pressure', runId: 'pressure-' + prefix };
+      const event = { ...turn(prefix + 'zoom-out check this'), prompt };
+      const ask = () => hooks.before_prompt_build!.handler(event, ctx);
+      const first = await ask();
+      assert.match(first.prependContext, /body-zoom-out/);
+      assert.deepEqual(await ask(), first);
+      assert.equal(await hooks.before_prompt_build!.handler({ ...event, prompt: first.prependContext }, ctx), undefined);
+      assert.equal(await hooks.before_prompt_build!.handler(event, { ...ctx, config: { skills: { entries: { 'zoom-out': { enabled: false } } } } }), undefined);
+    }
+    assert.equal(decide.calls.length, 0);
+  });
+});
