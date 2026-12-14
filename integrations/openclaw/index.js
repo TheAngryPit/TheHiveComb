@@ -21,6 +21,7 @@ const startHint = "Start the local gateway using the macOS install guide (docs/i
 
 const guidance = [
   "The operator's skill vault holds hundreds of skills that are not in your skill list.",
+  "If the user names a skill, use it directly or call `vault_load` with that exact name. Report a miss without substituting a different skill.",
   "Before you decide no skill applies, search it with `vault_search` (a short description of the task), load the best match with `vault_load` and follow its body.",
   "Read a file the loaded skill points at with `vault_read`.",
   "When asked which skills are used most, `vault_usage` answers for the vault's skills.",
@@ -179,6 +180,7 @@ async function reportSkillChange(api, event, ctx) {
 function hostIds(ctx, toolCallId) {
   return {
     ...(typeof ctx?.runId === "string" && ctx.runId ? { run: ctx.runId } : {}),
+    ...(typeof ctx?.sessionId === "string" && ctx.sessionId ? { session_id: ctx.sessionId } : {}),
     ...(typeof toolCallId === "string" && toolCallId ? { tool_call_id: toolCallId } : {}),
   };
 }
@@ -193,6 +195,16 @@ function reportSkillRead(api, event, ctx) {
   } catch {}
 }
 
+async function reportRunFinished(api, _event, ctx) {
+  const correlation = hostIds(ctx);
+  if (!correlation.run) return;
+  try {
+    const config = readConfig(api.pluginConfig);
+    const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
+    await rpcCall(config, "theangryskills/run_finished", correlation, AbortSignal.timeout(2_000), view);
+  } catch {}
+}
+
 /** The config OpenClaw runs with now: a tool call's own, else the process's current one, else the one the plugin was loaded with. */
 function currentConfig(api, ctx) {
   try { return ctx?.getRuntimeConfig?.() ?? ctx?.runtimeConfig ?? ctx?.config ?? api.runtime?.config?.current?.() ?? api.config; } catch { return api.config; }
@@ -201,15 +213,15 @@ function currentConfig(api, ctx) {
 let requestId = 0;
 
 /** One JSON-RPC `tools/call` to the gateway; returns its structuredContent. */
-async function callGateway(config, tool, args, view) {
-  const body = await rpcCall(config, "tools/call", { name: tool, arguments: args }, undefined, view);
+async function callGateway(config, tool, args, view, ctx, toolCallId, signal) {
+  const body = await rpcCall(config, "tools/call", { name: tool, arguments: args }, signal, view, hostIds(ctx, toolCallId));
   const result = body?.result?.structuredContent;
   if (!result || typeof result !== "object") throw new VaultError(`The gateway at ${config.gatewayUrl} returned no result for ${tool}.`);
   return result;
 }
 
 /** One JSON-RPC request to the gateway, authenticated with the harness token; returns the parsed body. */
-async function rpcCall(config, method, params, signal = AbortSignal.timeout(requestTimeoutMs), view) {
+async function rpcCall(config, method, params, signal = AbortSignal.timeout(requestTimeoutMs), view, meta = {}) {
   const token = await readToken(config.tokenFile);
   let response;
   try {
@@ -220,7 +232,7 @@ async function rpcCall(config, method, params, signal = AbortSignal.timeout(requ
         Accept: "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params: view ? { ...params, _meta: { [viewKey]: view } } : params }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params: view || Object.keys(meta).length ? { ...params, _meta: { ...meta, ...(view ? { [viewKey]: view } : {}) } } : params }),
       signal,
     });
   } catch (error) {
@@ -309,6 +321,36 @@ async function skillHint(api, event, ctx) {
   let config;
   try { config = readConfig(api.pluginConfig); } catch { return undefined; }
   const record = (outcome) => recordHint(config, outcome);
+  const trigger = triggerOf(ctx);
+  const hasCurrentUserMessage = event != null && Object.hasOwn(event, "currentUserMessage");
+  const current = event?.currentUserMessage;
+  const legacyShortcutPrompt = !hasCurrentUserMessage
+    && (trigger === "user" || trigger === "manual")
+    && Array.isArray(event?.messages)
+    && event.messages.length === 0
+    && typeof event?.prompt === "string"
+    && !/[\r\n]/.test(event.prompt)
+    ? event.prompt
+    : undefined;
+  const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt;
+  if (typeof shortcutRequest === "string" && startedByPerson(trigger)) {
+    const shortcut = /^(?:\/skill\s+|[$/])([a-z0-9][a-z0-9._-]*)(?:\s|$)/i.exec(shortcutRequest.trim())?.[1];
+    if (shortcut) {
+      const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
+      if (!legacyShortcutPrompt && (trigger === "user" || trigger === "manual")) view.model_invocable = false;
+      view.user_invocable = true;
+      try {
+        const skill = await callGateway(config, "load", { name: shortcut }, view, ctx, undefined, AbortSignal.timeout(hintTimeoutMs));
+        if (skill.status !== "ok" || typeof skill.body !== "string") return undefined;
+        if (typeof event.prompt === "string" && event.prompt.includes(skill.body)) return undefined;
+        sessionOf(ctx)?.loaded.add(skill.name);
+        const resources = skill.resources?.length ? "\nFiles for vault_read: " + JSON.stringify(skill.resources) : "";
+        return { prependContext: `The user selected ${shortcut}. Follow this SKILL.md directly.\n\n${skill.body}${resources}` };
+      } catch {
+        return undefined;
+      }
+    }
+  }
   if (!config.hint) { await record({ outcome: "off" }); return undefined; }
   const native = config.hintSource !== "gateway" && typeof api.runtime?.decisions?.evaluate === "function";
   const viaGateway = config.hintSource !== "native";
@@ -333,10 +375,10 @@ async function skillHint(api, event, ctx) {
   const started = Date.now();
   // A skipped turn is reported to the gateway too, so an outage of the judges shows in the decision store. Fire and forget.
   if (!startedByPerson(origin.trigger)) {
-    rpcCall(config, hintRecordMethod, { action: "quiet", why: "not_a_person", rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin }, AbortSignal.timeout(2_000), view).catch(() => {});
+    rpcCall(config, hintRecordMethod, { action: "quiet", why: "not_a_person", rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {});
     return undefined;
   }
-  const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin }, AbortSignal.timeout(2_000), view).catch(() => {}); };
+  const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {}); };
   try {
     let decision = null;
     let text = null;
@@ -362,7 +404,7 @@ async function skillHint(api, event, ctx) {
       if (chosen.error) failures.push(`decision model: ${chosen.error}`);
       else {
         decision = chosen.decision; text = hintText(decision); via = "native";
-        rpcCall(config, hintRecordMethod, { ...decision, rubric_version: rubricVersion, model: chosen.model ?? null, calls: chosen.calls, ms: Date.now() - started, ...(chosen.signals ? { signals: chosen.signals } : {}), ...origin }, AbortSignal.timeout(2_000), view).catch(() => {});
+        rpcCall(config, hintRecordMethod, { ...decision, rubric_version: rubricVersion, model: chosen.model ?? null, calls: chosen.calls, ms: Date.now() - started, ...(chosen.signals ? { signals: chosen.signals } : {}), ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {});
       }
     }
     if (!decision && viaGateway) {
@@ -466,7 +508,7 @@ export default {
         async execute(_callId, params) {
           const config = readConfig(api.pluginConfig);
           const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
-          const answer = definition.run ? await definition.run(api, config, params ?? {}, view) : await callGateway(config, definition.gatewayTool, params ?? {}, view);
+          const answer = definition.run ? await definition.run(api, config, params ?? {}, view) : await callGateway(config, definition.gatewayTool, params ?? {}, view, ctx, _callId);
           if (definition.records) {
             recordLoad(api, config, answer);
             if (answer.status === "ok" && typeof answer.name === "string") sessionOf(ctx)?.loaded.add(answer.name);
@@ -477,6 +519,7 @@ export default {
       { names: toolDefinitions.map((definition) => definition.name), promptGuidance: guidance },
     );
     api.on("before_prompt_build", (event, ctx) => skillHint(api, event, ctx), { timeoutMs: hintTimeoutMs + 1_000 });
+    api.on("agent_end", (event, ctx) => reportRunFinished(api, event, ctx), { timeoutMs: 3_000 });
     api.on("skill_changed", (event, ctx) => reportSkillChange(api, event, ctx), { timeoutMs: 6_000 });
     api.on("after_tool_call", (event, ctx) => reportSkillRead(api, event, ctx), { timeoutMs: 3_000 });
   },

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { UsageStore } from '../src/gateway/usage.js';
-import type { Reply } from './fixtures/gateway.js';
+import { cli, type Reply } from './fixtures/gateway.js';
 import { bundleRevision, prompt, readActivations, withGateway } from './fixtures/preload-env.js';
 
 const sure = { pick: 'alpha-design', p: 0.95, anyFits: 0.95 };
@@ -59,7 +59,8 @@ test('a skill the harness read from its own list leaves a native_read receipt wi
     const [row, ...rest] = await env.activations(1);
     assert.deepEqual(rest, []);
     assert.deepEqual([row!.activation_source, row!.skill_id, row!.run_id, row!.tool_call_id, row!.delivered, row!.host], ['native_read', 'alpha-design', 'run-7', 'call-9', 1, 'openclaw']);
-    assert.equal(row!.skill_revision, await bundleRevision(path.join(env.vault, 'alpha-design')));
+    assert.equal(row!.skill_revision, null);
+    assert.equal(row!.revision_status, 'unknown');
   });
 });
 
@@ -144,7 +145,7 @@ test('a store from before receipts is migrated in place and keeps every row it h
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.skill_id, 'alpha-design');
     const read = await UsageStore.openReadOnly(gatewayDir);
-    try { assert.equal(read!.version, 7); } finally { read?.close(); }
+    try { assert.equal(read!.version, 8); } finally { read?.close(); }
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -169,4 +170,33 @@ test('anything that is not exactly an activation is ignored, never stored', asyn
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('OpenClaw retries count once and a finished run can be replayed independently of another run in its session', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    for (const run of ['first', 'first', 'second']) {
+      const result = await env.call('tools/call', { name: 'load', arguments: { name: 'alpha-design' },
+        _meta: { session_id: 'shared', run, tool_call_id: 'call-1' } }, 'openclaw');
+      assert.equal(result.json.result.isError ?? false, false);
+    }
+    await env.activations(2);
+    const finished = await env.call('theangryskills/run_finished', { session_id: 'shared', run: 'first' }, 'openclaw');
+    assert.equal(finished.json.result.status, 'ok');
+    const store = await UsageStore.openReadOnly(env.gatewayDir);
+    assert.ok(store);
+    try {
+      const replay = store.replayRun(env.ids.openclaw, 'first');
+      assert.equal(replay.activations.length, 1);
+      assert.equal(replay.activations[0]?.session_id, 'shared');
+      assert.equal(replay.activations[0]?.tool_call_id, 'call-1');
+      assert.ok(replay.finished);
+      const result = cli(['replay', '--gateway-dir', env.gatewayDir, '--harness-id', env.ids.openclaw, '--run-id', 'first']);
+      assert.equal(result.exit, 0);
+      assert.equal(result.body.activations.length, 1);
+      assert.equal(result.body.activations[0].revision_status, 'complete');
+      assert.ok(result.body.finished);
+      assert.equal(result.body.outcome, undefined);
+      assert.equal(store.replayRun(env.ids.openclaw, 'second').activations.length, 1);
+    } finally { store.close(); }
+  });
 });

@@ -9,6 +9,8 @@ An OpenClaw plugin that gives agents four native tools over the operator's skill
 | `vault_read` | reads a file a loaded skill lists, by resource handle |
 | `vault_usage` | which vault skills are used most, from OpenClaw's own skill memory |
 
+Direct delivery requires [conversation access](../../docs/install.md#openclaw) and permission to modify prompts. When OpenClaw passes a current request starting with `/name`, `/skill name` or `$name`, the plugin loads the named skill directly from the local gateway. This works with hints off. The complete instructions and resource handles enter the host prompt, so the host model can see them and large skills consume context. Manual-only skills require an explicit user or manual trigger and an authoritative current message. If the host omits that field, only a single-line shortcut from a user or manual trigger with empty history can load a model-visible skill. An explicit empty message never falls back to history. Agent restrictions and disabled skills still apply.
+
 The vault holds far more skills than fit in an agent's skill list. Instead of listing them, the plugin ships one entry skill,
 `skill-vault` (`skills/skill-vault/SKILL.md`, loaded through the manifest's `skills` field while the plugin is enabled). Its
 short description points the agent to the vault before substantial work. Its body explains how to call the tools, including through

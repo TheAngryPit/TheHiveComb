@@ -32,10 +32,12 @@ export type VaultSkill = {
   type: string | null;
   /** False when the skill says `disable-model-invocation: true`: only a person starts it by name, a model is never pointed at it. */
   modelInvocable: boolean;
+  userInvocable: boolean;
   category: Classification;
   dir: string;
   body: Buffer;
   resources: Array<{ handle: string; path: string; size: number }>;
+  resourcesComplete: boolean;
   tokens: Map<string, number>;
 };
 
@@ -75,12 +77,12 @@ function unquote(value: string): string {
 }
 
 /** Just enough frontmatter for `name`, `description` and `metadata.type`; anything cleverer is ignored, never executed. */
-export function parseFrontmatter(text: string): { name?: string; description?: string; type?: string; disableModelInvocation?: true } {
+export function parseFrontmatter(text: string): { name?: string; description?: string; type?: string; disableModelInvocation?: true; disableUserInvocation?: true } {
   const lines = text.replace(/^﻿/, "").split(/\r?\n/);
   if (lines[0]?.trim() !== "---") return {};
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
   if (end < 0) return {};
-  const out: { name?: string; description?: string; type?: string; disableModelInvocation?: true } = {};
+  const out: { name?: string; description?: string; type?: string; disableModelInvocation?: true; disableUserInvocation?: true } = {};
   let block: string | null = null;
   for (let i = 1; i < end; i++) {
     const line = lines[i]!;
@@ -96,6 +98,7 @@ export function parseFrontmatter(text: string): { name?: string; description?: s
         }
         out[block] = unquote(value);
       }
+      if (block === "user-invocable" && unquote(value).trim() === "false") out.disableUserInvocation = true;
       if (block === "disable-model-invocation" && unquote(value).trim() === "true") out.disableModelInvocation = true;
       continue;
     }
@@ -122,19 +125,20 @@ async function readInside(root: string, target: string, limit: number): Promise<
     if (!there || there.dev !== stat.dev || there.ino !== stat.ino) return null;
     const buffer = Buffer.alloc(stat.size);
     const { bytesRead } = await handle.read(buffer, 0, stat.size, 0);
-    return buffer.subarray(0, bytesRead);
+    const after = await handle.stat();
+    return bytesRead === stat.size && after.size === stat.size && after.mtimeMs === stat.mtimeMs && after.ctimeMs === stat.ctimeMs ? buffer : null;
   } finally {
     await handle.close();
   }
 }
 
-async function listResources(root: string, handlePrefix: string): Promise<Resource[]> {
+async function listResources(root: string, handlePrefix: string): Promise<{ resources: Resource[]; complete: boolean }> {
   const found: Resource[] = [];
+  let complete = true;
   const walk = async (dir: string, depth: number): Promise<void> => {
-    if (depth > maxDepth || found.length >= maxResources) return;
-    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    if (depth > maxDepth) { complete = false; return; }
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => { complete = false; return []; });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (found.length >= maxResources) return;
       if (entry.name.startsWith(".")) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) { await walk(full, depth + 1); continue; }
@@ -142,12 +146,13 @@ async function listResources(root: string, handlePrefix: string): Promise<Resour
       const relative = path.relative(root, full);
       if (relative === "SKILL.md") continue;
       const stat = await fs.lstat(full).catch(() => null);
-      if (!stat || !stat.isFile()) continue;
+      if (!stat || !stat.isFile()) { complete = false; continue; }
+      if (found.length >= maxResources) { complete = false; continue; }
       found.push({ handle: `r:${digestOf(`${handlePrefix}\0${relative}`).slice(0, 24)}`, path: relative.split(path.sep).join("/"), size: stat.size });
     }
   };
   await walk(root, 0);
-  return found;
+  return { resources: found, complete };
 }
 
 export class OwnerVault {
@@ -211,10 +216,11 @@ export class OwnerVault {
       const handle = `v:${digestOf(`${dir}\0${digestOf(body.toString("latin1"))}`).slice(0, 24)}`;
       const description = (meta.description ?? "").slice(0, 1024);
       const hash = digestOf(body.toString("latin1")).slice(0, 32);
+      const listed = await listResources(dir, handle);
       const skill: VaultSkill = {
-        handle, folder: entry, hash, name, description, type: meta.type ?? null, modelInvocable: !meta.disableModelInvocation, dir, body,
+        handle, folder: entry, hash, name, description, type: meta.type ?? null, modelInvocable: !meta.disableModelInvocation, userInvocable: !meta.disableUserInvocation, dir, body,
         category: this.categoryOf({ declared: meta.type ?? null, nameWords: [...words(name), ...words(entry)], descriptionWords: words(description) }, stored.get(overrideKey(entry)) ?? stored.get(hash)),
-        resources: await listResources(dir, handle), tokens: new Map(),
+        resources: listed.resources, resourcesComplete: listed.complete, tokens: new Map(),
       };
       // a skill's search terms weigh no more than its description: they widen what finds it, they never outrank its own name
       const terms = (termsByHash.get(hash)?.terms ?? []).join(" ");
@@ -274,11 +280,28 @@ export class OwnerVault {
   }
 
   async bundleRevision(skill: VaultSkill): Promise<string | null> {
-    const files = await this.files(skill, maxResourceBytes);
+    return this.revisionOf(skill, await this.files(skill, maxResourceBytes));
+  }
+
+  private revisionOf(skill: VaultSkill, files: Array<{ path: string; bytes: Buffer }> | null): string {
     const lines = files
       ? files.map((file) => `${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`)
       : [`SKILL.md\0${createHash("sha256").update(skill.body).digest("hex")}\n`, ...skill.resources.map((resource) => `${resource.path}\0size:${resource.size}\n`)];
     return `sha256:${createHash("sha256").update(lines.sort().join("")).digest("hex")}`;
+  }
+
+  async revisionEvidence(skill: VaultSkill): Promise<{ revision: string | null; revisionStatus: "complete" | "partial" | "unknown" }> {
+    try {
+      const before = await listResources(skill.dir, skill.handle);
+      const files = await this.files(skill, maxResourceBytes);
+      const after = await listResources(skill.dir, skill.handle);
+      const revision = this.revisionOf(skill, files);
+      const matches = (current: typeof before) => current.complete && current.resources.length === skill.resources.length
+        && current.resources.every((resource, index) => resource.path === skill.resources[index]?.path && resource.size === skill.resources[index]?.size);
+      return { revision, revisionStatus: files && skill.resourcesComplete && matches(before) && matches(after) ? "complete" : "partial" };
+    } catch {
+      return { revision: null, revisionStatus: "unknown" };
+    }
   }
 
   /** The skill a skill handle or one of its resource handles belongs to, if it is current. */

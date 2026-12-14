@@ -321,3 +321,23 @@ test('Codex hook: only a bounded prompt and fixed trigger leave the hook; malfor
     await listener.close();
   }
 });
+
+test('Codex shortcut takes precedence over a competing hint', async () => {
+  await withEnv({ model: { pick: 'beta-audit' } }, async (env) => {
+    const text = context(await runHook(env, '$alpha-design audit authentication'));
+    assert.match(text, /mcp__theangry_skills.*load.*alpha-design/);
+    assert.equal(env.model?.seen.length, 0);
+  });
+});
+
+test('Codex picker links anywhere in the request stay native and never go to the hint model', async () => {
+  await withEnv({ model: { pick: 'beta-audit' } }, async (env) => {
+    const picked = '[$alpha-design](/Example Folder/skills/alpha-design/SKILL.md)';
+    for (const prompt of [picked, 'Review with ' + picked, 'Use ' + picked + ' before merging']) {
+      assert.equal(await runHook(env, prompt), '');
+    }
+    assert.equal(env.model?.seen.length, 0);
+    await runHook(env, 'Review [design](/docs/design.md) for me');
+    assert.ok(env.model?.seen.length);
+  });
+});

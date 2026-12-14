@@ -1,20 +1,19 @@
 # TheHiveComb
 
-**One skill library for every agent you run.** Formerly TheAngrySkills: the old `theangry-skills` command still works, and `thehivecomb` is the new one.
-
-Having a skill installed doesn’t mean your agent will look for it. TheHiveComb gives Claude Code, Codex, OpenClaw, and Hermes a local skill vault their agents can search and load from on demand. An optional hint can suggest a skill before an agent answers.
-
-In a Claude Code benchmark on requests with a matching skill, the agent loaded the right one on **2 of 77 requests without a hint** and **51 of 77 with one**. [See the benchmark and live results](#why-a-hint).
-
-[Install on macOS](docs/install.md) · [Share a vault with Git](docs/install.md#share-a-vault-with-git) · [What leaves your machine](#privacy-what-leaves-your-machine)
+Keep skills in one folder. Claude Code, Codex, OpenClaw and Hermes can search it and load instructions when needed.
 
 ## Install on macOS
 
-You need Git, Node.js 26 with npm, and a working host from the table below. Follow the [install guide](docs/install.md) to clone the public source, build it, start the local gateway, and connect your host. Keep the checkout in place so the login service can find the built CLI.
+This alpha runs from source. You need Git, Node.js 26 with npm, and one of the hosts below. [Clone and build](docs/install.md), then keep the checkout in place for the login service.
 
-**Vault only:** You don’t need a TypeSafe key to search or load skills. Skip key setup. New OpenClaw installations made with TheHiveComb start with hints off. If you linked the plugin yourself or installed an older version, [check the hint setting](docs/install.md#openclaw). An unset value lets the plugin ask OpenClaw’s decision model.
+For Claude Code or Codex, preview the setup first. If the preview looks right, run the second command.
 
-**Optional hints:** Claude Code, Codex, and OpenClaw can use the gateway’s TypeSafe Jev hint. That requires your own [TypeSafe](https://typesafe.ai/) key, may count toward your usage, and can send prompt text and skill metadata to TypeSafe even when no hint appears. OpenClaw can also use its own decision model instead. [Read the privacy details](#privacy-what-leaves-your-machine) before opting in.
+```sh
+./bin/thehivecomb init --dry-run
+./bin/thehivecomb init
+```
+
+This starts a local gateway, connects detected Claude Code and Codex installations and checks that a skill loads. It creates a sample library (vault) if needed. [Use your own vault](docs/install.md#fast-path-one-command) or [share one with Git](docs/install.md#share-a-vault-with-git).
 
 | Host | What the install adds |
 | --- | --- |
@@ -25,11 +24,11 @@ You need Git, Node.js 26 with npm, and a working host from the table below. Foll
 
 ## Quick start: watch a skill load
 
-From a built checkout, preview the changes with `./bin/thehivecomb init --dry-run`. Then run `./bin/thehivecomb init`. It starts the gateway, creates a sample vault if needed, connects the Claude Code and Codex installations it finds, and loads a skill. OpenClaw and Hermes have separate setup steps. [More in the guide](docs/install.md#fast-path-one-command).
+Open a fresh session with the sample vault. Ask “Find and load `meeting-checklist` from TheHiveComb.” Look for `load` or OpenClaw’s `vault_load` returning that skill. A checklist alone proves nothing about access.
 
-After connecting a host with the guide’s sample vault, start a fresh session. Ask the agent to find and load `meeting-checklist` from TheHiveComb. Look for a successful MCP `load` or OpenClaw `vault_load` that returns the skill, not just an answer in checklist form.
+Search and load need no TypeSafe key. If you want automatic suggestions, [review what leaves your machine](#privacy-what-leaves-your-machine) before enabling hints. TypeSafe calls can cost money even when no suggestion appears. New OpenClaw installs through TheHiveComb start with hints off. [Check older or manually linked plugins](docs/install.md#openclaw) because an unset option allows OpenClaw’s own model to decide.
 
-If you enabled the TypeSafe gateway hint, try the [prompt check](docs/install.md#check-the-prompt-path) next. It shows how to distinguish a working connection, a prompt reaching the gateway, a recommendation, and an actual skill load.
+To test automatic discovery, [ask without naming the skill](docs/install.md#check-the-prompt-path).
 
 ## Why a hint?
 
@@ -55,7 +54,7 @@ Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](d
 
 ## Status
 
-Alpha, available from source. The [macOS install guide](docs/install.md) covers setup, checks, and troubleshooting.
+Formerly TheAngrySkills. The old `theangry-skills` command still works.
 
 In a live OpenClaw rollout through 1 December 2026, 27.7% of single-skill hints were followed by a recorded load. The [live results and their limits](bench/skill-trigger-openclaw/README.md#live-vs-bench) explain what changed in December and how to measure your own install.
 

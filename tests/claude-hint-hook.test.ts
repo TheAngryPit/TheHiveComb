@@ -153,7 +153,7 @@ test('with preload on and a sure router, the hook puts the skill in the prompt a
     assert.ok(text.endsWith('# alpha-design\n'), 'the skill follows its header');
     assert.doesNotMatch(text, /mcp__theangry-skills__load/, 'no instruction to load it: it is already here');
     const [row] = await readActivations(env.gateway, 1);
-    assert.deepEqual([row?.activation_source, row?.run_id, row?.tool_call_id, row?.delivered, row?.host], ['preload', 'claude-session-1', null, 1, 'claude']);
+    assert.deepEqual([row?.activation_source, row?.session_id, row?.run_id, row?.tool_call_id, row?.delivered, row?.host], ['preload', 'claude-session-1', null, null, 1, 'claude']);
   });
 });
 
@@ -355,5 +355,13 @@ ${suggested[1]}`], {
       assert.equal(at(body, 'status'), 'blocked');
       assert.equal(at(body, 'reason'), 'autostart_needs_macos_launchd');
     }
+  });
+});
+
+test('Claude shortcut takes precedence over a competing hint', async () => {
+  await withEnv({ model: { pick: 'beta-security' }, serve: true }, async (env) => {
+    const text = addedContext((await runHook(env, '/alpha-design audit authentication')).stdout);
+    assert.match(text, /mcp__theangry-skills__load .*alpha-design/);
+    assert.equal(env.model?.seen.length, 0);
   });
 });

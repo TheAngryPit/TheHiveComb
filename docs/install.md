@@ -193,6 +193,14 @@ The expected result is `false`. An older or manually linked plugin with this set
 "$OPENCLAW_BIN" config set plugins.entries.theangry-skills.config.hint false --strict-json
 ```
 
+**OpenClaw shortcut access.** Seeing the four tools confirms registration only. On OpenClaw versions that gate conversation hooks, the plugin needs approved conversation access for direct shortcut delivery. This lets the plugin read conversation context. Leave access unchanged for tools alone. To opt in on this profile after checking the hint setting above, run
+
+```sh
+"$OPENCLAW_BIN" config set plugins.entries.theangry-skills.hooks.allowConversationAccess true --strict-json
+```
+
+An explicit prompt modification denial still applies. To revoke the grant, set the same key to `false`. Check with a fresh request for a known skill. A catalog entry alone does not establish that the model received its instructions.
+
 To **enable the TypeSafe gateway hint** after step 3 succeeds, run both commands below. This lets the gateway send prompt text, previous-turn context and skill metadata to TypeSafe. Calls can count toward your usage even when there is no suggestion.
 
 ```sh
@@ -286,7 +294,20 @@ With gateway hints on, you can let the gateway put a skill's SKILL.md in the pro
 ./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action off
 ```
 
-Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`. Every preload, vault load and native read leaves one receipt row (`skill_activation` in `usage.sqlite`: run id when the host gives one, skill, a digest of the whole skill folder, source, tool call id when the host gives one, whether the reply was delivered). It never holds the prompt or the key, and it does not change the usage ranking.
+Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`.
+
+### Check what loaded
+
+Keep using the host’s own skill menu or shortcut. A vault entry alone does not put a skill in every menu. If the host passes an explicit `$name` or `/name` to the vault load tool, it accepts that exact name. A host that intercepts an unknown command can stop it before it reaches the vault.
+
+To inspect a run locally when the host supplies a run ID, use its enrollment ID from `gateway list` and the run ID from the host.
+
+```sh
+./bin/thehivecomb v2 gateway replay --gateway-dir "$GATEWAY_DIR" --harness-id "$HARNESS_ID" --run-id "$RUN_ID" --json
+```
+
+The local history distinguishes automatic preload, explicit OpenClaw shortcut delivery, vault tool calls and native reads. Rebuilding the prompt with the same shortcut and revision in one run leaves one delivery record. Only real tool calls and native reads count as loads for ranking. A revision can be complete, partial or unknown. A native read by name alone cannot verify the file. Delivery records an HTTP response finishing. A finish marker records the end of a run. Neither proves the agent followed the instructions or completed the task. These records exclude prompt text and keys and do not change ranking.
+
 
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 

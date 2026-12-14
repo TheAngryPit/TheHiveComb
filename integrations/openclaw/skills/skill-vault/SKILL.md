@@ -18,6 +18,8 @@ Skip it for tiny, deterministic steps (a lookup, a one-line edit) and when a ski
 
 ## How
 
+For a named skill, use the native shortcut if available. Otherwise call `vault_load` with that exact name. Report a miss and leave the choice with the user. For an unnamed task, follow these steps.
+
 1. `vault_search` with `query`: a short description of the task, in plain words ("write release notes for a plugin",
    "audit a login flow"). Searching is cheap; when unsure whether a skill exists, search.
 2. `vault_load` the best candidate's `handle` (or `name`, when the operator named the skill). The answer's `body` is the

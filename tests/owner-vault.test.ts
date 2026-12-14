@@ -382,3 +382,15 @@ test('scope suggest starts a scope from what this harness itself loaded', async 
     assert.equal(scope('--action', 'show', '--days', '7').body.reason, 'window_only_for_suggest');
   });
 });
+
+test('explicit shortcuts load the same body as the plain skill name without guessing near matches', async () => {
+  await withVault(async ({ port, token }) => {
+    const load = async (name: string) => structured(await callTool(port, token, 'load', { name }));
+    const expected = await load('alpha-design');
+    assert.match(expected.body, /alphabodycanary/);
+    for (const name of ['$alpha-design', '/alpha-design']) assert.deepEqual(await load(name), expected);
+    for (const name of ['$alpha', '/alpha-design/file', '//alpha-design', '$alpha-design extra']) {
+      assert.equal((await load(name)).status, 'not_found');
+    }
+  });
+});

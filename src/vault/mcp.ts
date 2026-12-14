@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { categoryIds, renderDigest, unclassified } from "./categories.js";
 import { getSkill, listSkills, modernProtocol, readSkillResource, serverDiscover, versionKey } from "./mcp-skills.js";
-import { maxSkillNameChars } from "./skill-name.js";
+import { maxSkillNameChars, shortcutName } from "./skill-name.js";
 import { everything, OwnerVault, vaultLabel, vaultSchema, type Allow, type VaultSkill } from "./skills.js";
 
 /** The JSON-RPC method that lists the caller's whole library (see handleVaultMcp); not an MCP tool. */
@@ -21,7 +21,7 @@ export const vaultInstructions =
 
 // External constraint: Claude Code cuts server instructions past 4,096 characters (2,048 before v2.1.296), https://code.claude.com/docs/en/mcp#tool-search-for-mcp-server-authors
 const instructionsCap = 4096;
-const searchFirst = "Search the vault before starting any task a skill could cover, then load the best match and follow it.";
+const searchFirst = "For an explicit skill shortcut, load that exact name directly. Otherwise search the vault before starting any task a skill could cover, then load the best match and follow it.";
 const moreReserve = 64;
 const listableName = /^[a-z0-9._-]{1,64}$/;
 
@@ -61,7 +61,7 @@ const byHandleOrName = {
   type: "object",
   properties: {
     handle: { type: "string", description: "A handle from search or catalog." },
-    name: { type: "string", description: "A skill's folder or name, instead of a handle." },
+    name: { type: "string", description: "A skill's folder, name, or exact $name or /name shortcut." },
   },
   required: [],
   additionalProperties: false,
@@ -247,7 +247,8 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
 
   // describe and load: by handle, or by name when the skill is already known
   const handle = typeof args.handle === "string" && handlePattern.test(args.handle) ? args.handle : null;
-  const typed = typeof args.name === "string" && args.name.trim() && args.name.length <= maxSkillNameChars ? args.name : null;
+  const typed = typeof args.name === "string" ? args.name.trim() : "";
+  const shortcut = shortcutName(typed);
   let skill: VaultSkill | null = null;
   if (args.handle !== undefined && !handle) {
     // a handle that is not even the shape of one names nothing: the same answer as an unknown one, never a hint at a path
@@ -257,9 +258,11 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
     const owner = vault.skillOf(handle);
     skill = owner && allow(owner) && owner.handle === handle ? owner : null;
     if (!skill) return missing(row.id, handle);
-  } else if (typed) {
-    const found = vault.byName(typed, allow);
+  } else if (typed && (shortcut ?? typed).length <= maxSkillNameChars) {
+    const exact = vault.byName(typed, allow);
+    const found = shortcut && "closest" in exact ? vault.byName(shortcut, allow) : exact;
     if ("closest" in found) {
+      if (shortcut) return answer(row.id, "not_found", { reason: "unknown_name", next: "Tell the user this shortcut is unavailable. Do not substitute another skill." });
       return answer(row.id, "not_found", { reason: "unknown_name", closest: found.closest, next: found.closest.length ? `${name} with one of the closest names` : "search with a short description of the task" });
     }
     skill = found.skill;
