@@ -58,3 +58,23 @@ The target sorts last. Its verification code appears in the skill body only. One
 A correct code demonstrates access to the answer. A tool output containing it is separate evidence. A budget warning alone cannot identify the omitted skills. The probe does not exercise the interactive picker or a live OpenClaw session. Compare matched prompts, record incomplete runs, and repeat with balanced ordering before drawing speed conclusions.
 
 The scale replay includes 353, 1,000 and 5,000 entries. The stricter experimental selector retains candidates above the cutoff tie only if at least three distinct query terms match their metadata. All task prompts are measured. At 5,000 entries the separate lexical name check samples 128 evenly spaced entries. Actual shortcut routing bypasses that lexical ranking.
+
+## Can one local suggestion replace a full index?
+
+Run `node bench/evolution/clue.mjs` after building for the offline check. Review wrong selections and suggestions on tasks needing no skill alongside correct picks and abstentions. The shipped tasks have informed development, so use fresh tasks before making claims about generalization.
+
+`node bench/evolution/pressure.mjs --compare-clue "$HOME/.codex/auth.json"` spends nine Luna subscription turns. It rotates the order of three configurations over three rounds. Each turn gets an independent random answer. All prompts describe the same task without naming a skill.
+
+| Configuration | What the model gets |
+| --- | --- |
+| comb-with-native | Native skills and the Comb vault |
+| native-index | Native skills and all skill names and descriptions |
+| comb-with-clue | Native skills, Comb and at most one locally selected name |
+
+The experiment supplies the suggestion through a disposable Codex home. This approximates a prompt hook after submission. It cannot establish that a real hook ran or that the skill was absent from the model-visible list. The byte count measures benchmark guidance only. The CLI timing excludes setup. A faster wrong answer is still a failure. Compare timing on correct runs and report the denominator.
+
+The archive decoys are deliberately repetitive. An exact phrase in one description makes the harbour task unusually easy for lexical retrieval. The broader offline check tests whether that assumption survives less distinctive metadata. No changes are made to a user's live instructions, catalogue, shortcut handling or ranking.
+
+For a second, independent nine-turn comparison, substitute `--compare-path` for `--compare-clue`. This replaces the unassisted Comb arm with `comb-native-path`. It presents the same local selection as a path to the native copy of SKILL.md. The path is derived from the synthetic skill directory inside a fresh Codex home. This arm assumes that a current native copy exists and is visible to the agent. Never infer that from a matching folder name in a real installation.
+
+The experimental selector compares distinct terms in the request with visible names and descriptions. It requires three matches and a lead of two over the next candidate. It declines ties, duplicate names, explicit shortcuts and some negative requests. The English and Portuguese checks are heuristics. The larger offline catalogues deliberately repeat descriptions, so the selector may abstain on every task. An abstention does not prove a task is impossible.
