@@ -1094,3 +1094,14 @@ test('OpenClaw prompt rebuilds preserve native instructions and count only the r
     } finally { store.close(); }
   });
 });
+
+test('OpenClaw rebuild preserves the hint in the final Codex prompt', async () => {
+  await withPlugin(async ({ hooks, decide }) => {
+    decide.set(answering({ pick: 'alpha-design' }));
+    const ask = (runId: string) => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma', sessionId: 'rebuild', runId });
+    const first = await ask('one');
+    assert.match(first.prependContext, /alpha-design/);
+    assert.deepEqual(await ask('one'), first);
+    assert.equal(await ask('two'), undefined);
+  });
+});
