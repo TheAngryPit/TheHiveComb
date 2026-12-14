@@ -70,7 +70,7 @@ jobs:
             printf '%s\n' 'No compiled portable tests; run npm run build first.' >&2
             exit 1
           fi
-          node --test "${tests[@]}" bench/outcomes/pilot.test.mjs bench/outcomes/v3/run.test.mjs
+          node --test "${tests[@]}" bench/outcomes/pilot.test.mjs bench/outcomes/v3/run.test.mjs bench/evolution/*.test.mjs
 
   merge:
     name: Can this merge?
