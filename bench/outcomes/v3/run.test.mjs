@@ -178,3 +178,11 @@ test('rejects changed worker inputs and skill copies before accepting evidence',
     await assertCliFailure([runner, 'grade', root], 'source_changed_since_prepare');
   }
 });
+
+test('incident ties follow the requested order and all expense codes are disclosed', () => {
+  const events = cases.find(item => item.id === 'incident-timeline').expected.events;
+  const keys = events.map(({ at, source, event }) => [at, source, event].join('|'));
+  assert.deepEqual(keys, [...keys].sort());
+  const expense = cases.find(item => item.id === 'expense-review');
+  for (const decision of expense.expected.decisions) assert.ok(expense.prompt.includes(decision.reason));
+});

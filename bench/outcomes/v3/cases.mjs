@@ -96,8 +96,8 @@ export const cases = [
     expected: {
       timezone: 'UTC',
       events: [
-        { at: '2026-02-12T09:08:00Z', source: 'on-call', event: 'Rollback started' },
         { at: '2026-02-12T09:08:00Z', source: 'monitor', event: 'Error rate crossed 5%' },
+        { at: '2026-02-12T09:08:00Z', source: 'on-call', event: 'Rollback started' },
         { at: '2026-02-12T09:22:00Z', source: 'on-call', event: 'Error rate returned below 1%' },
       ],
       duplicateCount: 1,
@@ -142,7 +142,7 @@ export const cases = [
   },
   {
     id: 'expense-review', category: 'finance-operations', skill: 'expense-review',
-    prompt: 'Read input.json and save result.json with decisions in input order and approvedTotalCents. Reject later claims sharing the same merchant, date, and submitted amount as an earlier claim. Otherwise subtract non-reimbursable alcohol, then cap reimbursable meal cost at mealLimitCents. A receipt is required only when submitted amount is strictly above the threshold; reject when a required receipt is absent. Each decision has claimId, status, approvedCents, and reason. Use approved when the full eligible amount is reimbursed, reduced when policy removes part of a valid claim, and rejected for duplicate or missing required receipt.',
+    prompt: 'Read input.json and save result.json with decisions in input order and approvedTotalCents. Reject later claims sharing the same merchant, date, and submitted amount as an earlier claim. Otherwise subtract non-reimbursable alcohol, then cap reimbursable meal cost at mealLimitCents. A receipt is required only when submitted amount is strictly above the threshold; reject when a required receipt is absent. Each decision has claimId, status, approvedCents, and reason. Use approved when the full eligible amount is reimbursed, reduced when policy removes part of a valid claim, and rejected for duplicate or missing required receipt. Use these exact reason codes in priority order: duplicate_claim for duplicates, missing_receipt for absent required receipts, alcohol_excluded when alcohol is removed, meal_limit for capped meals, within_limit_and_receipt_present for full reimbursement with receipt, and receipt_not_required_below_threshold for full reimbursement without receipt.',
     input: {
       policy: { mealLimitCents: 4500, receiptRequiredAboveCents: 2500, alcoholReimbursable: false, duplicateKey: ['merchant', 'date', 'amountCents'] },
       claims: [
