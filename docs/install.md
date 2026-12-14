@@ -296,6 +296,8 @@ With gateway hints on, you can let the gateway put a skill's SKILL.md in the pro
 
 Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`.
 
+For more than 200 visible skills, preload skips the request by default. To allow one request using only matching metadata, see [large-library shortlisting](large-preload.md).
+
 ### Check what loaded
 
 Keep using the host’s own skill menu or shortcut. A vault entry alone does not put a skill in every menu. If the host passes an explicit `$name` or `/name` to the vault load tool, it accepts that exact name. A host that intercepts an unknown command can stop it before it reaches the vault.

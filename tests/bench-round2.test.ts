@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { classifyEnding, minPlausibleTurnMs } from '../src/bench/outcome.js';
+import { parseTranscript } from '../src/bench/transcript.js';
 import { armRow, bench, flagsFor, hostArgs, jsonLines, machineFor, reportJson, type Machine } from './fixtures/bench-machine.js';
 import { isRecord } from './fixtures/is-record.js';
 
@@ -60,6 +62,17 @@ test('a file listing from Grep, Glob or the shell that names the target does not
   }
 });
 
+test('the trial floor rejects only durations strictly below its boundary', () => {
+  assert.equal(minPlausibleTurnMs, 1000);
+  const parsed = { ...parseTranscript('claude', ''), ended: true, turns: 1 };
+  for (const minTurnMs of [400, minPlausibleTurnMs]) {
+    const classify = (durationMs: number) => classifyEnding({ timedOut: false, timeoutSeconds: 60, durationMs, minTurnMs, exit: 0, stderr: '', parsed, expectedMcp: [] });
+    assert.equal(classify(minTurnMs - 1).errorClass, 'infrastructure');
+    assert.match(classify(minTurnMs - 1).error ?? '', new RegExp(`below the ${minTurnMs} ms floor`));
+    assert.equal(classify(minTurnMs).error, null);
+  }
+});
+
 const slow = { FAKE_AGENT_LATENCY_MS: '500' };
 
 test('a trial faster than any real model turn, or with no host turn, is an infrastructure error, and the floor is stated', async (t) => {
@@ -76,9 +89,9 @@ test('a trial faster than any real model turn, or with no host turn, is an infra
   assert.ok(Array.isArray(body.notes) && body.notes.some((note) => /400 ms/.test(String(note)) && /lowered/.test(String(note))));
 
   const fast = path.join(machine.scratch, 'fast');
-  assert.equal(runArm(machine, fast, 'native', { ...slow, FAKE_AGENT_MODE: 'instant' }, floor).exit, 0);
+  assert.equal(runArm(machine, fast, 'native', { FAKE_AGENT_LATENCY_MS: '2100', FAKE_AGENT_MODE: 'instant' }, ['--min-turn-ms', '2000']).exit, 0);
   const fastRows = await jsonLines(path.join(fast, 'records.jsonl'));
-  assert.ok(fastRows.length === 2 && fastRows.every((row) => row.error_class === 'infrastructure' && /below the 400 ms floor/.test(String(row.error))));
+  assert.ok(fastRows.length === 2 && fastRows.every((row) => row.error_class === 'infrastructure' && /below the 2000 ms floor/.test(String(row.error))));
   const native = armRow(reportJson(machine, fast), 'native');
   assert.equal(native.infrastructure_errors, 2);
   assert.deepEqual([isRecord(native.right_skill_loaded) ? native.right_skill_loaded.n : null], [0]);
@@ -88,9 +101,9 @@ test('a trial faster than any real model turn, or with no host turn, is an infra
   const idleRows = await jsonLines(path.join(idle, 'records.jsonl'));
   assert.ok(idleRows.length === 2 && idleRows.every((row) => row.error_class === 'infrastructure' && /no host turn/.test(String(row.error))));
 
-  const standard = bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', path.join(machine.scratch, 'standard'), ...hostArgs(machine)]);
+  const standard = bench(machine, ['run', '--host', 'claude', '--arms', 'native', '--trials', '1', '--tasks', 't1', '--out', path.join(machine.scratch, 'standard'), '--min-turn-ms', '60000', ...hostArgs(machine)]);
   assert.equal(standard.exit, 1);
-  assert.match(standard.stderr, /below the 1000 ms floor/);
+  assert.match(standard.stderr, /below the 60000 ms floor/);
 });
 
 test('the report states the trials per task and, with more than one, how many tasks every trial agrees on', async (t) => {

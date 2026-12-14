@@ -43,3 +43,18 @@ Pair differences are observations, not causal proof. Keep tasks, ordering, model
 The draft is never dispatched. For Codex, review it in a relevant conversation using the native `skill-creator` workflow. In OpenClaw, use an available native skill-authoring flow only after reviewing the cases. `/learn comb` is not a registered command, and `/learn` may take immediate action. This pilot neither creates nor shares skills.
 
 Run checks with `node --test bench/outcomes/pilot.test.mjs`.
+
+## Should partial text trigger a load?
+
+After building, run `node bench/outcomes/prefix-replay.mjs` to replay the 81 held-out suite v2 requests at four prefix lengths. The script runs the local vault search with and without the seeded usage history. It reads no live prompts or audio and never loads a skill into a conversation.
+
+| Ranked search | Correct first of 60 | Target in first five of 60 | Leader changed by submit, out of 81 |
+| --- | ---: | ---: | ---: |
+| Quarter | 8 | 34 | 52 |
+| Half | 12 | 37 | 24 |
+| Three quarters | 10 | 37 | 10 |
+| Full | 12 | 38 | 0 |
+
+At full length, unranked search put 11 targets first and 39 in the first five. Both variants returned a candidate on all 21 requests that needed no skill. Search produces candidates. It cannot decide by itself when to activate a skill. Keep partial input local and wait for submission before routing. This text-prefix replay does not measure live speech recognition, typing latency or end-to-end task success.
+
+See the [four-arm execution suite](v3/README.md) for controlled task grading and the [large-library guide](../../docs/large-preload.md) for optional shortlisting.

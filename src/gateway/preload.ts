@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { evaluateTypeSafe, originOf, readKey, type HintAnswer, type Seen } from "./hint.js";
+import { words } from "../vault/skills.js";
 
 /**
  * Skill preload: when a Jev-only router is sure that one skill is made for the operator's message, the gateway puts that skill's
@@ -26,9 +27,9 @@ const anyCriteria = {
   false: "`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for.",
 };
 
-export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string };
+export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true };
 export type PreloadSkill = { name: string; full: string };
-export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "already_seen" | "already_preloaded";
+export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
   | { status: "preload"; skill: string; text: string; p_fit: number; p_pick: number; model: string }
@@ -85,10 +86,21 @@ const probabilitiesOf = (answer: unknown): Record<string, number> => {
 /**
  * The measured rule: preload when the any-fits Noul says yes (p_fit at least 0.7) and the averaged pick is at least 0.7 sure.
  */
-export function decidePreload(answers: Record<string, unknown>): PreloadDecision {
+export function decidePreload(answers: Record<string, unknown>, allowedSkills?: ReadonlySet<string>): PreloadDecision {
   const a = probabilitiesOf(answers.pick_a);
   const b = probabilitiesOf(answers.pick_b);
-  const averaged = [...new Set([...Object.keys(a), ...Object.keys(b)])].map((name): [string, number] => [name, ((a[name] ?? 0) + (b[name] ?? 0)) / 2]).sort((x, y) => y[1] - x[1]);
+  if (allowedSkills !== undefined) {
+    const allowedTop = Math.max(0, ...[...allowedSkills].map((name) => ((a[name] ?? 0) + (b[name] ?? 0)) / 2));
+    const outsideTop = Math.max(0, ...[...new Set([...Object.keys(a), ...Object.keys(b)])]
+      .filter((name) => !allowedSkills.has(name)).map((name) => ((a[name] ?? 0) + (b[name] ?? 0)) / 2));
+    if (outsideTop > allowedTop) {
+      const fit = isRecord(answers.any_fits) && typeof answers.any_fits.probabilityTrue === "number" ? answers.any_fits.probabilityTrue : null;
+      return { skill: null, why: "incomplete_answer", p_fit: fit === null ? null : round(fit), p_pick: round(outsideTop) };
+    }
+  }
+  const names = allowedSkills === undefined ? [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    : [...allowedSkills].filter((name) => name in a || name in b);
+  const averaged = names.map((name): [string, number] => [name, ((a[name] ?? 0) + (b[name] ?? 0)) / 2]).sort((x, y) => y[1] - x[1]);
   const top = averaged[0];
   const fit = isRecord(answers.any_fits) && typeof answers.any_fits.probabilityTrue === "number" ? answers.any_fits.probabilityTrue : null;
   const base = { p_fit: fit === null ? null : round(fit), p_pick: round(top?.[1] ?? 0) };
@@ -123,17 +135,18 @@ export async function readPreloadConfig(gatewayDir: string): Promise<PreloadConf
   }
   let row: unknown;
   try { row = JSON.parse(text); } catch { throw invalid(); }
-  if (!isRecord(row) || (row.provider ?? "typesafe") !== "typesafe" || typeof row.key_file !== "string" || !path.isAbsolute(row.key_file)) throw invalid();
+  if (!isRecord(row) || (row.provider ?? "typesafe") !== "typesafe" || typeof row.key_file !== "string" || !path.isAbsolute(row.key_file)
+    || (row.shortlist !== undefined && row.shortlist !== true)) throw invalid();
   const model = typeof row.model === "string" && /^[A-Za-z0-9._-]{1,100}$/.test(row.model) ? row.model : defaultModel;
   const base = row.base_url === undefined ? undefined : originOf(row.base_url);
   if (base === null) throw invalid();
-  return { provider: "typesafe", model, key_file: row.key_file, ...(base === undefined ? {} : { base_url: base }) };
+  return { provider: "typesafe", model, key_file: row.key_file, ...(base === undefined ? {} : { base_url: base }), ...(row.shortlist === true ? { shortlist: true } : {}) };
 }
 
-export async function writePreloadConfig(gatewayDir: string, config: { model?: string; keyFile: string; baseUrl?: string }): Promise<PreloadConfig> {
+export async function writePreloadConfig(gatewayDir: string, config: { model?: string; keyFile: string; baseUrl?: string; shortlist?: boolean }): Promise<PreloadConfig> {
   const base = config.baseUrl === undefined ? undefined : originOf(config.baseUrl);
   if (base === null) throw new Error("preload_base_url_invalid");
-  const next: PreloadConfig = { provider: "typesafe", model: config.model ?? defaultModel, key_file: path.resolve(config.keyFile), ...(base === undefined ? {} : { base_url: base }) };
+  const next: PreloadConfig = { provider: "typesafe", model: config.model ?? defaultModel, key_file: path.resolve(config.keyFile), ...(base === undefined ? {} : { base_url: base }), ...(config.shortlist === true ? { shortlist: true } : {}) };
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(next.model)) throw new Error("preload_model_invalid");
   await readKey(next.key_file);
   const file = path.join(gatewayDir, preloadConfigFile);
@@ -152,19 +165,48 @@ export async function removePreloadConfig(gatewayDir: string): Promise<boolean> 
 
 const failure = (error: unknown) => (error instanceof Error && /^hint_[a-z_]+$/.test(error.message) ? error.message : "preload_failed");
 
+const metadataTokens = (text: string): Set<string> => new Set(words(text));
+
 /**
- * One Jev call over every skill the caller may see. Never throws: a failure is an `error` outcome, which is not a `no`, and the caller
- * answers as it would without preload.
+ * For an explicitly opted-in oversized library, rank only the visible skill name and description. No SKILL.md body or model is
+ * consulted. A tie across the 200-skill boundary is ambiguous and therefore fails closed.
+ */
+export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]): { skills: PreloadSkill[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null } {
+  if (skills.length <= preloadMaxSkills) return { skills, why: null };
+  const query = metadataTokens(message);
+  if (query.size === 0) return { skills: [], why: "no_shortlist_match" };
+  const ranked = skills.map((skill, index) => {
+    const metadata = metadataTokens(`${skill.name} ${skill.full}`);
+    let score = 0;
+    for (const token of query) if (metadata.has(token)) score++;
+    return { skill, index, score };
+  }).filter((row) => row.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
+  if (ranked.length === 0) return { skills: [], why: "no_shortlist_match" };
+  if (ranked.length > preloadMaxSkills && ranked[preloadMaxSkills - 1]!.score === ranked[preloadMaxSkills]!.score) {
+    return { skills: [], why: "ambiguous_shortlist" };
+  }
+  return { skills: ranked.slice(0, preloadMaxSkills).map((row) => row.skill), why: null };
+}
+
+/**
+ * One Jev call over the visible skills, or an explicitly enabled metadata shortlist when the library exceeds the provider limit.
+ * Never throws: a failure is an `error` outcome, which is not a `no`, and the caller answers as it would without preload.
  */
 export async function answerPreload(message: string, skills: PreloadSkill[], bodyOf: (name: string) => string | null, config: PreloadConfig,
   options: { signal: AbortSignal; fetchImpl?: typeof fetch; seen?: Seen }): Promise<PreloadOutcome> {
   if (skills.length === 0) return { status: "no", why: "no_skills", p_fit: null, p_pick: null };
-  if (skills.length > preloadMaxSkills) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
+  let candidates = skills;
+  if (skills.length > preloadMaxSkills) {
+    if (config.shortlist !== true) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
+    const shortlist = shortlistPreloadSkills(message, skills);
+    if (shortlist.why !== null) return { status: "no", why: shortlist.why, p_fit: null, p_pick: null };
+    candidates = shortlist.skills;
+  }
   let key: string;
   try { key = await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
-  const asked = await evaluateTypeSafe(buildPreloadRequest(message, skills), { key, model: config.model, signal: options.signal, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
+  const asked = await evaluateTypeSafe(buildPreloadRequest(message, candidates), { key, model: config.model, signal: options.signal, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
   if (asked.status !== "ok") return { status: "error", reason: asked.reason };
-  const decision = decidePreload(asked.result.answers);
+  const decision = decidePreload(asked.result.answers, new Set(candidates.map((skill) => skill.name)));
   if (decision.skill === null) return { status: "no", why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
   if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
