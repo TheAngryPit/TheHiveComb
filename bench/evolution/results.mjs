@@ -32,6 +32,8 @@ export function summarize(records) {
     const pairs = rows.filter(r => native.has(r.task));
     return {
       arm, valid: rows.length, missing: cases.length - observed, infrastructure: observed - rows.length,
+      skillBudgetWarnings: rows.filter(r => r.contextWarning === true).length,
+      skillBudgetUnknown: rows.filter(r => typeof r.contextWarning !== 'boolean').length,
       passed: rows.filter(r => r.status === 'passed').length,
       exactBodyObserved: rows.filter(r => r.loaded.includes(targets.get(r.task))).length,
       pairedWithNative: pairs.length,

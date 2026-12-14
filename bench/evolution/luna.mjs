@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { contextWarning } from './context.mjs';
 import { cases } from '../outcomes/v3/cases.mjs';
 import { adapters } from '../../dist/src/bench/arms.js';
 import { splitSkill } from '../../dist/src/bench/suite.js';
@@ -48,7 +49,7 @@ async function trial({ task, arm }, skills, authFile) {
     turn.child.stdin.end();
     const { stdout } = await turn;
     const elapsed = Math.round(performance.now() - start);
-    return { task: task.id, arm, model, ms: elapsed, ...score(stdout, task, skills) };
+    return { task: task.id, arm, model, ms: elapsed, contextWarning: contextWarning(stdout), ...score(stdout, task, skills) };
   } finally {
     try { await runtime?.stop(); }
     finally { await fs.rm(armDir, { recursive: true, force: true }); }

@@ -114,3 +114,17 @@ test('same IDs with different requests remain separate, mismatched hosts fail', 
   const mismatch = await makeRun({ armRows: [{host:'codex'}] });
   await assert.rejects(compareRuns([mismatch]), /contradicts/);
 });
+
+test('separates native skill budget warnings from agent text and missing transcripts', async () => {
+  const root = await makeRun({host:'codex',armRows:[{}, {task:'none'}]});
+  const dir = path.join(root,'transcripts','native');
+  await mkdir(dir,{recursive:true});
+  const file = path.join(dir,'target.1.jsonl');
+  const message = 'Exceeded skills context budget. All skill descriptions were removed.';
+  for (const type of ['error','agent_message']) {
+    await writeFile(file, JSON.stringify({type:'item.completed',item:{type,message}}) + '\n{"type":"turn.completed"}');
+    const result = (await compareRuns([root])).cohorts[0].arms.find(a => a.id === 'native');
+    assert.equal(result.skill_budget_warnings, type === 'error' ? 1 : 0);
+    assert.equal(result.skill_budget_unknown, 1);
+  }
+});

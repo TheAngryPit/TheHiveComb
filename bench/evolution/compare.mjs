@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { contextWarning } from './context.mjs';
 import { readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -62,7 +63,17 @@ async function readRun(directory) {
   }
   const unique = new Map();
   for (const record of rawRecords) unique.set(`${record.arm}\0${record.task}\0${record.trial}`, record);
-  return { directory: await realpath(directory), manifest, targetByTask, records: [...unique.values()] };
+  const root = await realpath(directory);
+  for (const row of unique.values()) {
+    if (row.host !== 'codex' || !/^[a-zA-Z0-9_-]+$/.test(row.task)) continue;
+    const file = path.join(root, 'transcripts', row.arm, row.task + '.' + row.trial + '.jsonl');
+    try {
+      if (await realpath(file) === file) row.contextWarning = contextWarning(await readFile(file, 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  return { directory: root, manifest, targetByTask, records: [...unique.values()] };
 }
 
 function cohortId(run, model) {
@@ -78,6 +89,8 @@ function armStats(rows, expectedTrials) {
   const tokens = measured.flatMap((row) => row.tokens === null ? [] : [row.tokens]);
   return {
     recorded_test_trials: rows.length,
+    skill_budget_warnings: rows.filter(r => r.contextWarning === true).length,
+    skill_budget_unknown: rows.filter(r => r.contextWarning == null).length,
     expected_test_trials: expectedTrials,
     missing_test_trials: expectedTrials === null ? null : Math.max(0, expectedTrials - rows.length),
     infrastructure_errors: rows.filter((row) => row.error_class === 'infrastructure').length,
