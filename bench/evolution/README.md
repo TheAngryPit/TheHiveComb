@@ -48,3 +48,13 @@ node bench/evolution/scale.mjs
 ## Interpreting context loss
 
 Codex can emit a skill context budget warning inside a completed turn. The discovery report counts these messages from each available Codex transcript. The Luna runner captures the same flag in memory before discarding the transcript. A missing transcript, an incomplete stream or an earlier Luna record without this flag yields unknown. Counts include affected trials because losing skill visibility matters to users. Absence of a warning does not prove a particular skill was visible. Treat runs with warnings or missing evidence as diagnostic when comparing routing under equal visibility.
+
+## Does the model receive the instructions?
+
+After building, run `node bench/evolution/pressure.mjs --run "$HOME/.codex/auth.json"` to spend eight Luna subscription turns on a synthetic 353-skill library. With no arguments the command only prints help. Keep the output private.
+
+The target sorts last. Its verification code appears in the skill body only. One prompt names the target and one describes the task. The four configurations are native Codex, Comb with a vault and router, native with a generated AGENTS.md index, and Comb with the same skills also installed natively. Both Comb configurations use MCP without a trusted prompt hook. The last configuration measures coexistence. A correct answer there can come from either route.
+
+A correct code demonstrates access to the answer. A tool output containing it is separate evidence. A budget warning alone cannot identify the omitted skills. The probe does not exercise the interactive picker or a live OpenClaw session. Compare matched prompts, record incomplete runs, and repeat with balanced ordering before drawing speed conclusions.
+
+The scale replay includes 353, 1,000 and 5,000 entries. The stricter experimental selector retains candidates above the cutoff tie only if at least three distinct query terms match their metadata. All task prompts are measured. At 5,000 entries the separate lexical name check samples 128 evenly spaced entries. Actual shortcut routing bypasses that lexical ranking.
