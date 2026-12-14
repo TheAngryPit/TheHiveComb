@@ -339,6 +339,16 @@ test('a conversation is hinted a skill once, never one it already loaded, and a 
   });
 });
 
+test('a rebuild with changed skill visibility re-evaluates against the newly visible library', async () => {
+  await withPlugin(async ({ hooks, decide, setConfig }) => {
+    decide.set(answering({ pick: 'alpha-design' }));
+    const ask = () => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma', sessionId: 'visibility', runId: 'run-2' });
+    assert.match((await ask()).prependContext, /alpha-design/);
+    setConfig({ agents: { defaults: { skills: ['beta-security'] } } });
+    assert.equal(await ask(), undefined, 'the remaining single skill is below the decision threshold');
+  });
+});
+
 test('a close rival that fits as well is named beside the pick, each with what it is for, and the agent picks', async () => {
   await withPlugin(async ({ hooks, decide }) => {
     decide.set(answering({ pick: 'alpha-design', rerankP: 0.6 }));
@@ -1092,5 +1102,44 @@ test('OpenClaw prompt rebuilds preserve native instructions and count only the r
     try {
       assert.equal(store.summary({ sinceMs: 0, limit: 10 })[0]?.loads, 1);
     } finally { store.close(); }
+  });
+});
+
+test('OpenClaw rebuild preserves the hint in the final Codex prompt', async () => {
+  await withPlugin(async ({ hooks, decide }) => {
+    decide.set(answering({ pick: 'alpha-design' }));
+    const ask = (runId: string) => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma', sessionId: 'rebuild', runId });
+    const first = await ask('one');
+    assert.match(first.prependContext, /alpha-design/);
+    const calls = decide.calls.length;
+    assert.deepEqual(await ask('one'), first);
+    assert.equal(decide.calls.length, calls);
+    const ctx = { agentId: 'agent-gamma', sessionId: 'rebuild', runId: 'one' };
+    assert.equal(await hooks.before_prompt_build!.handler(turn('check the landing page'), { ...ctx, trigger: 'cron' }), undefined);
+    assert.equal(await hooks.before_prompt_build!.handler(turn('another request'), ctx), undefined);
+    assert.equal(await ask('two'), undefined);
+  });
+});
+
+test('shortcuts survive a 289-entry prompt over a 353-skill vault and repeated builds', async () => {
+  await withPlugin(async ({ hooks, decide, vault }) => {
+    const names = Array.from({ length: 350 }, (_, i) => 'fixture-' + String(i).padStart(3, '0'));
+    for (const name of [...names, 'zoom-out']) {
+      const dir = path.join(vault, name);
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, 'SKILL.md'), '---\nname: ' + name + '\ndescription: Check a design\n---\nbody-' + name);
+    }
+    const prompt = ['alpha-design', 'beta-security', ...names.slice(0, 287)].join('\n');
+    for (const prefix of ['$', '/', '/skill ']) {
+      const ctx = { trigger: 'user', agentId: 'agent-gamma', sessionId: 'pressure', runId: 'pressure-' + prefix };
+      const event = { ...turn(prefix + 'zoom-out check this'), prompt };
+      const ask = () => hooks.before_prompt_build!.handler(event, ctx);
+      const first = await ask();
+      assert.match(first.prependContext, /body-zoom-out/);
+      assert.deepEqual(await ask(), first);
+      assert.equal(await hooks.before_prompt_build!.handler({ ...event, prompt: first.prependContext }, ctx), undefined);
+      assert.equal(await hooks.before_prompt_build!.handler(event, { ...ctx, config: { skills: { entries: { 'zoom-out': { enabled: false } } } } }), undefined);
+    }
+    assert.equal(decide.calls.length, 0);
   });
 });

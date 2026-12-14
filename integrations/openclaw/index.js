@@ -1,4 +1,5 @@
 import { appendFile, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { chooseSkill, hintText, rubricVersion } from "./hint.js";
 
@@ -198,6 +199,7 @@ function reportSkillRead(api, event, ctx) {
 async function reportRunFinished(api, _event, ctx) {
   const correlation = hostIds(ctx);
   if (!correlation.run) return;
+  sessions.get(ctx.sessionId ?? ctx.sessionKey)?.runHints.delete(ctx.runId);
   try {
     const config = readConfig(api.pluginConfig);
     const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
@@ -297,7 +299,7 @@ function sessionOf(ctx) {
   let session = sessions.get(key);
   if (session && now - session.at > sessionMemoryTtlMs) session = undefined;
   sessions.delete(key);
-  session ??= { hinted: new Set(), loaded: new Set(), at: now };
+  session ??= { hinted: new Set(), loaded: new Set(), runHints: new Map(), at: now };
   session.at = now;
   sessions.set(key, session);
   if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
@@ -367,7 +369,7 @@ async function skillHint(api, event, ctx) {
   const previous = textOf([...prior].reverse().find((m) => m?.role === "assistant")?.content);
   const source = `${explicit ? "currentUserMessage" : "prompt"}, ${message.length} chars`;
   const signal = AbortSignal.timeout(hintTimeoutMs);
-  const view = viewFor(currentConfig(api), ctx?.agentId);
+  const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
   const session = sessionOf(ctx);
   const seen = seenOf(session);
   const origin = triggerOf(ctx) ? { trigger: triggerOf(ctx) } : {};
@@ -378,6 +380,13 @@ async function skillHint(api, event, ctx) {
     rpcCall(config, hintRecordMethod, { action: "quiet", why: "not_a_person", rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {});
     return undefined;
   }
+  const runId = typeof ctx?.runId === "string" && ctx.runId ? ctx.runId : null;
+  const fingerprint = runId && session
+    ? createHash("sha256").update(JSON.stringify([ctx.agentId, view, message, previous, explicit, origin.trigger])).digest("hex")
+    : null;
+  const priorHint = runId && session?.runHints.get(runId);
+  const rebuild = priorHint && priorHint.fingerprint === fingerprint && !session.loaded.has(priorHint.skill) ? priorHint : null;
+  if (rebuild) seen.hinted = seen.hinted.filter((name) => name !== rebuild.skill);
   const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {}); };
   try {
     let decision = null;
@@ -399,6 +408,9 @@ async function skillHint(api, event, ctx) {
     if (!decision && native) {
       // The agent's own decision model first: the harness's choice of model, billing and policy.
       const skills = await readLibrary(config, signal, view);
+      if (rebuild?.singleNative && skills.some((skill) => skill.name === rebuild.skill)) {
+        return { prependContext: hintText({ action: "hint", skill: rebuild.skill }) };
+      }
       const evaluate = (input) => api.runtime.decisions.evaluate(input, { agentId: ctx?.agentId, purpose: "theangryskills.skill-hint", rubricVersion, timeoutMs: hintTimeoutMs, signal });
       const chosen = await chooseSkill({ message: message.slice(0, 4_000), previous, skills, evaluate, seen });
       if (chosen.error) failures.push(`decision model: ${chosen.error}`);
@@ -424,7 +436,13 @@ async function skillHint(api, event, ctx) {
       reportSkip(failures);
       return undefined;
     }
-    if (session && decision.action === "hint") session.hinted.add(decision.skill);
+    if (session && decision.action === "hint") {
+      session.hinted.add(decision.skill);
+      if (fingerprint && text && typeof decision.skill === "string") {
+        session.runHints.set(runId, { fingerprint, skill: decision.skill, singleNative: via === "native" && !decision.rival });
+        while (session.runHints.size > 20) session.runHints.delete(session.runHints.keys().next().value);
+      }
+    }
     api.logger?.info?.(`${id}: skill hint ${decision.action}${decision.skill ? ` ${decision.skill}` : ""}${decision.why ? ` (${decision.why})` : ""} via ${via} [${source}]`);
     await record({ outcome: decision.action, via, decision, source, added: Boolean(text), ...(failures.length ? { fell_back_from: failures } : {}) });
     return text ? { prependContext: text } : undefined;
