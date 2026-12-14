@@ -152,6 +152,14 @@ function canonical(value) {
   return value;
 }
 
+async function checkFixture(root, file, text) {
+  await assertPrivateDirectory(root, path.dirname(file));
+  const info = await lstat(file);
+  if (!info.isFile() || info.nlink !== 1 || info.size !== Buffer.byteLength(text) || !(await readFile(file)).equals(Buffer.from(text))) {
+    throw new Error('source_changed_since_prepare');
+  }
+}
+
 async function readPlan(root) {
   const operator = path.join(root, 'operator');
   const operatorInfo = await lstat(operator);
@@ -209,6 +217,16 @@ async function readPlan(root) {
         if (details.contextFile !== preload || details.skillPath !== undefined || details.skillRoot !== undefined || details.instruction !== 'Add this skill through the harness native session context before sending request.txt unchanged.' || preloadFiles.has(preload)) throw new Error('invalid_operator_plan');
         preloadFiles.add(preload);
       }
+      await checkFixture(root, path.join(directory, 'input.json'), JSON.stringify(source.input, null, 2) + '\n');
+      await checkFixture(root, path.join(directory, 'request.txt'), source.prompt);
+      if (arm === 'preload') await checkFixture(root, details.contextFile, sources.get(item.skill));
+      if (arm === 'auto' || arm === 'manual') {
+        const vault = path.join(directory, '.agents', 'skills');
+        await assertPrivateDirectory(root, vault);
+        const names = arm === 'auto' ? [...sources.keys()].sort() : [item.skill];
+        if (JSON.stringify((await readdir(vault)).sort()) !== JSON.stringify(names)) throw new Error('source_changed_since_prepare');
+        for (const name of names) await checkFixture(root, path.join(vault, name, 'SKILL.md'), sources.get(name));
+      }
       if (details.delivery !== common.delivery) throw new Error('invalid_operator_plan');
     }
   }
@@ -248,7 +266,7 @@ async function proveDelivery(runRoot, runId, harness, evidenceRef, skill, revisi
 async function deliveryFor(root, item, arm, details) {
   const file = path.join(root, 'operator', 'delivery', `${details.runId}.json`);
   let info;
-  try { info = await lstat(file); } catch (error) { if (error.code === 'ENOENT') return 'unverified'; throw new Error('unsafe_delivery_proof'); }
+  try { await assertPrivateDirectory(root, path.dirname(file)); info = await lstat(file); } catch (error) { if (error.code === 'ENOENT') return 'unverified'; throw new Error('unsafe_delivery_proof'); }
   if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || (info.mode & 0o077) !== 0) throw new Error('unsafe_delivery_proof');
   let proof;
   try { proof = JSON.parse(await readFile(file, 'utf8')); } catch { throw new Error('unsafe_delivery_proof'); }

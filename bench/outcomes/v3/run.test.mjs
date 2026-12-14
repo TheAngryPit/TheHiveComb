@@ -166,3 +166,15 @@ test('keeps task-specific roots outside the checkout and does not follow directo
   await assertCliFailure([runner, 'grade', root], 'artifact_reused_or_unsafe');
   await chmod(firstDirectory, 0o700).catch(() => {});
 });
+
+test('rejects changed worker inputs and skill copies before accepting evidence', async () => {
+  for (const location of [
+    arms => path.join(arms.none.directory, 'input.json'),
+    arms => arms.preload.contextFile,
+    arms => path.join(arms.manual.directory, '.agents', 'skills', cases[0].skill, 'SKILL.md'),
+  ]) {
+    const { root, plan } = await prepare();
+    await writeFile(location(plan.cases[0].arms), '{}');
+    await assertCliFailure([runner, 'grade', root], 'source_changed_since_prepare');
+  }
+});

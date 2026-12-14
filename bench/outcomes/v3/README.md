@@ -23,7 +23,7 @@ For every case and arm in the private plan:
 
 1. Start a fresh session in the harness being evaluated. Use the plan's procedure for that arm. Keep the harness's normal skill discovery and calling UX: choose its native shortcut for `manual`, connect the fixture skill directory through its native skill integration for `auto`, or add the specified file as native session context for `preload`. For `none`, leave skill sources disabled.
 2. Provide that worker directory's `input.json` and send its `request.txt` unchanged. The suite does not launch a harness, create sessions, or configure a harness on your behalf.
-3. Save the harness's actual structured answer as `result.json` in that worker directory. Do not copy the expected answer from `operator/plan.json`. Save each result once; the runner uses exclusive creation and rejects symlinks and hardlinks.
+3. Save the harness's actual structured answer as `result.json` in that worker directory. Do not copy the expected answer from `operator/plan.json`. Create each result once and do not overwrite it; the offline tests use exclusive creation, and the grader rejects symlinks and hardlinks.
 4. Inspect the harness's own run record to confirm what skill or context reached the session. Record delivery separately with the command below, using the fixture's exact skill SHA-256 revision. The runner stores an operator attestation and evidence reference; it does not inspect or authenticate the harness transcript.
 
 Record delivery after examining the evidence:
