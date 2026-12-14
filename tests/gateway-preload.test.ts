@@ -250,3 +250,15 @@ test('the flag is the preload.json file: absent is off, wrong is refused, and th
     assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--key-file', '/does/not/exist']).exit, 1);
   });
 });
+
+test('large vault shortlisting is a set-only opt-in and reconfiguration without it restores the default', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const base = ['preload', '--gateway-dir', env.gatewayDir, '--action'];
+    const set = [...base, 'set', '--key-file', await privateKey()];
+    assert.equal(cli([...set, '--shortlist']).exit, 0);
+    assert.equal(cli([...base, 'show']).body.preload.shortlist, true);
+    for (const action of ['show', 'off']) assert.notEqual(cli([...base, action, '--shortlist']).exit, 0);
+    assert.equal(cli([...set]).exit, 0);
+    assert.equal(cli([...base, 'show']).body.preload.shortlist, undefined);
+  });
+});
