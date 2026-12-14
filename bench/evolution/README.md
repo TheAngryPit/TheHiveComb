@@ -78,3 +78,7 @@ The archive decoys are deliberately repetitive. An exact phrase in one descripti
 For a second, independent nine-turn comparison, substitute `--compare-path` for `--compare-clue`. This replaces the unassisted Comb arm with `comb-native-path`. It presents the same local selection as a path to the native copy of SKILL.md. The path is derived from the synthetic skill directory inside a fresh Codex home. This arm assumes that a current native copy exists and is visible to the agent. Never infer that from a matching folder name in a real installation.
 
 The experimental selector compares distinct terms in the request with visible names and descriptions. It requires three matches and a lead of two over the next candidate. It declines ties, duplicate names, explicit shortcuts and some negative requests. The English and Portuguese checks are heuristics. The larger offline catalogues deliberately repeat descriptions, so the selector may abstain on every task. An abstention does not prove a task is impossible.
+
+## Native skill lifecycle
+
+See [the lifecycle lab](lifecycle.md) for a local policy replay, approval and rollback checks, and optional fresh-session transfer trials.
