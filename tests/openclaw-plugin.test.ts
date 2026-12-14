@@ -339,6 +339,16 @@ test('a conversation is hinted a skill once, never one it already loaded, and a 
   });
 });
 
+test('a rebuild with changed skill visibility re-evaluates against the newly visible library', async () => {
+  await withPlugin(async ({ hooks, decide, setConfig }) => {
+    decide.set(answering({ pick: 'alpha-design' }));
+    const ask = () => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma', sessionId: 'visibility', runId: 'run-2' });
+    assert.match((await ask()).prependContext, /alpha-design/);
+    setConfig({ agents: { defaults: { skills: ['beta-security'] } } });
+    assert.equal(await ask(), undefined, 'the remaining single skill is below the decision threshold');
+  });
+});
+
 test('a close rival that fits as well is named beside the pick, each with what it is for, and the agent picks', async () => {
   await withPlugin(async ({ hooks, decide }) => {
     decide.set(answering({ pick: 'alpha-design', rerankP: 0.6 }));
@@ -1101,7 +1111,12 @@ test('OpenClaw rebuild preserves the hint in the final Codex prompt', async () =
     const ask = (runId: string) => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma', sessionId: 'rebuild', runId });
     const first = await ask('one');
     assert.match(first.prependContext, /alpha-design/);
+    const calls = decide.calls.length;
     assert.deepEqual(await ask('one'), first);
+    assert.equal(decide.calls.length, calls);
+    const ctx = { agentId: 'agent-gamma', sessionId: 'rebuild', runId: 'one' };
+    assert.equal(await hooks.before_prompt_build!.handler(turn('check the landing page'), { ...ctx, trigger: 'cron' }), undefined);
+    assert.equal(await hooks.before_prompt_build!.handler(turn('another request'), ctx), undefined);
     assert.equal(await ask('two'), undefined);
   });
 });
