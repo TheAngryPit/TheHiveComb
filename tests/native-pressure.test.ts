@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { claudePluginFiles, codexPromptHook, defaultMcpName } from '../src/gateway/router-skill.js';
-import { callTool, post, rpc } from './fixtures/gateway.js';
+import { callTool, cli, post, rpc } from './fixtures/gateway.js';
 import { withGateway } from './fixtures/preload-env.js';
 
 const targets = { codex: 'zz-tail-codex-skill', claude: 'zz-tail-claude-skill' } as const;
@@ -56,30 +56,37 @@ test('Codex and Claude hooks load named skills omitted from a 353-skill catalog'
         const tokenFile = path.join(root, `${host}.token`);
         await fs.writeFile(tokenFile, `${env.tokens[host]}\n`, { mode: 0o600 });
         const hook = { url: `http://127.0.0.1:${env.port}/mcp`, tokenFile, nodePath: process.execPath };
-        let output: string;
-        if (host === 'codex') {
-          const generated = codexPromptHook(defaultMcpName, hook, 'unused.mjs');
-          output = await runHook(generated.script, host, root, prompt);
-        } else {
-          const generated = claudePluginFiles({ mcpName: defaultMcpName, serveCommand: 'serve' }, hook);
-          const script = generated.find((file) => file.path === 'hooks/hint.mjs')!.content;
-          output = await runHook(script, host, root, prompt);
-        }
+        const hookScript = host === 'codex'
+          ? codexPromptHook(defaultMcpName, hook, 'unused.mjs').script
+          : claudePluginFiles({ mcpName: defaultMcpName, serveCommand: 'serve' }, hook).find((file) => file.path === 'hooks/hint.mjs')!.content;
+        const output = await runHook(hookScript, host, root, prompt);
         const context = JSON.parse(output).hookSpecificOutput.additionalContext;
         assert.match(context, new RegExp(targets[host]));
-        const load = await callTool(env.port, env.tokens[host], 'load', { name: `/${targets[host]}` });
+        const load = await callTool(env.port, env.tokens[host], 'load', { name: prompt });
         assert.equal(load.status, 200);
         const content = load.json.result.structuredContent;
         assert.equal(content.status, 'ok');
         assert.match(content.body, new RegExp(`BODY-${targets[host]}`));
 
+        const crossHostSyntax = host === 'codex' ? `/${targets[host]}` : `$${targets[host]}`;
+        const crossHint = await env.hint({ message: crossHostSyntax, trigger: 'user' }, host);
+        assert.deepEqual({ action: crossHint.action, why: crossHint.why }, { action: 'hint', why: 'shortcut' });
+
+        for (let i = 287; i < 349; i++) {
+          const name = 'fixture-' + i;
+          const hint = await env.hint({ message: prompt[0] + name, trigger: 'user' }, host);
+          assert.equal(hint.skill, name);
+          assert.equal(hint.why, 'shortcut');
+        }
         const missingPrompt = host === 'codex' ? '$not-in-the-vault' : '/not-in-the-vault';
         const missingHint = await env.hint({ message: missingPrompt, trigger: 'user' }, host);
         assert.deepEqual({ action: missingHint.action, why: missingHint.why }, { action: 'quiet', why: 'unknown_shortcut' });
-        assert.equal(await runHook(host === 'codex'
-          ? codexPromptHook(defaultMcpName, hook, 'unused.mjs').script
-          : claudePluginFiles({ mcpName: defaultMcpName, serveCommand: 'serve' }, hook).find((file) => file.path === 'hooks/hint.mjs')!.content,
-        host, root, missingPrompt), '');
+        assert.equal(await runHook(hookScript, host, root, missingPrompt), '');
+
+        assert.equal(cli(['scope', '--gateway-dir', env.gatewayDir, '--harness-id', env.ids[host], '--action', 'set', '--skill', 'alpha-design', '--apply']).exit, 0);
+        const deniedHint = await env.hint({ message: prompt, trigger: 'user' }, host);
+        assert.deepEqual({ action: deniedHint.action, why: deniedHint.why }, { action: 'quiet', why: 'unknown_shortcut' });
+        assert.equal(await runHook(hookScript, host, root, prompt), '');
       }
 
       const missing = await callTool(env.port, env.tokens.codex, 'load', { name: '$not-in-the-vault' });
