@@ -1,3 +1,4 @@
+import { shortcutName } from "../vault/skill-name.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { header, isLocalOrigin } from "../http-origin.js";
@@ -125,18 +126,17 @@ const triggerOf = (params: unknown): HintTrigger | null => {
 export const skillChangedMethod = "theangryskills/skill_changed";
 const isSkillChanged = (message: unknown) => typeof message === "object" && message !== null && (message as { method?: unknown }).method === skillChangedMethod;
 export const skillReadMethod = "theangryskills/skill_read";
-const skillReadName = (message: unknown): { id: unknown; name: unknown; run: string | null; toolCall: string | null } | null => {
-  if (typeof message !== "object" || message === null || !("method" in message) || message.method !== skillReadMethod) return null;
-  const row = plain("params" in message ? message.params : null);
-  return { id: "id" in message ? message.id : null, name: row.name ?? null, run: runIdOf(row.run) ?? null, toolCall: runIdOf(row.tool_call_id) ?? null };
-};
-
 const plain = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {});
-const toolCallOf = (params: unknown): string | null => runIdOf(plain(plain(params)._meta)["claudecode/toolUseId"]) ?? null;
+const correlation = (row: Record<string, unknown>) => ({
+  session: runIdOf(row.session_id) ?? null,
+  run: runIdOf(row.run) ?? null,
+  toolCall: runIdOf(row["claudecode/toolUseId"]) ?? runIdOf(row.tool_call_id) ?? null,
+});
+const unknownRevision = { revision: null, revisionStatus: "unknown" } as const;
 
 const personStarted = (trigger: HintTrigger | null) => trigger === null || trigger === "user" || trigger === "manual";
 const preloadHosts = new Set(["claude", "openclaw"]);
-type Receipt = { vault: OwnerVault; skill: VaultSkill; host: string; harness: string; agent: string | null; source: ActivationSource; run: string | null; toolCall: string | null };
+type Receipt = ReturnType<typeof correlation> & { evidence: Promise<Awaited<ReturnType<OwnerVault["revisionEvidence"]>>>; skill: VaultSkill; host: string; harness: string; agent: string | null; source: ActivationSource; run: string | null; toolCall: string | null };
 
 export type Gateway = { server: Server; port: number; close(): Promise<void> };
 
@@ -158,10 +158,10 @@ export async function startGateway(options: { gatewayDir: string; port: number }
     } finally {
       void delivery.then(async (delivered) => {
         for (const receipt of receipts) {
-          const revision = await receipt.vault.bundleRevision(receipt.skill).catch(() => null);
-          if (receipt.source === "preload" && delivered) preloadedSkills.note(receipt.harness, receipt.run, receipt.skill.folder, revision);
+          const evidence = await receipt.evidence;
+          if (receipt.source === "preload" && delivered) preloadedSkills.note(receipt.harness, receipt.session ?? receipt.run, receipt.skill.folder, evidence.revision);
           usage.recordActivation({
-            host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, revision, source: receipt.source, delivered,
+            host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, ...evidence, session: receipt.session, source: receipt.source, delivered,
             run: receipt.run, toolCall: receipt.toolCall, activation: randomUUID(),
           });
         }
@@ -237,14 +237,21 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok" } };
       }
-      const skillRead = skillReadName(message);
-      if (skillRead) {
-        const { id, name } = skillRead;
+      const { method, id } = plain(message);
+      if (method === "theangryskills/run_finished") {
+        const { session, run } = correlation(plain(carriedParams));
+        if (!run) return { jsonrpc: "2.0", id, result: { status: "invalid_request", reason: "run_required" } };
+        usage.recordRunFinished({ host: current.host, harness: current.id, agent, session, run });
+        return { jsonrpc: "2.0", id, result: { status: "ok" } };
+      }
+      if (method === skillReadMethod) {
+        const row = plain(carriedParams);
+        const name = row.name;
         await vault.refresh();
         const found = typeof name === "string" ? vault.byName(name, allow) : null;
         if (!found || !("skill" in found)) return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: false } };
         usage.record({ host: current.host, harness: current.id, agent, folder: found.skill.folder, hash: found.skill.hash, op: "native_read" });
-        receipts.push({ vault, skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", run: skillRead.run, toolCall: skillRead.toolCall });
+        receipts.push({ evidence: Promise.resolve(unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", ...correlation(row) });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: true } };
       }
       if (isSkillChanged(message)) {
@@ -261,7 +268,6 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok" } };
       }
-      const method = message && typeof message === "object" && "method" in message ? message.method : undefined;
       const listing = method === "skills/list";
       const searching = method === "tools/call" && isSearchCall(carriedParams);
       if (method === "initialize") void usage.rank(current.id, { renew: true });
@@ -269,10 +275,11 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       // skills/list order: the pins of its kind of harness (pins are kept per skills folder, so per host), then this harness's decayed use; an unreadable ledger only loses the pin order
       const hot = listing ? [...new Set([...await readLedger(options.gatewayDir, current.host).then((ledger) => [...ledger?.links.keys() ?? []].sort(), () => []), ...ranking.order.slice(0, listCap)])] : [];
       const onUse = (use: VaultUse) => {
-        usage.record({ host: current.host, harness: current.id, agent, ...use });
+        const shortcut = current.host === "openclaw" && use.op === "load" && view && view !== "invalid" && view.userInvocable;
+        if (!shortcut) usage.record({ host: current.host, harness: current.id, agent, ...use });
         if (use.op !== "load") return;
         const found = vault.byName(use.folder);
-        if ("skill" in found) receipts.push({ vault, skill: found.skill, host: current.host, harness: current.id, agent, source: "vault_load", run: null, toolCall: toolCallOf(carriedParams) });
+        if ("skill" in found) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : "vault_load", ...correlation(plain(plain(carriedParams)._meta)) });
       };
       return handleVaultMcp(message, vault, onUse, { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
     });
@@ -282,6 +289,12 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
       const work = (reply as { [hintWork]: { skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
+      const shortcut = personStarted(work.trigger) && calls ? shortcutName(request.message.split(/\s/, 1)[0] ?? "") : undefined;
+      if (calls && shortcut && work.skillOf(shortcut)) {
+        const text = `Use the requested skill if already loaded. Otherwise call ${calls.load(shortcut)} and follow its instructions. If unavailable, tell the user.`;
+        return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "hint", why: "shortcut", skill: shortcut, text } });
+      }
       const release = hintLimit.take(work.harness);
       if (!release) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "hint_busy" } });
       let result;
@@ -295,7 +308,8 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           })
           : null;
         const chosen = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
-        const repeated = chosen !== null && preloadedSkills.has(work.harness, request.run, chosen.folder, await work.vault.bundleRevision(chosen).catch(() => null));
+        const evidence = chosen ? await work.vault.revisionEvidence(chosen).catch(() => unknownRevision) : unknownRevision;
+        const repeated = chosen !== null && preloadedSkills.has(work.harness, request.session ?? request.run, chosen.folder, evidence.revision);
         const skill = repeated ? null : chosen;
         if (preloaded !== null) {
           const final: PreloadOutcome = preloaded.status !== "preload" || skill ? preloaded
@@ -305,12 +319,11 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         }
         if (preloaded?.status === "preload" && skill) {
           result = preloadAnswer(preloaded);
-          receipts.push({ vault: work.vault, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
+          receipts.push({ evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
         } else if (request.preloadOnly) {
           result = { status: "unavailable" as const, reason: preloaded === null ? "preload_not_configured" : "no_preload" };
         } else {
           const config = await readHintConfig(options.gatewayDir).catch((error: Error) => error);
-          const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
           const budget = preloaded === null ? hintBudgetMs : Math.max(hintBudgetMs - (Date.now() - started), 2_000);
           result = config instanceof Error
             ? { status: "unavailable" as const, reason: config.message }
@@ -332,6 +345,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
     if (reply === undefined) return send(response, 202);
     // an unknown method is HTTP 404 on 2026-07-28; older clients keep the 200 they always had
     const unknownMethod = carried !== null && (reply as { error?: { code?: unknown } }).error?.code === -32601;
+    for (const receipt of receipts) await receipt.evidence;
     send(response, unknownMethod ? 404 : 200, reply);
   }
 

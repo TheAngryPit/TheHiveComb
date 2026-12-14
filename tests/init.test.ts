@@ -461,3 +461,20 @@ ${next.replace(/ --apply$/, '')}`], {
   assert.doesNotMatch(preview.stdout, /hermes_not_found/, preview.stdout + preview.stderr);
   assert.equal(report(preview.stdout).status, 'preview', preview.stdout);
 });
+
+test('empty vault stops preview and install before any gateway or host changes', async (t) => {
+  const machine = await cleanMachine(t);
+  const vault = path.join(machine.scratch, 'empty');
+  await fs.mkdir(vault);
+  for (const flags of [['--dry-run'], []]) {
+    const run = init(machine, [...flags, '--vault-root', vault]);
+    assert.equal(run.exit, 1, run.stdout);
+    const body = report(run.stdout);
+    assert.equal(body.status, 'failed');
+    assert.equal(field(body, 'check', 'reason'), 'vault_has_no_skills');
+    assert.match(String(body.next), /SKILL\.md/);
+    assert.deepEqual(body.hosts, {});
+    assert.equal(await exists(machine.gateway), false);
+    assert.equal(await answers(machine.port), false);
+  }
+});

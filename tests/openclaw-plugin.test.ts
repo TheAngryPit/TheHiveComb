@@ -863,6 +863,53 @@ test('a skill OpenClaw read from its own list reaches the gateway with the run a
   });
 });
 
+test('gateway receipts carry the OpenClaw session and call IDs, and agent_end reports only run, session, and agent view', async () => {
+  await withPlugin(async ({ hooks, decide, pluginConfig, toolsFor }) => {
+    const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/mcp') && typeof init?.body === 'string') {
+        const request = JSON.parse(init.body);
+        requests.push({ method: request.method, params: request.params });
+      }
+      return realFetch(input, init);
+    };
+    const context = { agentId: 'agent-gamma', runId: 'run-7', sessionId: 'session-7' };
+    try {
+      pluginConfig.hintSource = 'native';
+      decide.set(answering({ pick: 'alpha-design' }));
+      await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), context);
+      await toolsFor('agent-gamma', context).vault_search!.execute('call-7', { query: 'landing page typography' });
+      await hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'alpha-design' }, toolCallId: 'call-7' }, context);
+      await hooks.agent_end!.handler({ success: true, prompt: 'private prompt' }, context);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    const hint = requests.find((request) => request.method === 'theangryskills/hint_record');
+    assert.equal(hint?.params.run, 'run-7');
+    assert.equal(hint?.params.session_id, 'session-7');
+    const tool = requests.find((request) => request.method === 'tools/call');
+    assert.deepEqual(tool?.params._meta, {
+      run: 'run-7', session_id: 'session-7', tool_call_id: 'call-7',
+      'theangryskills/view': { except: [], model_invocable: true, agent: 'agent-gamma' },
+    });
+    const read = requests.find((request) => request.method === 'theangryskills/skill_read');
+    assert.deepEqual(read?.params, {
+      name: 'alpha-design', run: 'run-7', session_id: 'session-7', tool_call_id: 'call-7',
+      _meta: { 'theangryskills/view': { except: [], model_invocable: true, agent: 'agent-gamma' } },
+    });
+    const finished = requests.find((request) => request.method === 'theangryskills/run_finished');
+    assert.deepEqual(finished?.params, {
+      run: 'run-7', session_id: 'session-7',
+      _meta: { 'theangryskills/view': { except: [], model_invocable: true, agent: 'agent-gamma' } },
+    });
+    assert.equal(Object.hasOwn(finished!.params, 'success'), false);
+    assert.equal(Object.hasOwn(finished!.params, 'prompt'), false);
+  });
+});
+
 test('a skill change hook never throws, even with the gateway gone', async () => {
   await withPlugin(async ({ hooks, stopGateway }) => {
     await stopGateway();
@@ -959,5 +1006,91 @@ test('only a turn a person started is judged; a turn from another agent, the sys
     assert.deepEqual(rows.map((r) => [r.action, r.why]), [['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['quiet', 'not_a_person'], ['hint', rows[3]!.why], ['hint', rows[4]!.why], ['hint', rows[5]!.why]]);
     const stats = cli(['hint', '--gateway-dir', gatewayDir, '--action', 'stats']);
     assert.deepEqual(stats.body.triggers, { agent: 1, system: 1, cron: 1, user: 2, none: 1 }, 'each turn keeps who started it');
+  });
+});
+
+test('OpenClaw respects an explicit shortcut before preload and native suggestions', async () => {
+  await withPlugin(async ({ hooks, decide, pluginConfig }) => {
+    pluginConfig.preload = true;
+    decide.set(answering({ pick: 'beta-security' }));
+    const result = await hooks.before_prompt_build!.handler(turn('/alpha-design audit authentication'), { agentId: 'agent-gamma' });
+    assert.match(result.prependContext, /alphabodycanary/);
+    assert.equal(decide.calls.length, 0);
+  });
+});
+
+test('the legacy OpenClaw shortcut needs an empty history and no authoritative current message', async () => {
+  await withPlugin(async ({ hooks, pluginConfig }) => {
+    pluginConfig.hint = false;
+    const ask = (event: Record<string, unknown>, trigger: string | undefined) =>
+      hooks.before_prompt_build!.handler(event, { agentId: 'agent-gamma', ...(trigger ? { trigger } : {}) });
+    const prompt = '/alpha-design hello';
+    for (const event of [
+      { prompt, messages: [{ role: 'user', content: prompt }] },
+      { prompt: `${prompt}\nmore`, messages: [] },
+      { prompt, messages: [], currentUserMessage: '' },
+      { prompt, messages: [], currentUserMessage: null },
+    ]) {
+      assert.equal(await ask(event, 'user'), undefined, 'ambiguous or authoritative input is not reinterpreted as a shortcut');
+    }
+    assert.equal(await ask({ prompt, messages: [] }, 'agent'), undefined, 'an agent turn cannot invoke a user shortcut');
+    assert.equal(await ask({ prompt, messages: [] }, undefined), undefined, 'a missing trigger is insufficient for the fallback');
+  });
+});
+
+test('explicit OpenClaw loads work with hints off and respect the current agent and turn', async () => {
+  await withPlugin(async ({ hooks, pluginConfig, setConfig, decide, vault, stopGateway }) => {
+    pluginConfig.hint = false;
+    const longBody = 'a'.repeat(40000) + 'last-instruction';
+    await fs.mkdir(path.join(vault, 'long-skill'));
+    await fs.writeFile(path.join(vault, 'long-skill', 'SKILL.md'), '---\nname: long-skill\n---\n' + longBody);
+    await fs.mkdir(path.join(vault, 'automatic-only'));
+    await fs.writeFile(path.join(vault, 'automatic-only', 'SKILL.md'), '---\nname: automatic-only\nuser-invocable: false\n---\nautomaticcanary');
+    await fs.mkdir(path.join(vault, 'manual-only'));
+    await fs.writeFile(path.join(vault, 'manual-only', 'SKILL.md'), '---\nname: manual-only\ndescription: Only by request\ndisable-model-invocation: true\n---\nmanualcanary');
+    setConfig({ skills: { entries: { 'beta-security': { enabled: false } } }, agents: { entries: { limited: { skills: ['beta-security'] } } } });
+    const ask = (text: string, agentId = 'normal', trigger = 'user') =>
+      hooks.before_prompt_build!.handler(turn(text), { agentId, trigger });
+    for (const prompt of ['/alpha-design now', '$alpha-design', '/skill alpha-design now']) {
+      const result = await ask(prompt);
+      assert.match(result.prependContext, /alphabodycanary/);
+      assert.match(result.prependContext, /guide.md/);
+    }
+    assert.ok((await ask('/long-skill')).prependContext.includes(longBody));
+    const legacy = (prompt: string) => hooks.before_prompt_build!.handler({ prompt, messages: [] }, { agentId: 'normal', trigger: 'user' });
+    assert.match((await legacy('/alpha-design now')).prependContext, /alphabodycanary/);
+    assert.equal(await legacy('/manual-only'), undefined);
+    assert.equal(await legacy('/automatic-only'), undefined);
+    assert.match((await ask('/manual-only')).prependContext, /manualcanary/);
+    for (const result of [await ask('/automatic-only'), await ask('/manual-only', 'normal', 'agent'),
+      await hooks.before_prompt_build!.handler({ prompt: '/manual-only' }, { trigger: 'user' }),
+      await ask('/beta-security'), await ask('/alpha-design', 'limited'), await ask('/alpha-design', 'normal', 'cron'),
+      await ask('please discuss /alpha-design'), await ask('/alpha-design/docs'), await ask('/unknown')]) {
+      assert.doesNotMatch(result?.prependContext ?? '', /canary/);
+    }
+    assert.equal(decide.calls.length, 0);
+    await stopGateway();
+    assert.doesNotMatch((await ask('/alpha-design'))?.prependContext ?? '', /canary/);
+  });
+});
+
+test('OpenClaw prompt rebuilds preserve native instructions and count only the real tool call as use', async () => {
+  await withPlugin(async ({ hooks, pluginConfig, vault, tools, uses, gatewayDir }) => {
+    pluginConfig.hint = false;
+    const body = await fs.readFile(path.join(vault, 'folder-alpha', 'SKILL.md'), 'utf8');
+    const ctx = { trigger: 'user', agentId: 'agent-gamma', sessionId: 's1', runId: 'r1' };
+    const build = (prompt: string) => hooks.before_prompt_build!.handler(turn('/alpha-design', { prompt }), ctx);
+    assert.ok((await build('/alpha-design')).prependContext.includes(body));
+    assert.equal(await build('Native skill\n' + body), undefined);
+    assert.equal(uses.length, 0);
+    await tools.vault_load!.execute('actual-call', { name: 'alpha-design' });
+    assert.equal(uses.length, 1);
+    const rows = await readActivations(gatewayDir, 2);
+    assert.deepEqual(rows.map(row => row.activation_source).sort(), ['shortcut', 'vault_load']);
+    const store = await UsageStore.openReadOnly(gatewayDir);
+    assert.ok(store);
+    try {
+      assert.equal(store.summary({ sinceMs: 0, limit: 10 })[0]?.loads, 1);
+    } finally { store.close(); }
   });
 });

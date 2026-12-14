@@ -28,9 +28,13 @@ type Options = {
   hosts: Connectable[]; claudeBin: string | null; claudeConfigDir: string | null; codexBin: string | null; codexHome: string | null;
 };
 type Vault = { root: string; created: boolean; source: "flag" | "registry" | "sample"; plan?: string };
+type PreparedVault = Vault & { skill: string };
 type Gateway = { mode: "already_running" | "unverified" | "autostart" | "background" | "would_start" | "failed"; url: string; pid?: number; note?: string; autostart?: Record<string, unknown> };
 type Host = { status: "connected" | "already_connected" | "would_connect" | "not_found" | "failed" | "unverified" | "found_not_changed"; reason?: string; next?: string; bin?: string };
-type Check = { status: "ok" | "failed" | "skipped"; query: string; loaded?: string; reason?: string };
+type Check =
+  | { status: "ok"; query: string; loaded: string }
+  | { status: "failed"; query: string; reason: string }
+  | { status: "skipped"; query: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -160,7 +164,7 @@ function hostCommands(target: Connectable, bin: string, options: Options, vault:
   return { uninstall, retry };
 }
 
-async function verifyInstalled(plan: ConnectionPlan, options: Options, vault: Vault, bin: string): Promise<Host> {
+async function verifyInstalled(plan: ConnectionPlan, options: Options, vault: PreparedVault, bin: string): Promise<Host> {
   const receipt = plan.existing;
   if (!receipt || receipt === "invalid" || receipt.state !== "installed" || receipt.mcp_name !== defaultMcpName) {
     return { status: "failed", reason: "receipt_invalid", bin };
@@ -186,10 +190,10 @@ async function verifyInstalled(plan: ConnectionPlan, options: Options, vault: Va
   if (problem) return fail(problem);
   if (options.dryRun) return { status: "unverified", reason: "host_configuration_unverified", bin, next: `To check the connection, run: ${retry}` };
   const proof = await checkSkill(options.port, vault, token);
-  return proof.status === "ok" ? { status: "already_connected", bin } : fail(proof.reason ?? "load_failed");
+  return proof.status === "ok" ? { status: "already_connected", bin } : fail(proof.status === "failed" ? proof.reason : "load_failed");
 }
 
-async function connect(target: Connectable, options: Options, vault: Vault, gatewayUnverified: boolean): Promise<Host> {
+async function connect(target: Connectable, options: Options, vault: PreparedVault, gatewayUnverified: boolean): Promise<Host> {
   const bin = target === "claude" ? options.claudeBin ?? await resolveHostBinary("claude", interactiveSearchDirs()) : options.codexBin ?? await resolveHostBinary("codex", interactiveSearchDirs());
   if (!bin) return { status: "not_found", next: `install ${hostNames[target]} and run init again` };
   const install: TargetOptions = {
@@ -222,7 +226,7 @@ async function report(target: (typeof reportOnly)[number], options: Options, vau
 
 async function firstSkill(root: string): Promise<string | null> {
   const names = (await fs.readdir(root).catch(() => [])).sort();
-  for (const name of names) if (await fs.stat(path.join(root, name, "SKILL.md")).then(() => true, () => false)) return name;
+  for (const name of names) if (await fs.stat(path.join(root, name, "SKILL.md")).then((stat) => stat.isFile(), () => false)) return name;
   return null;
 }
 
@@ -237,9 +241,7 @@ async function call(port: number, token: string, name: string, args: Record<stri
   return isRecord(content) ? content : 0;
 }
 
-async function checkSkill(port: number, vault: Vault, token: string | null): Promise<Check> {
-  const skill = vault.source === "sample" ? "meeting-checklist" : await firstSkill(vault.root);
-  if (!skill) return { status: "failed", query: "", reason: "vault_has_no_skills" };
+async function checkSkill(port: number, { skill }: PreparedVault, token: string | null): Promise<Check> {
   const query = skill.replace(/[-_]+/g, " ");
   if (token === null) return { status: "skipped", query };
   try {
@@ -258,7 +260,7 @@ async function checkSkill(port: number, vault: Vault, token: string | null): Pro
   }
 }
 
-async function check(options: Options, vault: Vault): Promise<Check> {
+async function check(options: Options, vault: PreparedVault): Promise<Check> {
   if (options.dryRun) return checkSkill(options.port, vault, null);
   const vaultRoot = await fs.realpath(vault.root);
   const { entry, token } = await enrollHarness(options.gatewayDir, { mode: "owner_vault", host: "init-check", vaultRoot });
@@ -290,7 +292,7 @@ function summary(result: { status: string; vault: Vault; gateway: Gateway; hosts
     if (host.next && host.status !== "not_found") lines.push(`               ${host.status === "found_not_changed" ? "To connect it: " : ""}${host.next}`);
   }
   const check = result.check.status === "ok" ? `searched "${result.check.query}" and loaded ${result.check.loaded}`
-    : result.check.status === "skipped" ? `would search "${result.check.query}" and load the top match` : `failed (${result.check.reason ?? "unknown"})`;
+    : result.check.status === "skipped" ? `would search "${result.check.query}" and load the top match` : `failed (${result.check.reason})`;
   lines.push(`  Check        ${check}`);
   lines.push("", result.next, "");
   return lines.join("\n");
@@ -304,16 +306,26 @@ export async function runInit(argv: string[]): Promise<number> {
     return 2;
   }
   const vault = await chooseVault(options);
-  if (vault.source === "flag" && !(await isDir(vault.root))) {
-    const next = `There is no folder at ${vault.root}. Point --vault-root at the folder that holds your skills, or leave it out to start with the sample vault.`;
-    process.stdout.write(options.json ? `${JSON.stringify({ schema_version: schema, status: "failed", reason: "vault_root_not_found", vault, next })}\n` : `TheHiveComb init\n  Vault        not found: ${vault.root}\n\n${next}\n`);
+  const skill = vault.plan ? sampleSkills[0].folder : await firstSkill(vault.root);
+  if (!skill) {
+    const missing = !(await isDir(vault.root));
+    const next = missing
+      ? "Choose an existing folder with --vault-root or omit it to use the sample vault."
+      : "Add a skill folder containing SKILL.md or choose another folder with --vault-root.";
+    const problem = missing
+      ? { reason: "vault_root_not_found" }
+      : { reason: "check_failed", check: { status: "failed", query: "", reason: "vault_has_no_skills" }, hosts: {} };
+    const failure = { schema_version: schema, status: "failed", vault, ...problem, next };
+    const message = missing ? "Folder not found" : "No skills found";
+    process.stdout.write(options.json ? `${JSON.stringify(failure)}\n` : `TheHiveComb init\n  ${message}: ${vault.root}\n\n${next}\n`);
     return 1;
   }
+  const prepared = { ...vault, skill };
   const gateway = await startGateway(options);
-  const proof: Check = gateway.mode === "failed" ? { status: "failed", query: "", reason: "gateway_not_running" } : await check(options, vault);
+  const proof: Check = gateway.mode === "failed" ? { status: "failed", query: "", reason: "gateway_not_running" } : await check(options, prepared);
   const hosts: Record<string, Host> = {};
   if (gateway.mode !== "failed" && (options.dryRun || proof.status === "ok")) {
-    for (const target of options.hosts) hosts[target] = await connect(target, options, vault, gateway.mode === "unverified");
+    for (const target of options.hosts) hosts[target] = await connect(target, options, prepared, gateway.mode === "unverified");
   }
   for (const target of reportOnly) {
     const found = await report(target, options, vault);
@@ -327,8 +339,7 @@ export async function runInit(argv: string[]): Promise<number> {
     : connected.length === 0 || connected.length < options.hosts.filter((target) => hosts[target]?.status !== "not_found").length ? "degraded" : "ok";
   const reason = status === "preview" ? "nothing_changed" : gateway.mode === "failed" ? "gateway_not_running" : proof.status !== "ok" ? "check_failed"
     : hostFailures ? "some_hosts_failed" : connected.length === 0 ? "no_host_connected" : status === "degraded" ? "some_hosts_failed" : "ready";
-  const firstSkillName = proof.loaded ?? (vault.source === "sample" ? "meeting-checklist" : "a skill from your vault");
-  const next = status === "ok" ? `Next: open a new ${connected.map((target) => hostNames[target]).join(" or ")} session and ask it to find and load ${firstSkillName} from TheHiveComb.`
+  const next = proof.status === "ok" && status === "ok" ? `Next: open a new ${connected.map((target) => hostNames[target]).join(" or ")} session and ask it to find and load ${proof.loaded} from TheHiveComb.`
     : status === "preview" && hostNeedsAttention ? "Review the host line above and use its verification or recovery command."
     : status === "preview" ? "Run again without --dry-run to do it."
     : reason === "no_host_connected" ? "No agent host was connected. Install Claude Code or Codex, then run thehivecomb init again."

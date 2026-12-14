@@ -21,7 +21,7 @@ function out(status: string, reason: string, extra: object = {}): number {
   return status === "ok" || status === "listening" || status === "preview" ? 0 : 1;
 }
 
-const valueFlags = ["--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
+const valueFlags = ["--run-id", "--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
 
 /** What every target's installer may read: each takes the options of its own and ignores the rest. */
 export type TargetOptions = InstallOptions & CodexInstallOptions & OpenclawInstallOptions & HermesInstallOptions;
@@ -51,6 +51,7 @@ const usage = [
   "  thehivecomb v2 gateway enroll --host <name> --vault-root <dir> --gateway-dir <dir> --json",
   "      Make a harness token by hand (install does this for you).",
   "",
+  "  thehivecomb v2 gateway replay --gateway-dir <dir> --harness-id <id> --run-id <id> --json",
   "Other operations: list, revoke, autostart-remove, hint, preload, usage, scope, pins, assign, types, classify, index, skills.",
   "To set everything up in one step: thehivecomb init",
   "",
@@ -66,7 +67,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     process.stdout.write(usage);
     return operation === undefined ? 2 : 0;
   }
-  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
+  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -96,6 +97,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     assign: ["--action", "--harness", "--agent", "--skill", "--vault-root", "--openclaw-state-dir", "--openclaw-bin", "--apply"],
     scope: ["--action", "--harness-id", "--skill", "--category", "--days", "--limit", "--apply"],
     types: ["--action", "--vault-root", "--skill", "--category", "--apply"],
+    replay: ["--harness-id", "--run-id"],
     usage: ["--action", "--days", "--host", "--limit", "--apply"],
     skills: ["--action", "--vault-root"],
     hint: ["--action", "--key-file", "--model", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--days", "--trigger", "--host"],
@@ -103,6 +105,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   };
   const given = [...flags.keys()].filter((flag) => flag !== "--json" && flag !== "--gateway-dir");
   const required = operation === "enroll" ? allowed.enroll!.filter((flag) => flag !== "--mode")
+    : operation === "replay" ? allowed.replay!
     : operation === "revoke" ? allowed.revoke!
     : operation === "install" ? (flags.has("--remote") ? ["--target"] : ["--target", "--vault-root"])
     : operation === "uninstall" ? ["--target"]
@@ -139,6 +142,19 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
         gatewayDir, vaultRoot: flags.get("--vault-root")!, action: flags.get("--action")!, names, category: flags.get("--category") ?? null, apply: flags.has("--apply"),
       });
       return out(status, reason, rest);
+    }
+    if (operation === "replay") {
+      const { UsageStore } = await import("./usage.js");
+      const store = await UsageStore.openReadOnly(gatewayDir);
+      if (!store) return out("unavailable", "no_usage_yet");
+      try {
+        if (store.version < 8) return out("unavailable", "replay_unavailable");
+        const replay = store.replayRun(flags.get("--harness-id")!, flags.get("--run-id")!);
+        if (!replay.finished && !replay.activations.length) return out("unavailable", "run_not_found");
+        return out("ok", "run_replayed", replay);
+      } finally {
+        store.close();
+      }
     }
     if (operation === "usage") {
       const number = (flag: string) => (flags.has(flag) ? Number(flags.get(flag)) : null);

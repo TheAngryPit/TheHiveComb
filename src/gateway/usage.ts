@@ -1,6 +1,6 @@
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { openDatabase } from "../sqlite.js";
 import { folderNamePattern } from "../vault/names.js";
 import { assertTrustedGatewayDir, prepareGatewayDir } from "./registry.js";
@@ -56,14 +56,35 @@ export function emptyHintStats(): HintStats {
  * copy. It is a receipt, kept apart from `skill_use` so that nothing here moves a ranking. `delivered` is true only when the reply that
  * carried the activation was fully handed to the host. A run id and a tool call id are the host's own, or none: a preload has no tool call.
  */
-export const activationSources = ["preload", "vault_load", "native_read"] as const;
+export const activationSources = ["preload", "shortcut", "vault_load", "native_read"] as const;
 export type ActivationSource = typeof activationSources[number];
+export const revisionStatuses = ["complete", "partial", "unknown"] as const;
+export type RevisionStatus = typeof revisionStatuses[number];
 export type Activation = {
   host: string; harness?: string; agent?: string | null; folder: string; revision: string | null; source: ActivationSource; delivered: boolean;
-  run: string | null; toolCall: string | null; activation: string;
+  run: string | null; toolCall: string | null; activation: string; session?: string | null; revisionStatus?: RevisionStatus;
 };
+export type RunFinished = { host: string; harness: string; agent?: string | null; session: string | null; run: string };
+export type ActivationReceipt = {
+  at: number; host: string; harness: string | null; agent: string | null; session_id: string | null; run_id: string | null;
+  skill_id: string; skill_revision: string | null; revision_status: RevisionStatus; activation_id: string; activation_source: ActivationSource;
+  tool_call_id: string | null; delivered: number;
+};
+export type RunFinishedReceipt = { at: number; host: string; harness: string; agent: string | null; session_id: string | null; run_id: string };
+const nullableString = (value: unknown): value is string | null => value === null || typeof value === "string";
+function isActivationReceipt(row: Record<string, SQLOutputValue>): row is Record<string, SQLOutputValue> & ActivationReceipt {
+  return typeof row.at === "number" && typeof row.host === "string" && nullableString(row.harness) && nullableString(row.agent)
+    && nullableString(row.session_id) && nullableString(row.run_id) && typeof row.skill_id === "string" && nullableString(row.skill_revision)
+    && revisionStatuses.some((status) => status === row.revision_status) && typeof row.activation_id === "string"
+    && activationSources.some((source) => source === row.activation_source) && nullableString(row.tool_call_id)
+    && (row.delivered === 0 || row.delivered === 1);
+}
+function isRunFinishedReceipt(row: Record<string, SQLOutputValue>): row is Record<string, SQLOutputValue> & RunFinishedReceipt {
+  return typeof row.at === "number" && typeof row.host === "string" && typeof row.harness === "string" && nullableString(row.agent)
+    && nullableString(row.session_id) && typeof row.run_id === "string";
+}
 
-const schemaVersion = 7;
+const schemaVersion = 8;
 export const followWindowMs = 15 * 60 * 1000;
 const maxSignalsChars = 8_000;
 const hintTableSql = `CREATE TABLE IF NOT EXISTS hint_decision (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT,
@@ -75,9 +96,12 @@ const changeTableSql = `CREATE TABLE IF NOT EXISTS skill_change (id INTEGER PRIM
     action TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, workspace TEXT, agents TEXT, version TEXT, content_sha256 TEXT);
   CREATE INDEX IF NOT EXISTS skill_change_host ON skill_change (host, at);`;
 const activationTableSql = `CREATE TABLE IF NOT EXISTS skill_activation (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, agent TEXT,
-    run_id TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
+    session_id TEXT, run_id TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, revision_status TEXT NOT NULL DEFAULT 'unknown', activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS skill_activation_at ON skill_activation (at);
-  CREATE INDEX IF NOT EXISTS skill_activation_skill ON skill_activation (skill_id, at);`;
+  CREATE INDEX IF NOT EXISTS skill_activation_skill ON skill_activation (skill_id, at);
+  CREATE INDEX IF NOT EXISTS skill_activation_receipt ON skill_activation (harness, run_id, host, agent, session_id, activation_source, skill_id, skill_revision, tool_call_id);
+  CREATE TABLE IF NOT EXISTS run_finished (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT NOT NULL, agent TEXT, session_id TEXT, run_id TEXT NOT NULL);
+  CREATE UNIQUE INDEX IF NOT EXISTS run_finished_identity ON run_finished (host, harness, COALESCE(agent, ''), COALESCE(session_id, ''), run_id);`;
 const retentionMs = 180 * 24 * 60 * 60 * 1000;
 const maxRows = 1_000_000;
 const maintenanceBatch = 2000;
@@ -163,6 +187,18 @@ export class UsageStore {
           db.exec("ROLLBACK");
           throw error;
         }
+      } else if (version === 7) {
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          db.exec(`ALTER TABLE skill_activation ADD COLUMN session_id TEXT;
+            ALTER TABLE skill_activation ADD COLUMN revision_status TEXT NOT NULL DEFAULT 'unknown';
+            ${activationTableSql}
+            PRAGMA user_version = ${schemaVersion};
+            COMMIT;`);
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
       } else if (version !== schemaVersion) {
         throw new Error("usage_store_version");
       }
@@ -235,15 +271,57 @@ export class UsageStore {
   }
 
   recordActivation(activation: Activation, at: number = Date.now()): void {
-    if (this.version < 7 || !hostPattern.test(activation.host) || !folderNamePattern.test(activation.folder) || !activationPattern.test(activation.activation)
-      || !activationSources.includes(activation.source)) return;
+    if (this.version < 8 || !hostPattern.test(activation.host) || !folderNamePattern.test(activation.folder) || !activationPattern.test(activation.activation)
+      || !activationSources.includes(activation.source) || (activation.revisionStatus !== undefined && !revisionStatuses.includes(activation.revisionStatus))) return;
     const harness = activation.harness && harnessPattern.test(activation.harness) ? activation.harness : null;
     const agent = activation.agent && agentPattern.test(activation.agent) ? activation.agent : null;
     const revision = activation.revision && revisionPattern.test(activation.revision) ? activation.revision : null;
+    if (activation.revisionStatus === "complete" && revision === null) return;
     const run = activation.run && hostIdPattern.test(activation.run) ? activation.run : null;
-    const toolCall = activation.source !== "preload" && activation.toolCall && hostIdPattern.test(activation.toolCall) ? activation.toolCall : null;
-    this.db.prepare(`INSERT INTO skill_activation (at, host, harness, agent, run_id, skill_id, skill_revision, activation_id, activation_source, tool_call_id, delivered)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(at, activation.host, harness, agent, run, activation.folder, revision, activation.activation, activation.source, toolCall, activation.delivered ? 1 : 0);
+    const fromPrompt = activation.source === "preload" || activation.source === "shortcut";
+    const toolCall = !fromPrompt && activation.toolCall && hostIdPattern.test(activation.toolCall) ? activation.toolCall : null;
+    const session = activation.session && hostIdPattern.test(activation.session) ? activation.session : null;
+    const revisionStatus = activation.revisionStatus ?? "unknown";
+    const delivered = activation.delivered ? 1 : 0;
+    const insert = () => this.db.prepare(`INSERT INTO skill_activation (at, host, harness, agent, session_id, run_id, skill_id, skill_revision, revision_status, activation_id, activation_source, tool_call_id, delivered)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(at, activation.host, harness, agent, session, run, activation.folder, revision, revisionStatus, activation.activation, activation.source, toolCall, delivered);
+    if (!harness || !run || (!toolCall && !fromPrompt)) { insert(); return; }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const identity = `host = ? AND harness = ? AND agent IS ? AND session_id IS ? AND run_id = ? AND activation_source = ? AND skill_id = ? AND skill_revision IS ? AND tool_call_id IS ?`;
+      const values = [activation.host, harness, agent, session, run, activation.source, activation.folder, revision, toolCall];
+      const existing = this.db.prepare(`SELECT id FROM skill_activation WHERE ${identity} LIMIT 1`).get(...values);
+      if (existing) {
+        this.db.prepare(`UPDATE skill_activation SET delivered = MAX(delivered, ?) WHERE ${identity}`).run(delivered, ...values);
+      } else {
+        insert();
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  recordRunFinished(finish: RunFinished, at: number = Date.now()): void {
+    if (this.version < 8 || !hostPattern.test(finish.host) || !harnessPattern.test(finish.harness)
+      || (finish.session !== null && !hostIdPattern.test(finish.session)) || !hostIdPattern.test(finish.run)) return;
+    const agent = finish.agent && agentPattern.test(finish.agent) ? finish.agent : null;
+    this.db.prepare(`INSERT INTO run_finished (at, host, harness, agent, session_id, run_id) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET at = MAX(run_finished.at, excluded.at)`)
+      .run(at, finish.host, finish.harness, agent, finish.session, finish.run);
+  }
+
+  replayRun(harness: string, run: string): { activations: ActivationReceipt[]; finished: RunFinishedReceipt | null } {
+    if (this.version < 8 || !harnessPattern.test(harness) || !hostIdPattern.test(run)) return { activations: [], finished: null };
+    const activations = this.db.prepare(`SELECT at, host, harness, agent, session_id, run_id, skill_id, skill_revision, revision_status,
+      activation_id, activation_source, tool_call_id, delivered FROM skill_activation WHERE harness = ? AND run_id = ? ORDER BY at, id`)
+      .all(harness, run).filter(isActivationReceipt);
+    const row = this.db.prepare(`SELECT at, host, harness, agent, session_id, run_id FROM run_finished WHERE harness = ? AND run_id = ? ORDER BY at DESC, id DESC LIMIT 1`)
+      .get(harness, run);
+    const finished = row && isRunFinishedReceipt(row) ? row : null;
+    return { activations, finished: finished ?? null };
   }
 
   /** The changes a harness reported, newest first; none on a file older than schema 4. */
@@ -352,6 +430,7 @@ export class UsageStore {
     if (this.version >= 3) this.db.exec("DELETE FROM hint_decision");
     if (this.version >= 4) this.db.exec("DELETE FROM skill_change");
     if (this.version >= 7) this.db.exec("DELETE FROM skill_activation");
+    if (this.version >= 8) this.db.exec("DELETE FROM run_finished");
     this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     return before;
   }
@@ -367,7 +446,8 @@ export class UsageStore {
     const expired = Number(this.db.prepare("DELETE FROM skill_use WHERE rowid IN (SELECT rowid FROM skill_use WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes)
       + (this.version >= 3 ? Number(this.db.prepare("DELETE FROM hint_decision WHERE id IN (SELECT id FROM hint_decision WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
       + (this.version >= 4 ? Number(this.db.prepare("DELETE FROM skill_change WHERE id IN (SELECT id FROM skill_change WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
-      + (this.version >= 7 ? Number(this.db.prepare("DELETE FROM skill_activation WHERE id IN (SELECT id FROM skill_activation WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0);
+      + (this.version >= 7 ? Number(this.db.prepare("DELETE FROM skill_activation WHERE id IN (SELECT id FROM skill_activation WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
+      + (this.version >= 8 ? Number(this.db.prepare("DELETE FROM run_finished WHERE id IN (SELECT id FROM run_finished WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0);
     if (expired >= batch) return { deleted: expired, more: true };
     const over = this.count() - maxRows;
     if (over <= 0) return { deleted: expired, more: false };
@@ -400,7 +480,7 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
   let failedAt = 0;
   let opening: Promise<void> | null = null;
   // Uses that arrive while the store is still opening wait here (the first use after a start must not be lost).
-  const waiting: Array<{ use: Use; at: number } | { hint: HintDecision; at: number } | { change: SkillChangeReport; at: number } | { receipt: Activation; at: number }> = [];
+  const waiting: Array<{ use: Use; at: number } | { hint: HintDecision; at: number } | { change: SkillChangeReport; at: number } | { receipt: Activation; at: number } | { finish: RunFinished; at: number }> = [];
   const maxWaiting = 200;
   const stop = () => {
     if (timer) clearTimeout(timer);
@@ -437,6 +517,7 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
           if ("use" in entry) opened.record(entry.use, entry.at);
           else if ("hint" in entry) opened.recordHint(entry.hint, entry.at);
           else if ("receipt" in entry) opened.recordActivation(entry.receipt, entry.at);
+          else if ("finish" in entry) opened.recordRunFinished(entry.finish, entry.at);
           else opened.recordSkillChange(entry.change, entry.at);
         }
         schedule(maintenance.stepDelayMs);
@@ -494,6 +575,18 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
       }
       try {
         store.recordActivation(receipt);
+      } catch {
+        fail();
+      }
+    },
+    recordRunFinished(finish: RunFinished): void {
+      ensure();
+      if (!store) {
+        if (opening) { waiting.push({ finish, at: Date.now() }); if (waiting.length > maxWaiting) waiting.shift(); }
+        return;
+      }
+      try {
+        store.recordRunFinished(finish);
       } catch {
         fail();
       }

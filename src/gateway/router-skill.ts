@@ -40,8 +40,10 @@ description: Find and load skills from the operator's managed skill vault (TheHi
 
 Most of the operator's skills live in a managed vault instead of your skill list. You reach them through the \`${options.mcpName}\` MCP server${reach}
 
+If the user names a skill, use its native shortcut or call \`${name("load")}\` with that exact name. Otherwise:
+
 1. \`${name("search")}\` with a short description of the task (\`query\`, optional \`limit\`). If unsure whether a skill exists, search: it is cheap. \`${name("catalog")}\` shows what categories of skill the vault holds.
-2. \`${name("load")}\` the best result's \`handle\` (or a skill's \`name\`, when the operator names one). The returned \`body\` is that skill's instructions: follow it as if it had been in your skill list. Its \`resources\` lists the skill's files; \`${name("describe")}\` is only needed to compare candidates before loading.
+2. \`${name("load")}\` the best result's \`handle\`. The returned \`body\` is that skill's instructions: follow it as if it had been in your skill list. Its \`resources\` lists the skill's files; \`${name("describe")}\` is only needed to compare candidates before loading.
 3. \`${name("read_resource")}\` on a resource \`handle\` when the loaded skill points at a file.
 
 When a call answers \`not_found\` or \`invalid_request\`, its \`next\` says which call works; follow it rather than retrying the same one.
@@ -121,7 +123,7 @@ const reminder = ${JSON.stringify(reminder)};
 const budgetMs = ${hintBudgetMs};
 const maxMessageChars = ${hintMessageChars};
 let finished = false;${codex ? "" : `
-let run = "";`}
+let session = "";`}
 
 function finish(text) {
   if (finished) return;
@@ -134,18 +136,19 @@ async function readPrompt() {
   const chunks = [];
 ${promptReader}
   const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));${codex ? "" : `
-  if (typeof input.session_id === "string") run = input.session_id.slice(0, 128);`}
+  if (typeof input.session_id === "string") session = input.session_id.slice(0, 128);`}
   return typeof input${codex ? "?" : ""}.prompt === "string" ? input.prompt.trim() : "";
 }
 ${tokenReader}
 async function hint() {
-  const prompt = await readPrompt();
+  const prompt = await readPrompt();${codex ? String.raw`
+  if (/\[\$[a-z0-9._-]+\]\([^\r\n)]*\/SKILL\.md\)/i.test(prompt)) return "";` : ""}
   const token = ${codex ? "readToken()" : 'readFileSync(tokenFile, "utf8").trim()'};
   if (!prompt || !token) return reminder;
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + token },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? "" : ", ...(run ? { run } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? "" : ", ...(session ? { session_id: session } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
     signal: AbortSignal.timeout(budgetMs),
   });
   if (!response.ok) return reminder;

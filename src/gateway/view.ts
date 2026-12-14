@@ -7,7 +7,7 @@ import { nothing } from "./scope.js";
  * allows, never add any, so the harness needs no more trust to send it than it already has.
  */
 export const viewKey = "theangryskills/view";
-export type View = { only: ReadonlySet<string> | null; except: ReadonlySet<string>; modelInvocable: boolean };
+export type View = { only: ReadonlySet<string> | null; except: ReadonlySet<string>; modelInvocable: boolean; userInvocable: boolean };
 
 const maxNames = 4000;
 const names = (value: unknown): Set<string> | null =>
@@ -19,11 +19,12 @@ export function parseView(params: unknown): View | null | "invalid" {
   const raw = meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as Record<string, unknown>)[viewKey] : undefined;
   if (raw === undefined) return null;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "invalid";
-  const row = raw as { only?: unknown; except?: unknown; model_invocable?: unknown };
+  const row = raw as { only?: unknown; except?: unknown; model_invocable?: unknown; user_invocable?: unknown };
   const only = row.only === undefined ? null : names(row.only);
   const except = row.except === undefined ? new Set<string>() : names(row.except);
   if ((row.only !== undefined && !only) || !except || (row.model_invocable !== undefined && typeof row.model_invocable !== "boolean")) return "invalid";
-  return { only, except, modelInvocable: row.model_invocable === true };
+  if (row.user_invocable !== undefined && typeof row.user_invocable !== "boolean") return "invalid";
+  return { only, except, modelInvocable: row.model_invocable === true, userInvocable: row.user_invocable === true };
 }
 
 const agentPattern = /^[a-z0-9_-]{1,64}$/;
@@ -42,6 +43,7 @@ export function narrow(allow: Allow, view: View | null | "invalid"): Allow {
   if (view === "invalid") return nothing; // a restriction that cannot be read never widens to everything
   const named = (set: ReadonlySet<string>, skill: VaultSkill) => set.has(skill.name) || set.has(skill.folder);
   return (skill) => allow(skill)
+    && (!view.userInvocable || skill.userInvocable)
     && (!view.modelInvocable || skill.modelInvocable)
     && (view.only === null || named(view.only, skill))
     && !named(view.except, skill);
