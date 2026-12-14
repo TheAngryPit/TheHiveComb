@@ -8,6 +8,7 @@ import type { OpenclawInstallOptions } from "./install-openclaw.js";
 import type { InstallOptions } from "./install.js";
 import { commandLine, serveArgs } from "./serve-command.js";
 import { maxIdentityBytes, readLimited } from "./stdin.js";
+import { scoreWindowMs } from "../vault/usage-rank.js";
 
 import { startGateway } from "./server.js";
 
@@ -52,13 +53,15 @@ const usage = [
   "      Make a harness token by hand (install does this for you).",
   "",
   "  thehivecomb v2 gateway replay --gateway-dir <dir> --harness-id <id> --run-id <id> --json",
+  "  thehivecomb v2 gateway shadow --gateway-dir <dir> --harness-id <id> --json",
+  "      Compare existing use ranking with completed, revision-aware evidence without changing live ranking.",
   "Other operations: list, revoke, autostart-remove, hint, preload, usage, scope, pins, assign, types, classify, index, skills.",
   "To set everything up in one step: thehivecomb init",
   "",
 ].join("\n");
 
 /**
- * v2 gateway serve|enroll|list|revoke|install|uninstall|autostart|autostart-remove|classify|index|pins|scope|types|usage|hint|assign|skills. `serve` runs the one shared daemon; `enroll` issues a harness its token
+ * v2 gateway serve|enroll|list|revoke|install|uninstall|autostart|autostart-remove|classify|index|pins|scope|types|usage|shadow|hint|assign|skills. `serve` runs the one shared daemon; `enroll` issues a harness its token
  * (printed once, with the MCP entry to paste).
  */
 export async function runGatewayCommand(argv: string[]): Promise<number> {
@@ -67,7 +70,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     process.stdout.write(usage);
     return operation === undefined ? 2 : 0;
   }
-  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
+  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "shadow", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -98,6 +101,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     scope: ["--action", "--harness-id", "--skill", "--category", "--days", "--limit", "--apply"],
     types: ["--action", "--vault-root", "--skill", "--category", "--apply"],
     replay: ["--harness-id", "--run-id"],
+    shadow: ["--harness-id"],
     usage: ["--action", "--days", "--host", "--limit", "--apply"],
     skills: ["--action", "--vault-root"],
     hint: ["--action", "--key-file", "--model", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--days", "--trigger", "--host"],
@@ -106,6 +110,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   const given = [...flags.keys()].filter((flag) => flag !== "--json" && flag !== "--gateway-dir");
   const required = operation === "enroll" ? allowed.enroll!.filter((flag) => flag !== "--mode")
     : operation === "replay" ? allowed.replay!
+    : operation === "shadow" ? allowed.shadow!
     : operation === "revoke" ? allowed.revoke!
     : operation === "install" ? (flags.has("--remote") ? ["--target"] : ["--target", "--vault-root"])
     : operation === "uninstall" ? ["--target"]
@@ -155,6 +160,24 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       } finally {
         store.close();
       }
+    }
+    if (operation === "shadow") {
+      const harness = flags.get("--harness-id")!;
+      const { UsageStore, isHarnessId } = await import("./usage.js");
+      if (!isHarnessId(harness)) return out("invalid_request", "invalid_arguments");
+      const { compareShadowRanks, shadowRank } = await import("./shadow-rank.js");
+      const store = await UsageStore.openReadOnly(gatewayDir);
+      if (!store) return out("unavailable", "no_usage_yet");
+      try {
+        if (store.version < 8) return out("unavailable", "shadow_unavailable");
+        const now = Date.now();
+        const since = now - scoreWindowMs;
+        const currentScores = await store.skillScores({ nowMs: now, harness });
+        const shadow = shadowRank(store.shadowEvidence(harness, since, now));
+        const compared = compareShadowRanks(currentScores, shadow);
+        return out("ok", "shadow_ranked", { harness_id: harness, current: { formula: "existing skill use score, including 60-second replacement penalty", rows: compared.current }, shadow, comparison: compared.comparison,
+          note: "Read-only, same-harness comparison. Shadow scores are exploratory and do not change live ranking." });
+      } finally { store.close(); }
     }
     if (operation === "usage") {
       const number = (flag: string) => (flags.has(flag) ? Number(flags.get(flag)) : null);

@@ -60,6 +60,12 @@ In a live OpenClaw rollout through 1 December 2026, 27.7% of single-skill hints 
 
 Tried the alpha? A short [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) helps us see where setup was slow or confusing. Please leave out prompts, keys, configuration files and personal paths.
 
+## Check what helped
+
+[Compare rankings locally](docs/shadow.md) to see how individual skill revisions would rank if each skill in a completed run received credit. The report leaves live suggestions unchanged.
+
+[Check paired task outputs](bench/outcomes/README.md) against expected files or JSON fields. A completed run can still fail the check. When repeated failures suggest a missing procedure, you can review a private draft before asking your harness to create or update a skill.
+
 ## Development and contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting an issue, running the npm checks, or sending a patch. For install problems, include the host, the failed step, and redacted output. Don’t include real prompts, vault content, keys, or host config files.

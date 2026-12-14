@@ -5,6 +5,7 @@ import { openDatabase } from "../sqlite.js";
 import { folderNamePattern } from "../vault/names.js";
 import { assertTrustedGatewayDir, prepareGatewayDir } from "./registry.js";
 import { freshSkills, hasColumn, skillScores } from "./usage-scores.js";
+import { scoreHalfLifeMs } from "../vault/usage-rank.js";
 import { noRanking, RankSnapshots, type RankSnapshot } from "./usage-snapshots.js";
 
 /**
@@ -107,6 +108,7 @@ const maxRows = 1_000_000;
 const maintenanceBatch = 2000;
 const hostPattern = /^[a-z][a-z0-9-]{0,31}$/;
 const harnessPattern = /^[a-z][a-z0-9-]{0,31}-[0-9a-f]{16}$/;
+export const isHarnessId = (value: string): boolean => harnessPattern.test(value);
 const hashPattern = /^[0-9a-f]{32}$/;
 const agentPattern = /^[A-Za-z0-9._-]{1,64}$/;
 const revisionPattern = /^sha256:[0-9a-f]{64}$/;
@@ -322,6 +324,40 @@ export class UsageStore {
       .get(harness, run);
     const finished = row && isRunFinishedReceipt(row) ? row : null;
     return { activations, finished: finished ?? null };
+  }
+
+  shadowEvidence(harness: string, sinceMs: number, nowMs: number): import("./shadow-rank.js").ShadowEvidence {
+    const empty = { counts: { receipts: 0, eligible: 0, undelivered: 0, incomplete_revision: 0, missing_run: 0, unfinished_run: 0, duplicate: 0 }, rows: [] };
+    if (this.version < 8 || !harnessPattern.test(harness)) return empty;
+    const scoped = `WITH scoped AS (
+      SELECT a.id AS receipt_id, a.at, a.host, a.harness, a.agent, a.session_id, a.run_id, a.skill_id, a.skill_revision, a.revision_status, a.delivered,
+        CASE WHEN a.delivered <> 1 THEN 'undelivered'
+          WHEN a.revision_status <> 'complete' OR a.skill_revision IS NULL THEN 'incomplete_revision'
+          WHEN a.run_id IS NULL THEN 'missing_run'
+          WHEN NOT EXISTS (SELECT 1 FROM run_finished f WHERE f.host = a.host AND f.harness = a.harness
+            AND COALESCE(f.agent, '') = COALESCE(a.agent, '') AND COALESCE(f.session_id, '') = COALESCE(a.session_id, '')
+            AND f.run_id = a.run_id AND f.at >= a.at AND f.at <= :nowMs) THEN 'unfinished_run'
+          ELSE 'eligible' END AS evidence_state
+      FROM skill_activation a WHERE a.harness = :harness AND a.at >= :sinceMs AND a.at <= :nowMs
+    ), eligible AS (SELECT * FROM scoped WHERE evidence_state = 'eligible'), ranked AS (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY host, harness, agent, session_id, run_id, skill_id, skill_revision ORDER BY at, receipt_id) AS occurrence
+      FROM eligible
+    )`;
+    const rawCounts = this.db.prepare(`${scoped} SELECT COUNT(*) AS receipts,
+      SUM(evidence_state = 'undelivered') AS undelivered, SUM(evidence_state = 'incomplete_revision') AS incomplete_revision,
+      SUM(evidence_state = 'missing_run') AS missing_run, SUM(evidence_state = 'unfinished_run') AS unfinished_run,
+      SUM(evidence_state = 'eligible') AS eligible_rows,
+      (SELECT COUNT(*) FROM ranked WHERE occurrence > 1) AS duplicate FROM scoped`).get({ harness, sinceMs, nowMs });
+    const rows = this.db.prepare(`${scoped} SELECT skill_id AS skill, skill_revision AS revision,
+      SUM(power(2.0, -MAX(0, :now - at) / :halfLife)) AS score, COUNT(*) AS runs
+      FROM ranked WHERE occurrence = 1 GROUP BY skill_id, skill_revision`).all({ now: nowMs, halfLife: scoreHalfLifeMs, harness, sinceMs, nowMs });
+    const validRows = rows.filter((row): row is typeof row & { skill: string; revision: string; score: number; runs: number } =>
+      typeof row.skill === "string" && typeof row.revision === "string" && typeof row.score === "number" && typeof row.runs === "number");
+    const number = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) ? value : 0;
+    const counts = rawCounts ?? {};
+    const duplicates = number(counts.duplicate);
+    return { counts: { receipts: number(counts.receipts), eligible: Math.max(0, number(counts.eligible_rows) - duplicates), undelivered: number(counts.undelivered),
+      incomplete_revision: number(counts.incomplete_revision), missing_run: number(counts.missing_run), unfinished_run: number(counts.unfinished_run), duplicate: duplicates }, rows: validRows };
   }
 
   /** The changes a harness reported, newest first; none on a file older than schema 4. */
