@@ -5,7 +5,7 @@ The optional gateway preload sends one Jev request containing visible skill desc
 For libraries larger than 200, preload keeps its existing safe behavior unless the operator explicitly enables metadata shortlisting:
 
 ```sh
-thehivecomb preload --action set --key-file /absolute/path/to/typesafe.key --shortlist
+thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action set --key-file /absolute/path/to/typesafe.key --shortlist
 ```
 
 With `--shortlist`, the gateway ranks only the skills already visible to that harness, using the request text and each visible skill's name and description. It sends at most 200 matching descriptions in the same single Jev call. The skill body is read only after the router selects an allowed candidate. The setting is stored as `shortlist: true` in the gateway's private `preload.json`; without it, oversized libraries still return `too_many_skills` and send no request.
