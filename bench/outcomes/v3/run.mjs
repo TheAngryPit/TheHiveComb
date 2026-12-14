@@ -161,6 +161,7 @@ async function checkFixture(root, file, text) {
 }
 
 async function readPlan(root) {
+  if (((await lstat(root)).mode & 0o077) !== 0) throw new Error('unsafe_operator_plan');
   const operator = path.join(root, 'operator');
   const operatorInfo = await lstat(operator);
   if (!operatorInfo.isDirectory() || operatorInfo.isSymbolicLink() || (operatorInfo.mode & 0o077) !== 0) throw new Error('unsafe_operator_plan');

@@ -38,7 +38,7 @@ For the `none` arm, record a confirmed absence of skill delivery:
 node bench/outcomes/v3/run.mjs prove <run-root> <arm-run-id> <harness-id> <evidence-reference> none
 ```
 
-The evidence reference is a short local identifier, such as a session ID or private record path. Do not put credentials, prompts, transcript contents or private user data in it. A delivery record is written once and cannot be overwritten.
+The evidence reference is a short local identifier, such as a session ID or opaque record ID without path separators. Do not put credentials, prompts, transcript contents or private user data in it. A delivery record is written once and cannot be overwritten.
 
 ## Grade results
 

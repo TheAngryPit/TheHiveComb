@@ -186,3 +186,24 @@ test('incident ties follow the requested order and all expense codes are disclos
   const expense = cases.find(item => item.id === 'expense-review');
   for (const decision of expense.expected.decisions) assert.ok(expense.prompt.includes(decision.reason));
 });
+
+test('all output fields are visible in the shared request or supplied data', () => {
+  for (const item of cases) {
+    const visible = item.prompt + JSON.stringify(item.input);
+    function check(value) {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        if (!Array.isArray(value)) assert.ok(visible.includes(key), item.id + ' missing ' + key);
+        check(child);
+      }
+    }
+    check(item.expected);
+  }
+});
+
+test('rejects a run root accessible to other users', async () => {
+  const { root } = await prepare();
+  await chmod(root, 0o750);
+  try { await assertCliFailure([runner, 'grade', root], 'unsafe_operator_plan'); }
+  finally { await chmod(root, 0o700); }
+});

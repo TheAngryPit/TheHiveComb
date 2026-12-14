@@ -1,7 +1,7 @@
 export const cases = [
   {
     id: 'meeting-actions', category: 'operations', skill: 'meeting-actions',
-    prompt: 'Read input.json and save result.json with actions and decisions. Each action needs task, owner, due, status, and dependency. Each decision needs decision and depends_on. Merge repeated commitments for the same task and owner, keep the clearest wording and latest stated date, use null when owner, date, or dependency is absent, mark new actions open, sort dated actions by their stated weekday and put undated actions last, then keep first appearance order for ties. Do not invent details.',
+    prompt: 'Read input.json and save result.json with actions and decisions. Each action needs task, owner, due, status, and dependency. Each decision needs decision and depends_on. Merge repeated commitments for the same task and owner, keep the clearest wording and latest stated date, use null when owner, date, or dependency is absent, mark new actions open, sort dated actions by their stated weekday and put undated actions last, then keep first appearance order for ties. Treat can check as a commitment. For task text use the original verb and object, capitalizing the first word and removing owners, dates and punctuation. Resolve confirm from the preceding clause. Keep weekday names. Split decisions at until, keeping the preceding text as decision and the following condition as depends_on without final punctuation. Do not invent details.',
     input: {
       notes: [
         { at: '09:12', text: 'Mara will send the revised launch checklist by Thursday.' },
@@ -21,7 +21,7 @@ export const cases = [
   },
   {
     id: 'inventory-reorder', category: 'supply-operations', skill: 'inventory-reorder',
-    prompt: 'Read input.json and save result.json with one recommendation per item in input order. For each, include sku, reorderPoint, inventoryPosition, orderUnits, and status. Reorder point equals average daily units times lead time days plus average daily units times safety days. Inventory position equals on-hand plus open-purchase units. Recommend only below the reorder point. Order enough to reach it, rounded up to a whole pack, or order zero and mark hold when at or above it. Use integer quantities and never return a negative order.',
+    prompt: 'Read input.json and save result.json as an object with a recommendations array containing one recommendation per item in input order. For each, include sku, reorderPoint, inventoryPosition, orderUnits, and status. Reorder point equals average daily units times lead time days plus average daily units times safety days. Inventory position equals on-hand plus open-purchase units. Use status order below the reorder point. Order enough to reach it, rounded up to a whole pack, or order zero and mark hold when at or above it. Use integer quantities and never return a negative order.',
     input: {
       policy: { safetyDays: 3, packSize: 6, onlyRecommendBelowReorderPoint: true },
       items: [
@@ -40,7 +40,7 @@ export const cases = [
   },
   {
     id: 'shipment-allocation', category: 'fulfillment', skill: 'shipment-allocation',
-    prompt: 'Read input.json and save result.json with allocations, shortages, and remainingStock. Process service classes in priority order and retain input order within each class. For each line, inspect warehouses in the stated order. Do not split a line when one warehouse can fill it. If no single warehouse can fill it, take the most available units from the first warehouse with stock and record the remainder as a shortage. Update stock after each line. Include orderId, lines (sku, units, warehouse), and status in each allocation. Mark an order partial if any line is short, otherwise allocated. Each shortage has orderId, sku, and units. Include all final SKU counts, including zeroes.',
+    prompt: 'Read input.json and save result.json with allocations, shortages, and remainingStock. Process service classes in priority order and retain input order within each class. For each line, inspect warehouses in the stated order. Do not split a line when one warehouse can fill it. If no single warehouse can fill it, take the most available units from the first warehouse with stock and record the remainder as a shortage. Update stock after each line. Include orderId, lines (sku, units, warehouse), and status in each allocation. Mark an order partial if any line is short, otherwise allocated. Each shortage has orderId, sku, and units. List allocations and shortages in processing order and preserve line order. Structure remainingStock like warehouses, including zero counts.',
     input: {
       rules: { priorityOrder: ['express', 'standard'], warehouseOrder: ['north', 'south'], doNotSplitLine: true },
       warehouses: { north: { 'MUG-BLUE': 2, 'MUG-WHITE': 2 }, south: { 'MUG-BLUE': 1, 'MUG-WHITE': 1 } },
