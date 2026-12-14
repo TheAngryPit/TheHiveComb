@@ -48,11 +48,11 @@ test('paired outcomes use artifact checks, preserve exact receipt revisions, and
   const dir = await setup();
   try {
     const input = manifest([{ id: 'case-one', category: 'cards' }, { id: 'case-two', category: 'cards' }]);
-    input.runs.find((run) => run.taskId === 'case-one' && run.arm === 'comb').runId = 'comb-used';
+    input.runs.find((run) => run.taskId === 'case-two' && run.arm === 'comb').runId = 'comb-used';
     const report = await analyze(input, await context(dir, input));
     assert.deepEqual(report.summary, { tasks: 2, nativePass: 2, combPass: 1, comparisons: { same: 1, inconclusive: 0, comb_pass_native_fail: 0, native_pass_comb_fail: 1 } });
-    assert.deepEqual(report.tasks[0].comb.receipt.revisions, [{ skill: 'format-card', revision: 'sha256:abc', revisionStatus: 'complete', delivered: true, source: 'shortcut' }]);
-    assert.equal(report.tasks[0].comb.composition, 'single-skill');
+    assert.deepEqual(report.tasks[1].comb.receipt.revisions, [{ skill: 'format-card', revision: 'sha256:abc', revisionStatus: 'complete', delivered: true, source: 'shortcut' }]);
+    assert.equal(report.tasks[1].comb.composition, 'single-skill');
     assert.equal(report.tasks[1].comb.outcome, 'fail');
     assert.deepEqual(report.skillGapDrafts, [], 'an activation alone does not count as a missing skill opportunity');
     assert.equal(JSON.stringify(report).includes('privateText'), false);
