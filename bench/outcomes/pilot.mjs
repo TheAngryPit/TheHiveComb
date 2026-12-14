@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto';
-import { readFile, realpath, mkdir, writeFile } from 'node:fs/promises';
+import { readFile, realpath, stat, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -55,11 +55,16 @@ async function safeArtifact(root, relative) {
   return target;
 }
 
-async function checkArtifact(root, run, check) {
+async function checkArtifact(root, run, check, identities) {
   let file;
   try { file = await safeArtifact(root, run.artifact); } catch (error) {
     return { outcome: 'unknown', reason: error?.code === 'ENOENT' ? 'artifact_missing' : error?.message === 'artifact_outside_root' ? 'artifact_outside_root' : 'artifact_unavailable' };
   }
+  const metadata = await stat(file, { bigint: true }).catch(() => null);
+  if (!metadata?.isFile()) return { outcome: 'unknown', reason: 'artifact_unreadable' };
+  const identity = `${metadata.dev}:${metadata.ino}`;
+  if (identities.has(identity)) throw new Error('duplicate_artifact');
+  identities.add(identity);
   let bytes;
   try { bytes = await readFile(file); } catch { return { outcome: 'unknown', reason: 'artifact_unreadable' }; }
   if (check.type === 'sha256') {
@@ -113,22 +118,14 @@ export async function analyze(input, { manifestDir, gatewayDir, cli, harnessId }
   if (gatewayDir && cli && harnessId) requireId(harnessId, 'harness_id');
   const root = await realpath(path.resolve(manifestDir, input.artifactRoot ?? 'artifacts'));
   const resolvedArtifacts = new Set();
-  for (const run of manifest.runs) {
-    try {
-      const artifact = await safeArtifact(root, run.artifact);
-      if (resolvedArtifacts.has(artifact)) throw new Error('duplicate_artifact');
-      resolvedArtifacts.add(artifact);
-    } catch (error) {
-      if (error.message === 'duplicate_artifact') throw error;
-    }
-  }
+  const pairs = new Map(manifest.runs.map(run => [run.taskId + '/' + run.arm, run]));
   const output = [];
   const all = new Map();
   for (const task of manifest.tasks) {
     const arms = {};
     for (const arm of ['native', 'comb']) {
-      const run = manifest.runs.find((row) => row.taskId === task.id && row.arm === arm);
-      const result = await checkArtifact(root, run, task.check);
+      const run = pairs.get(task.id + '/' + arm);
+      const result = await checkArtifact(root, run, task.check, resolvedArtifacts);
       const rawReceipt = gatewayDir && cli && harnessId ? replayRun(cli, gatewayDir, harnessId, run.runId) : null;
       const receipt = summarizeReplay(rawReceipt, harnessId, run.runId);
       arms[arm] = { outcome: result.outcome, reason: result.reason ?? null, missingFields: result.missingFields ?? 0, receipt, composition: !receipt.evidenceComplete ? 'unknown' : receipt.skills > 1 ? 'multi-skill' : receipt.skills === 1 ? 'single-skill' : 'none' };

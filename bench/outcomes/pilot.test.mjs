@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { link, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { analyze, validateManifest, writeWorkshopDraft } from './pilot.mjs';
 
 const receiptCli = `
@@ -153,5 +155,28 @@ test('activations after run completion or with partial revision evidence cannot 
       assert.equal(report.tasks[0].comb.receipt.evidenceComplete, false);
       assert.deepEqual(report.skillGapDrafts, []);
     }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('CLI reports invalid manifests without leaking local paths', async () => {
+  const dir = await setup();
+  try {
+    const invalid = path.join(dir, 'private-manifest.json');
+    await writeFile(invalid, '{');
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('./pilot.mjs', import.meta.url)), '--manifest', invalid], { encoding: 'utf8' });
+    assert.equal(result.status, 2);
+    assert.equal(result.stderr.trim(), 'manifest_unavailable_or_invalid');
+    assert.equal(result.stderr.includes(dir), false);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('hard-linked artifacts are rejected as reused evidence', async () => {
+  const dir = await setup();
+  try {
+    const input = manifest([{ id: 'case-one', category: 'cards' }]);
+    const first = path.join(dir, 'artifacts', 'case-one-native.json');
+    await writeFile(first, JSON.stringify({ id: 'case-one', result: { ok: true } }));
+    await link(first, path.join(dir, 'artifacts', 'case-one-comb.json'));
+    await assert.rejects(() => analyze(input, { manifestDir: dir }), /duplicate_artifact/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
