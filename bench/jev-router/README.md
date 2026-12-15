@@ -107,3 +107,20 @@ Flags: `--only=d01,d02` limits tasks, `--tag=x` adds a suffix to the output file
 - Latency was measured sequentially from one machine on 2026-12-10 against the live API. Not a load test, and the p50 gap between routers is mostly request count.
 - Preloading was not run end to end with an agent. Whether handing over the skill early improves the agent's result is untested here.
 - Real traffic has request styles the suite does not: multi-turn context, pasted logs, requests naming a skill. Only single-prompt tasks were measured.
+
+## Local history experiment, 2026-12-15
+
+Run `node bench/jev-router/history.mjs` after building, with Node 26, optional @huggingface/transformers 3.8.1 on NODE_PATH and Xenova/bge-small-en-v1.5 q8 already in its local cache. No model downloads or hosted calls. The experiment uses one public scope and an ephemeral SQLite database. Never point it at private traffic.
+
+- New requests use only 41 historical dev decisions for similarity. A logistic regression fits the correctness of the best description using its similarity and lead on dev labels. A score of 0.95 is experimental. It admitted 11/81 and made six errors. The estimated time adds recorded Jev latency for the other 70. This is a rejected offline simulation.
+- Exact repeats use all 81 recorded decisions after scoring the new requests. The measurement includes request construction, hashing and in-memory lookup. It excludes gateway, permissions, hook delivery and fallback. An abstention can still lead to a separate hint.
+- The 60 English reformulations correspond to positive test cases already in history. Description ranking alone got 52/60, nearest history 35/60 and combined ranking 54/60. Top five stayed at 59/60. On the original 60 positives, combined top five reached only 46/60. Never narrow Jev to those five by default.
+- The combined score adds half the amount by which the closest past decision for that skill exceeds cosine 0.6. A score over 0.75 with lead over 0.05 wrongly accepted 26/60 synthetic explanation-only controls. Controls share a template. These findings are exploratory, including reuse of a familiar test split.
+
+### Plan and rollout criteria
+
+Keep v4 unchanged. For exact reuse isolate owner, host, tenant, permission scope, credential identity, catalogue revision, prompt, model version and rubric. Recheck access, session delivery and current body. Expire records, invalidate corrections immediately and never treat a prediction as confirmed success. A hashed prompt is still sensitive. Persistent history needs an operator decision.
+
+For similar requests test a single Jev call with existing choices and fit plus an independent question about whether the same procedure applies to this request. Compare against unchanged v4, preserve abstention, and measure additional latency. Do not send history or vectors upstream. See [parallel questions](https://docs.typesafe.ai/cookbooks/parallel_questions.md) and [speculative questions](https://docs.typesafe.ai/patterns/fan-out.md).
+
+Train a small multilingual query and skill pair scorer with separate applicability output on public or authorized verified completions, explicit corrections and hard negatives. Use Jev predictions for evaluation only pending training rights. Split by workflow family and time before generating paraphrases. Freeze thresholds on calibration data. Test new skills, PT and EN, twins, negation, revoked access, and no-skill requests. Compare local retrieval, reranking and fallback against v4 at equal error and abstention rates. Report local coverage, p50/p95 including fallback, cold start, cost, corrections and task completion. Require median under 28.4 ms on representative traffic before claiming 10x.
