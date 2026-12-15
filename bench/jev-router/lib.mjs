@@ -1,8 +1,8 @@
 import { readFileSync, appendFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { OwnerVault, words } from "../../src/vault/skills.ts";
-import { evaluateTypeSafe } from "../../src/gateway/hint.ts";
+import { OwnerVault, words } from "../../dist/src/vault/skills.js";
+import { evaluateTypeSafe } from "../../dist/src/gateway/hint.js";
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, "../..");

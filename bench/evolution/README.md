@@ -82,3 +82,11 @@ The experimental selector compares distinct terms in the request with visible na
 ## Native skill lifecycle
 
 See [the lifecycle lab](lifecycle.md) for a local policy replay, approval and rollback checks, and optional fresh-session transfer trials.
+
+## Routing baseline and next comparison (2026-12-15)
+
+Use `node --test bench/evolution/jev-reference.test.mjs` after building. Keep lexical discovery, advisory ranking, Jev selection, hook delivery and completed tasks separate. The 51/60 advisory result used no Jev. It cannot establish a regression in the v4 selector.
+
+The public V2 repeat used all 80 descriptions and one hosted call per request. Jev 1.14.0 returned 60/60 targets and 21/21 abstentions. All decisions agreed with December 10. Median elapsed time was 284 ms versus 227 ms historically. This repeat used the same test split, so it provides no new generalization evidence. Historical logs allow replay of the winning score and fit gate only. The new response fixture retains both distributions for full decision replay.
+
+Next compare identical public tasks through the actual host hooks, measuring delivery, completion, latency and tokens separately. Check a larger library for shortlist misses before suggesting rollout. Preserve native shortcuts and the operator's data boundaries. The public repeat grants no permission to forward private prompts.

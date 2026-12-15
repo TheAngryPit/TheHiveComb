@@ -82,18 +82,18 @@ Total Jev calls: 614 against a cap of 3000 (enforced at 2900 in code). Dev: 316 
 
 ## Rerun
 
-Run from the repo root. Needs bun and the key file at `/Users/vitorcepedalopes/.theangryskills/typesafe.key` (override with `TYPESAFE_KEY_FILE`).
+Run from the repo root. Run `npm run build` first. Use a fresh tag for each run, including dry runs. Existing artifacts are protected. Needs bun and the key file at `/Users/vitorcepedalopes/.theangryskills/typesafe.key` (override with `TYPESAFE_KEY_FILE`).
 
 ```
 bun bench/jev-router/retrieval.mjs dev
-bun bench/jev-router/run.mjs --router=baseline --split=dev
-bun bench/jev-router/run.mjs --router=v1 --split=dev   # also v2, v3, v4, v5
+bun bench/jev-router/run.mjs --tag=repeat1 --router=baseline --split=dev
+bun bench/jev-router/run.mjs --tag=repeat1 --router=v1 --split=dev   # also v2, v3, v4, v5
 bun bench/jev-router/summarize.mjs bench/jev-router/runs/baseline.dev.jsonl bench/jev-router/runs/v4.dev.jsonl
 bun bench/jev-router/calibrate.mjs bench/jev-router/runs/v4.dev.jsonl p_pick
 bun bench/jev-router/calibrate.mjs bench/jev-router/runs/v4.dev.jsonl gated:p_pick
 # test split, once, after the variant is chosen on dev:
-FINAL_TEST=1 bun bench/jev-router/run.mjs --router=baseline --split=test
-FINAL_TEST=1 bun bench/jev-router/run.mjs --router=v4 --split=test
+FINAL_TEST=1 bun bench/jev-router/run.mjs --tag=repeat1 --router=baseline --split=test
+FINAL_TEST=1 bun bench/jev-router/run.mjs --tag=repeat1 --router=v4 --split=test
 # payload only, no API call:
 bun bench/jev-router/run.mjs --router=v4 --split=dev --dry=1 --only=d01 --tag=dry
 ```
