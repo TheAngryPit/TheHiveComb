@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { shortcutName } from "../vault/skill-name.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -207,7 +208,8 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       vaults.set(current.vault_root, vault);
       while (vaults.size > maxVaults) vaults.delete(vaults.keys().next().value as string);
       // the harness's scope, read on every call so a change from the CLI applies at once; an unreadable one shows nothing, never everything
-      const scoped = await readScope(options.gatewayDir, current.id).then(allowOf, () => nothing);
+      const scope = await readScope(options.gatewayDir, current.id).catch(() => undefined);
+      const scoped = scope === undefined ? nothing : allowOf(scope);
       // the calling agent's own view, when its harness sends one, narrows the scope further
       const carriedParams = message && typeof message === "object" && "params" in message ? message.params : undefined;
       const view = parseView(carriedParams);
@@ -217,7 +219,14 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       if (isHint(message)) {
         await vault.refresh();
         const skillOf = (name: string) => { const found = vault.byName(name, allow); return "skill" in found ? found.skill : null; };
-        return { [hintWork]: { skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
+        // Model calls run outside the queue and can outlive the access that admitted them.
+        const stillAuthorized = async () => {
+          const latest = await findHarness(options.gatewayDir, token);
+          if (!latest || latest.id !== current.id || latest.host !== current.host || latest.vault_root !== current.vault_root) return false;
+          const next = await readScope(options.gatewayDir, current.id).catch(() => undefined);
+          return scope !== undefined && isDeepStrictEqual(scope, next);
+        };
+        return { [hintWork]: { stillAuthorized, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -288,7 +297,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -316,6 +325,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         const evidence = chosen ? await work.vault.revisionEvidence(chosen).catch(() => unknownRevision) : unknownRevision;
         const repeated = chosen !== null && preloadedSkills.has(work.harness, request.session ?? request.run, chosen.folder, evidence.revision);
         const skill = repeated ? null : chosen;
+        if (preloaded !== null && !await work.stillAuthorized()) return denied(response, 401, "token_required");
         if (preloaded !== null) {
           const final: PreloadOutcome = preloaded.status !== "preload" || skill ? preloaded
             : repeated ? { status: "no", why: "already_preloaded", p_fit: preloaded.p_fit, p_pick: preloaded.p_pick }
@@ -323,6 +333,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
         }
         if (preloaded?.status === "preload" && skill) {
+          if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
           result = preloadAnswer(preloaded);
           receipts.push({ evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
         } else if (request.preloadOnly) {
@@ -333,6 +344,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           result = config instanceof Error
             ? { status: "unavailable" as const, reason: config.message }
             : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls });
+          if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
         }
       } finally {
         release();

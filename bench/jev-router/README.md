@@ -202,3 +202,9 @@ With the same 20-detail ceiling BM25 and reciprocal rank fusion each cover 57/60
 Run drafts.mjs and pt-probe.mjs after building. Eight bilingual examples and eight further Portuguese examples were authored during development, including the second set after writing the glossary. Treat them as exploratory, not blind. At half text, history improved English top-five coverage 7 to 8 but Portuguese stayed at 2. Optional Portuguese terms lifted that 2 to 7. Full Portuguese top-five coverage rose from 2 to 8 and 1 to 8 on the two sets. All 60 English V2 positive queries remained unchanged. No claim about final decisions or cancellations.
 
 Prepare creates descriptions per visible revision and ranks final text locally. With expansion off, 113 inputs (including cancellation suffixes) serialized identically in both paths. Ten timed iterations per input gave 0.083 vs 0.049 ms median excluding build, network and gateway. No draft hooks installed. Test independent multilingual phrases, misleading overlaps and real permission invalidation before rollout. Keep history out of the decision path.
+
+### Live access checks during local replay
+
+The gateway now rechecks enrollment and scope after waiting for the model. In isolated hold-and-release tests both hints and preloads rejected revocation and narrowed scope without activation. Unchanged controls delivered normally. This covers enrollment and harness scope, not arbitrary skill file changes or an atomic transaction with the registry. A future prepared catalog must still track the effective agent view and catalog generation.
+
+One post-change replay with recorded V2 responses measured repeat p50 3.23 ms and p95 12.17 ms with 59/60 under 20 ms. This is not a controlled estimate of the cost of revalidation. Independent Portuguese evaluation remains open. No suitable labeled Portuguese set was identified in the earlier benchmark suites.
