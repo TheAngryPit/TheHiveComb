@@ -1,3 +1,4 @@
+import { fanout, historyIndex } from './fanout.mjs';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { here, loadSuite, loadLibrary, makeJev, bm25Index, recordRun, callsSoFar, budgetCap } from "./lib.mjs";
@@ -9,7 +10,8 @@ const split = args.split ?? "dev";
 const only = args.only ? new Set(args.only.split(",")) : null;
 const dry = args.dry === "1";
 if (split === "test" && process.env.FINAL_TEST !== "1") throw new Error("test split runs once, for the final report: set FINAL_TEST=1");
-if (router !== "baseline" && !Object.hasOwn(variantConfigs, router)) throw new Error(`unknown router ${router}`);
+const history = router === "fanout" ? historyIndex() : null;
+if (!history && router !== "baseline" && !Object.hasOwn(variantConfigs, router)) throw new Error(`unknown router ${router}`);
 
 if (!["dev", "test"].includes(split)) throw new Error("expected dev or test");
 if (args.tag !== undefined && !/^[a-zA-Z0-9_-]+$/.test(args.tag)) throw new Error("invalid run tag");
@@ -32,11 +34,11 @@ console.error(`router=${router} split=${split} tasks=${tasks.length} calls so fa
 let total = 0;
 let firstPayload = null;
 for (const task of tasks) {
-  const jev = makeJev({ dry });
+  const jev = makeJev(history ? { dry, maxAttempts: 1 } : { dry });
   const started = performance.now();
   let result;
   try {
-    result = router === "baseline" ? await runBaseline({ task, skills, jev }) : await runVariant(router, { task, skills, index, jev });
+    result = history ? await fanout({ task, skills, history, jev }) : router === "baseline" ? await runBaseline({ task, skills, jev }) : await runVariant(router, { task, skills, index, jev });
   } catch (error) {
     result = { error: String(error.message ?? error) };
   }
