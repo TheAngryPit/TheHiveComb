@@ -4,6 +4,8 @@ An agent host connects to the gateway with a bearer token and finds, describes a
 
 ## Sub-features
 
+- `shortcut-dollar` and `shortcut-slash` compare the full body and handle with the selected fixture. A missing shortcut must return `not_found` without a replacement.
+
 - `auth` answers HTTP 401 `token_required` with no token or an unknown one.
 - `transport-guards` refuses a GET (405), another path (404), a web `Origin` (403 `transport_denied`), a JSON-RPC batch (400), a non-JSON content type (415) and a broken body (400).
 - `initialize` names the server `theangry-skills-gateway`, echoes the protocol version, and says the vault is read-only, ungoverned and uncertified, with its skill count.
@@ -25,7 +27,7 @@ Preconditions:
 
 - `$C doctor` exits 0 for a live run.
 
-- **Whole journey.** Run `$C drive gateway-vault-mcp`. Sixteen steps print `PASS`; evidence is in `evidence/gateway-vault-mcp/`.
+- **Whole journey.** Run `$C drive gateway-vault-mcp`. Eighteen steps print `PASS`; evidence is in `evidence/gateway-vault-mcp/`.
 - **Auth.** `$C rpc initialize '{}' --no-token` returns HTTP 401 with `reason` `token_required`.
 - **Search.** `$C tool search '{"query":"landing page typography"}'`. The first candidate is `verify-landing-typography`, with a `v:` handle, and `scope` is `all`.
 - **Describe and load.** `$C tool describe '{"name":"verify-landing-typography"}'` lists `refs/guide.md`. `$C tool load '{"name":"verify-landing-typography"}'` returns a body containing `CANARY-BODY-landing-7f3a`, an `r:` handle for the file, `governed` false and `certified` false.
@@ -33,7 +35,7 @@ Preconditions:
 - **Errors.** `$C tool load '{"name":"verify-landing-typograph"}'` answers `unknown_name` and names `verify-landing-typography` among `closest`.
 - **Usage, second view.** `$C gw usage --action summary` lists `verify-landing-typography` with `loads`, `describes` and `reads` of at least 1.
 - **Read-only vault.** The step `vault-unchanged` compares a digest of the vault before and after the calls. The step `stale-handle` edits `verify-sql-review`, shows the old handle answering `stale_handle`, loads `current_handle`, and restores the file.
-- **Proof.** Quote `evidence/gateway-vault-mcp/03-initialize.json`, `08-describe.json` and `16-stale-handle.json`.
+- **Proof.** Quote `evidence/gateway-vault-mcp/03-initialize.json`, `08-describe.json` and `18-stale-handle.json`.
 
 ## Gotchas
 
