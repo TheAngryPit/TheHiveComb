@@ -10,7 +10,8 @@ assert.equal(new Set(rows.map(r => r.model)).size, 1);
 const targets = new Set(tasks.filter(t => t.target).map(t => t.id));
 const stats = values => ({ p50: percentile(values, .5), p95: percentile(values, .95) });
 const summary = {};
-for (const arm of ['v4','compact']) {
+const arms = process.argv[3] === '--progressive' ? ['compact', 'progressive'] : ['v4', 'compact'];
+for (const arm of arms) {
   const cases = rows.filter(r => r.arm === arm);
   const hits = cases.filter(r => targets.has(r.id));
   const result = parity(cases);
@@ -26,10 +27,10 @@ for (const arm of ['v4','compact']) {
 const pairs = tasks.map(({id},i) => {
   const pair = rows.slice(2*i,2*i+2);
   assert.ok(pair.every(r => r.id === id));
-  assert.equal(pair[0].arm, i%2 ? 'compact' : 'v4');
-  const base = pair.find(r => r.arm === 'v4');
-  const compact = pair.find(r => r.arm === 'compact');
-  return { id, cloud: base.ms - compact.ms, hook: base.hookMs - compact.hookMs };
+  assert.deepEqual(pair.map(r => r.arm), i%2 ? [...arms].reverse() : arms);
+  const base = pair.find(r => r.arm === arms[0]);
+  const candidate = pair.find(r => r.arm === arms[1]);
+  return { id, cloud: base.ms - candidate.ms, hook: base.hookMs - candidate.hookMs };
 });
 const positives = pairs.filter(p => targets.has(p.id));
 summary.saved = {

@@ -9,3 +9,5 @@
 {"at":"2026-12-15T19:06:47.331768+00:00","router":"v4","split":"test","tag":"repeat-20261215","tasks":81,"calls":81}
 {"at":"2026-12-15T21:14:35.495392+00:00","router":"v4","split":"test","tag":"cloud-paired-20261215","tasks":81,"calls":81}
 {"at":"2026-12-15T21:14:35.495392+00:00","router":"compact","split":"test","tag":"cloud-paired-20261215","tasks":81,"calls":81}
+{"at":"2026-12-15T23:09:53.761Z","router":"compact","split":"test","tag":"branch-paired-20261215","tasks":81,"calls":81}
+{"at":"2026-12-15T23:09:53.761Z","router":"progressive","split":"test","tag":"branch-paired-20261215","tasks":81,"calls":81}

@@ -178,3 +178,9 @@ On V2, one category retained 36/60 targets. Three categories plus five BM25 resu
 The progressive candidate retains every choice and its explicit not_for field. Up to 15 direct matches and additional branch matches receive detailed descriptions, capped at 20. Other entries lose use_when and may have a shorter does. Of 60 V2 targets, 55 retained full descriptions and five retained summaries. Total request size fell from 2,550,968 to 1,796,117 bytes. This does not establish model accuracy, latency or token cost. Keep compact as the reference until a paired test passes.
 
 In simulated composer events, 66/69 submitted queries changed their detailed set after the last partial text. Prepare locally and recompute on submission. No partial prompts go to Jev. At 10,000 synthetic variants all 60 target queries tied at the 200-option boundary. The timing measures in-memory ranking only. This experiment neither increases the vault admission limit nor solves ambiguous large catalogues.
+
+### Paired public V2 check, 2026-12-15
+
+Run paired-report.mjs with the paired JSONL path followed by --progressive for compact versus progressive. The default still compares v4 versus compact. See runs/progressive-20261215.json for aggregates. One alternating-order pass on Jev 1.14.0 delivered 60/60 expected bodies and stayed quiet on 21/21 controls in both arms. Cloud p50 across 81 went from 188.8 to 171.3 ms. Positive isolated OpenClaw hook p50 fell from 199.7 to 181.9 ms and p95 from 300.4 to 219.3 ms. Progressive won 42/60 positive hook pairs. Timing includes SSH and excludes precomputed detail selection. Request bytes are not billed tokens.
+
+Advance progressive to an opt-in trial with final-text ranking inside the timer and fresh unseen workflows before changing defaults. Keep compact as fallback and never trim candidates solely by category. Production and large-vault parity remain open.
