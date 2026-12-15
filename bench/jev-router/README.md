@@ -138,3 +138,15 @@ Next compare [Kev](https://github.com/jaredpalmer/kev), StartLux-0.8B and Laya l
 Local routing must match or exceed Jev quality independently. Run `node bench/jev-router/parity.mjs bench/jev-router/runs/v4.test.repeat-20261215.responses.jsonl` after building to check the reference. Supply a candidate JSONL with id, model, ms, a and b (both full probability maps) and fit (Noul probability). V2 requires 60/60 targets and 21/21 abstentions. Incomplete results fail. The checker scores supplied data only. It cannot certify provenance or offline operation.
 
 Before promotion, verify the local provider in isolation with outbound access blocked, including cold start, timeouts, 80 options in both orders, PT/EN unseen requests, explicit corrections and larger catalogues. Compare errors, abstentions, calibration and completed tasks against Jev on paired inputs. Keep a separate hybrid score. Never silently forward local-only traffic to a hosted fallback. No provider has qualified yet.
+
+## Cloud priority, 2026-12-15
+
+Keep hosted Jev as the primary route and maintain optional local compatibility. No automatic local downloads. Local candidates must match quality and be lightweight enough for everyday hardware. Measure latency, memory and sustained compute with the actual 80-skill workload. Never compare a third-party short-input timing directly with this suite. The 10.1–36.7 ms Laya range at https://github.com/tak-bro/local-jev-bench excludes long typed decisions. Laya rejected our full state. The hosted median was 284 ms. No tested local alternative qualified.
+
+## Time to OpenClaw hook delivery
+
+After building, run `node bench/jev-router/delivery.mjs` in a standalone process. A disposable gateway and the plugin's before_prompt_build hook run against 80 public skills. The isolated fixture intercepts the outbound model call using recorded v4 answers. The benchmark checks the full SKILL.md in prependContext, with a unique session per target. Each mode gets a fresh gateway and 60 positive cases. Refresh forces a scan on each request. Warm allows the usual one-second snapshot reuse, including its initial scan. This measures plugin and gateway work, including replay overhead. It excludes cloud latency, host scheduling, negative fallback and agent inference.
+
+Mini, three runs per version, median of run medians in ms. Serial refresh 14.89, batched refresh 7.61. Warm 1.68 and 1.76. The production change keeps the one-second refresh policy and processes up to eight folders concurrently in sorted batches.
+
+The experimental compactRequest keeps descriptions in state and uses names for both choice lists. The 81 public request bodies total 2,550,968 UTF-8 bytes versus 5,678,216 originally. This is a byte comparison only. Keep the v4 payload in production pending a paired cloud comparison on latency, accuracy, abstention and actual delivery. Track fallback trips separately. Do not send private history or spend API budget in offline tests.

@@ -199,23 +199,23 @@ export class OwnerVault {
     }
     const names = listing.filter((name) => !name.startsWith(".")).sort();
     if (names.length > maxEntriesExamined) complete = false;
-    for (const entry of names.slice(0, maxEntriesExamined)) {
-      if (skills.size >= maxSkills) { complete = false; break; }
+    const readEntry = async (entry: string): Promise<VaultSkill | null> => {
       const lexical = path.join(this.root, entry);
       const dir = await fs.realpath(lexical).catch(() => null);
       const info = dir ? await fs.stat(dir).catch(() => null) : null;
-      if (!dir || !info) { complete = false; continue; }
-      if (!info.isDirectory()) continue;
+      if (!dir || !info) { complete = false; return null; }
+      if (!info.isDirectory()) return null;
       const skillFile = path.join(dir, "SKILL.md");
       const exists = await fs.lstat(skillFile).then(() => true, (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? false : null));
-      if (exists === false) continue; // a folder with no SKILL.md is plainly not a skill
+      if (exists === false) return null; // a folder with no SKILL.md is plainly not a skill
       const body = await readInside(dir, skillFile, maxSkillBytes);
-      if (!body) { complete = false; continue; }
+      if (!body) { complete = false; return null; }
       const meta = parseFrontmatter(body.toString("utf8"));
       const name = (meta.name || entry).slice(0, maxSkillNameChars);
-      const handle = `v:${digestOf(`${dir}\0${digestOf(body.toString("latin1"))}`).slice(0, 24)}`;
+      const contentHash = digestOf(body.toString("latin1"));
+      const handle = `v:${digestOf(`${dir}\0${contentHash}`).slice(0, 24)}`;
       const description = (meta.description ?? "").slice(0, 1024);
-      const hash = digestOf(body.toString("latin1")).slice(0, 32);
+      const hash = contentHash.slice(0, 32);
       const listed = await listResources(dir, handle);
       const skill: VaultSkill = {
         handle, folder: entry, hash, name, description, type: meta.type ?? null, modelInvocable: !meta.disableModelInvocation, userInvocable: !meta.disableUserInvocation, dir, body,
@@ -228,18 +228,30 @@ export class OwnerVault {
         // A word counts once per field, so a long repetitive name or description cannot outscore a precise one.
         for (const word of new Set(words(text))) skill.tokens.set(word, (skill.tokens.get(word) ?? 0) + weight);
       }
-      // Two folders can lead to one skill (a symlink alias): they share a handle, and one entry has to stand for it. The real
-      // folder does, so the skill keeps its own name (otherwise the first by name); an operator override placed on any of its
-      // folders still reaches it.
-      const held = skills.get(handle);
-      if (held) {
-        const real = (row: VaultSkill) => path.basename(row.dir) === row.folder;
-        const [keep, other] = real(skill) && !real(held) ? [skill, held] : [held, skill];
-        if (other.category.source === "operator" && keep.category.source !== "operator") keep.category = other.category;
-        if (keep === held) continue;
+      return skill;
+    };
+    const limit = Math.min(names.length, maxEntriesExamined);
+    for (let start = 0; start < limit;) {
+      if (skills.size >= maxSkills) { complete = false; break; }
+      const end = Math.min(start + 8, start + maxSkills - skills.size, limit);
+      const batch = await Promise.all(names.slice(start, end).map(readEntry));
+      start = end;
+      for (const skill of batch) {
+        if (!skill) continue;
+        const { handle } = skill;
+        // Two folders can lead to one skill (a symlink alias): they share a handle, and one entry has to stand for it. The real
+        // folder does, so the skill keeps its own name (otherwise the first by name); an operator override placed on any of its
+        // folders still reaches it.
+        const held = skills.get(handle);
+        if (held) {
+          const real = (row: VaultSkill) => path.basename(row.dir) === row.folder;
+          const [keep, other] = real(skill) && !real(held) ? [skill, held] : [held, skill];
+          if (other.category.source === "operator" && keep.category.source !== "operator") keep.category = other.category;
+          if (keep === held) continue;
+        }
+        skills.set(handle, skill);
+        for (const resource of skill.resources) resources.set(resource.handle, { skill, resource });
       }
-      skills.set(handle, skill);
-      for (const resource of skill.resources) resources.set(resource.handle, { skill, resource });
     }
     const document = new Map<string, number>();
     for (const skill of skills.values()) for (const word of skill.tokens.keys()) document.set(word, (document.get(word) ?? 0) + 1);
