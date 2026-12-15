@@ -25,6 +25,7 @@
     "CONTRIBUTING.md",
     "SECURITY.md",
     "docs/install.md",
+    "docs/library.md",
     "docs/shadow.md"
   ],
   "scripts": {
