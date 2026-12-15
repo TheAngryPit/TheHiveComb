@@ -290,10 +290,15 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
       const work = (reply as { [hintWork]: { skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
-      const shortcut = personStarted(work.trigger) && calls ? shortcutName(request.message.split(/\s/, 1)[0] ?? "") : undefined;
+      const firstWord = request.message.split(/\s/, 1)[0] ?? "";
+      const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
+      const shortcut = personStarted(work.trigger) && calls ? shortcutName(firstWord) : undefined;
       if (calls && shortcut && work.skillOf(shortcut)) {
         const text = `Use the requested skill if already loaded. Otherwise call ${calls.load(shortcut)} and follow its instructions. If unavailable, tell the user.`;
         return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "hint", why: "shortcut", skill: shortcut, text } });
+      }
+      if (shortcut && nativeShortcut) {
+        return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: "unknown_shortcut", text: null } });
       }
       const release = hintLimit.take(work.harness);
       if (!release) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "hint_busy" } });
