@@ -163,3 +163,18 @@ The compact variant is now optional via `preload --action set --compact`. Both a
 The isolated OpenClaw plugin and gateway used a persistent SSH test bridge to the Studio, where the model request was built from public templates. The bridge adds latency. The hook received the full expected file for all 60 positives in each arm. Additional fallback evaluations were blocked to enforce the call cap. The abstention result covers the selector only. These times exclude the agent's own scheduling and generation. No pre-roll was measured. The paired run preceded integration, then both recorded arms were replayed against the integrated request builder. No production gateway was changed.
 
 Use `node bench/jev-router/paired-report.mjs PATH_TO_PAIRED_JSONL` to check the saved rows. The paired file follows V2 task order, alternating the first arm starting with v4. Each row extends the parity input with arm, bytes, hookMs and delivered.
+
+## Incremental branch experiment
+
+Run after building, with no network or model downloads.
+
+- `node bench/jev-router/branches-bench.mjs` compares a category tree, local BM25, direct metadata and overlapping category/keyword branches. BM25 includes public skill excerpts. The branch index uses only names, descriptions and existing category assignments.
+- `node bench/jev-router/progressive.mjs` measures request bytes, pre-roll changes and synthetic scale. `node --test bench/evolution/jev-branches.test.mjs` checks overlapping paths, replacement, deletion, view boundaries and preservation of options and exclusions.
+
+One ephemeral index serves one authorized view. Feed it a full visible snapshot with sync or individual changes with update and remove. Sync compares each item but retokenizes only changed entries. Discard the index if the view is ambiguous. A production integration would need to construct and update each view outside the prompt path. The current gateway does not call this experiment.
+
+On V2, one category retained 36/60 targets. Three categories plus five BM25 results retained 59/60 at a mean 45.9 options. Direct BM25 reached 59/60 with 30 options and missed a different case. Expanding overlapping paths alone reached 54/60 at 30. A strict branch filter is unsuitable.
+
+The progressive candidate retains every choice and its explicit not_for field. Up to 15 direct matches and additional branch matches receive detailed descriptions, capped at 20. Other entries lose use_when and may have a shorter does. Of 60 V2 targets, 55 retained full descriptions and five retained summaries. Total request size fell from 2,550,968 to 1,796,117 bytes. This does not establish model accuracy, latency or token cost. Keep compact as the reference until a paired test passes.
+
+In simulated composer events, 66/69 submitted queries changed their detailed set after the last partial text. Prepare locally and recompute on submission. No partial prompts go to Jev. At 10,000 synthetic variants all 60 target queries tied at the 200-option boundary. The timing measures in-memory ranking only. This experiment neither increases the vault admission limit nor solves ambiguous large catalogues.
