@@ -132,3 +132,9 @@ The experimental `fanout` router in run.mjs keeps all v4 choices. BM25 finds sim
 The dev comparison already tried 83 questions (v5) versus three (v4). Both scored 29/30 and 11/11, with median 282 versus 229 ms. The bounded variant generated 484 questions across 81 simulated requests. Its history candidates covered 19/60 targets. Recorded v4 responses test wiring only. Fresh answers, latency and cost require a separately budgeted run.
 
 Next compare [Kev](https://github.com/jaredpalmer/kev), StartLux-0.8B and Laya locally. The [Apple Silicon comparison](https://github.com/tak-bro/local-jev-bench) uses different workloads. Reject silent truncation of 80 choices. Measure both orders, fit, cold and warm latency, calibration, PT/EN and corrections. Keep the existing Jev decision path until a challenger passes.
+
+## Local provider acceptance
+
+Local routing must match or exceed Jev quality independently. Run `node bench/jev-router/parity.mjs bench/jev-router/runs/v4.test.repeat-20261215.responses.jsonl` after building to check the reference. Supply a candidate JSONL with id, model, ms, a and b (both full probability maps) and fit (Noul probability). V2 requires 60/60 targets and 21/21 abstentions. Incomplete results fail. The checker scores supplied data only. It cannot certify provenance or offline operation.
+
+Before promotion, verify the local provider in isolation with outbound access blocked, including cold start, timeouts, 80 options in both orders, PT/EN unseen requests, explicit corrections and larger catalogues. Compare errors, abstentions, calibration and completed tasks against Jev on paired inputs. Keep a separate hybrid score. Never silently forward local-only traffic to a hosted fallback. No provider has qualified yet.
