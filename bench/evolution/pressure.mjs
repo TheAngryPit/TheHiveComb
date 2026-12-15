@@ -64,7 +64,7 @@ export function score(stream, secret, successfulExit = true) {
   };
 }
 
-async function codexTurn(prompt, runtime) {
+export async function codexTurn(prompt, runtime) {
   const command = promisify(execFile)('codex', ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '--model', model, '--', prompt], {
     cwd: runtime.workRoot, env: runtime.env, timeout: 90_000, maxBuffer: 8 * 1024 * 1024,
   });
