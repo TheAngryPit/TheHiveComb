@@ -9,20 +9,24 @@ const selection = /(?:^|[\s([{])(?:\/skill\s+|[$/])[a-z0-9][a-z0-9._-]*/i;
 const picker = /\b(?:picker|pick\s+(?:the\s+)?skills?|choose\s+(?:the\s+)?skills?|select\s+(?:the\s+)?skills?|skills?\s+(?:menu|list))\b/i;
 
 export function clue(prompt, skills) {
-  if (typeof prompt !== 'string' || !prompt.trim() || selection.test(prompt) || picker.test(prompt)) return null;
-  if (!Array.isArray(skills) || skills.length === 0) return null;
-  if (skills.some(skill => !skill || typeof skill.name !== 'string' || shortcutName('$' + skill.name) !== skill.name || typeof skill.description !== 'string')) return null;
+  return explainClue(prompt, skills).name;
+}
+
+export function explainClue(prompt, skills) {
+  if (typeof prompt !== 'string' || !prompt.trim() || selection.test(prompt) || picker.test(prompt)) return { name: null, reason: 'prompt' };
+  if (!Array.isArray(skills) || skills.length === 0) return { name: null, reason: 'empty' };
+  if (skills.some(skill => !skill || typeof skill.name !== 'string' || shortcutName('$' + skill.name) !== skill.name || typeof skill.description !== 'string')) return { name: null, reason: 'invalid' };
   const sentences = prompt.trim().split(/[.!?]+\s+/);
   const excluded = sentences.filter(line => negative.test(line));
-  if (negative.test(sentences[0]) || excluded.some(line => withdrawal.test(line))) return null;
+  if (negative.test(sentences[0]) || excluded.some(line => withdrawal.test(line))) return { name: null, reason: 'negative' };
   const query = new Set(words(sentences.filter(line => !negative.test(line)).join(' ')));
-  if (query.size < 3) return null;
+  if (query.size < 3) return { name: null, reason: 'short' };
   let best = null;
   let nextScore = 0;
   const names = new Set();
   for (const { name, description } of skills) {
     const key = name.toLowerCase();
-    if (names.has(key)) return null;
+    if (names.has(key)) return { name: null, reason: 'duplicate' };
     names.add(key);
     const metadata = new Set(words(name + ' ' + description));
     let score = 0;
@@ -34,9 +38,10 @@ export function clue(prompt, skills) {
       nextScore = Math.max(nextScore, score);
     }
   }
-  if (!best || best.score < 3 || best.score - nextScore < 2) return null;
-  if (excluded.some(line => words(line).some(term => best.metadata.has(term)))) return null;
-  return best.name;
+  if (!best || best.score < 3) return { name: null, reason: 'weak' };
+  if (best.score - nextScore < 2) return { name: null, reason: 'close' };
+  if (excluded.some(line => words(line).some(term => best.metadata.has(term)))) return { name: null, reason: 'excluded' };
+  return { name: best.name, reason: 'selected' };
 }
 
 function library(skills, size) {

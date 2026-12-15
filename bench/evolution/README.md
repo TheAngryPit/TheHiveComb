@@ -82,3 +82,9 @@ The experimental selector compares distinct terms in the request with visible na
 ## Native skill lifecycle
 
 See [the lifecycle lab](lifecycle.md) for a local policy replay, approval and rollback checks, and optional fresh-session transfer trials.
+
+## Diagnose selection errors
+
+After building, run `node bench/evolution/diagnosis.mjs`. Compare V1 requests against both catalogues before changing the requests. Search uses the whole prompt as input to OwnerVault.search, which takes up to 16 filtered words. It measures candidate availability. A negative query with candidates is not an activation. The separate clue replay measures a single unsolicited suggestion or abstention. Each miss records the first blocking condition. Removing “Not for” clauses is an offline diagnostic only.
+
+Neither replay invokes a model, measures end-to-end task success or tests the native picker. Keep exact-name loading, ranking, activation and task outcomes separate. The 353-entry harbour exercise repeats one task with a distinct target among unrelated decoys. The scale replay repeats descriptions and deliberately creates ties.
