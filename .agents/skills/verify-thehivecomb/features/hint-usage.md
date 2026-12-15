@@ -4,6 +4,9 @@ An agent host's router plugin asks the gateway for a hint about which skill fits
 
 ## Sub-features
 
+- A completed run can be replayed without inventing a skill activation.
+- Shadow ranking reports the current and experimental scores for one harness.
+
 - `hint-show` reports `hint_not_configured` when no key is set.
 - `hint-unavailable` answers the MCP method `theangryskills/hint` with status `unavailable` and reason `hint_not_configured`, and calls no model.
 - `hint-record` stores a decision sent through `theangryskills/hint_record` with action `hint`, `search`, `quiet` or `skipped`, and rejects any other action as `invalid_request` / `action_required`.
@@ -20,13 +23,15 @@ Preconditions:
 
 - `$C doctor` exits 0 for a live run, and no hint key was set on it.
 
-- **Whole journey.** Run `$C drive hint-usage`. Seven steps print `PASS`; evidence is in `evidence/hint-usage/`.
+- **Whole journey.** Run `$C drive hint-usage`. Nine steps print `PASS`; evidence is in `evidence/hint-usage/`.
 - **Not configured.** `$C gw hint --action show` answers `reason` `hint_not_configured` and `hint` null.
 - **Hint with no key.** `$C rpc theangryskills/hint '{"message":"polish my landing page"}'` answers `status` `unavailable`, `reason` `hint_not_configured`.
 - **Record.** `$C rpc theangryskills/hint_record '{"action":"skipped","rubric_version":"verify-1"}'` answers `status` `ok`. Repeat with `{"action":"hint","skill":"verify-landing-typography"}`, `search` and `quiet`.
 - **Reject.** `$C rpc theangryskills/hint_record '{"action":"bogus"}'` answers `invalid_request` with `reason` `action_required`.
 - **Second view.** `$C gw hint --action stats` before and after: `skipped` rose by 1, `decisions` rose by 3, and the rejected record added nothing. The journey compares deltas, so earlier runs against the same gateway do not break it.
-- **Proof.** Quote `evidence/hint-usage/06-record-invalid.json` and `07-stats-after.json`.
+- **Replay.** The driver checks that a new run is absent, sends `theangryskills/run_finished`, then runs `thehivecomb v2 gateway replay` with that harness and run. Expect a matching completion and no activations.
+- **Shadow.** The driver calls `thehivecomb v2 gateway shadow` for the same harness. Expect `shadow_ranked` with current rows and a comparison. This does not establish a ranking improvement.
+- **Proof.** Quote `evidence/hint-usage/06-record-invalid.json`, `07-stats-after.json`, `08-finished-without-load.json` and `09-shadow.json`.
 
 ## Gotchas
 

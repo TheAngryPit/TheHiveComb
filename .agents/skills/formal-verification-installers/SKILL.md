@@ -109,7 +109,7 @@ Each row is a break that the named property must catch. `check/breaks.json` hold
 
 ## Coverage record
 
-Sync commit `e48fbd9`. On Linux arm64 with Node 26.14.0, the full two-shard sweep exercised 5,213 schedules with zero findings. All 12 deliberate breaks were detected. Counts depend on path depth and sharding, so compare signatures and inspect the operation trace when counts change.
+Sync commit `a32b9ed`. On macOS with Node 26.15.0, the two-shard sweep exercised 5,413 schedules with zero findings. On Linux arm64 with Node 26.14.0, the full two-shard sweep exercised 5,213 schedules with zero findings. All 12 deliberate breaks were detected. Counts depend on path depth and sharding, so compare signatures and inspect the operation trace when counts change.
 
 | Code | What the check covers |
 | --- | --- |
@@ -120,6 +120,10 @@ Sync commit `e48fbd9`. On Linux arm64 with Node 26.14.0, the full two-shard swee
 | `src/gateway/registry.ts` | `enrollHarness` and `revokeHarness`, as the installers call them |
 
 When any of these files changes after the sync commit, run the check, then compare what `snapshot()` and `installed()` in `check/hosts.mjs` list with what the installers now write, including receipt-addressed staged files. Move the sync commit above forward only after both match at the new commit.
+
+### Host approval
+
+The Codex snapshot checks the hook file, token, and registration. Codex can still mark the registered hook as new and skip it. On an authorized host, inspect the specific `UserPromptSubmit` entry in the Codex hook review screen. Report registration, trust, and execution separately. Leave trust decisions to the operator. Test execution with a synthetic shortcut and check the matching gateway event before claiming delivery.
 
 ### Not covered
 

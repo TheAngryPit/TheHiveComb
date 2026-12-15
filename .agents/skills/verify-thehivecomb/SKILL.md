@@ -35,6 +35,8 @@ Builds `dist/` only if `src/` or `tests/` is newer, scaffolds the fixture vault 
 
 Use a disposable box with Node 26 and `lsof` on `PATH`. `lsof` proves which process owns the listener; a successful HTTP response alone is not that proof. The agent-host CLIs are stand-ins, so this run does not prove a real agent session, the OpenClaw picker or context delivery.
 
+For shortcut changes run `$C drive gateway-vault-mcp` after launch and doctor. Check both shortcut evidence files after cleanup. This covers MCP loads only. Run the sibling formal-verification-shortcuts skill for changes of scope.
+
 ## Doctor
 
 ```
@@ -51,7 +53,7 @@ Read `features/README.md`, then the feature file you need. Scripted journeys:
 $C drive init                  # thehivecomb init on a clean throwaway machine: vault, gateway, hosts, check; dry run, idempotence, errors
 $C drive install-hosts         # install and uninstall for claude, codex, openclaw, hermes: preview, apply, receipt, refusal, revocation
 $C drive gateway-vault-mcp     # enroll + serve + MCP search/describe/load/read_resource/catalog, auth, transport guards, usage, read-only vault
-$C drive hint-usage            # hint_record (incl. action=skipped), hint stats, the no-key hint path
+$C drive hint-usage            # hint_record (incl. action=skipped), hint stats, the no-key hint path, replay and shadow ranking
 $C drive harness-scope         # scope set/clear narrows one harness's search and load
 $C drive usage                 # the usage text and exit codes of every command
 $C drive inventory             # bounded fixture inventory snapshot
@@ -106,3 +108,9 @@ Stops the gateways this run started (SIGTERM, then SIGKILL after 5 s), removes t
 - `THEHIVECOMB_VERIFY_ROOT` moves the verify root (default `/tmp/thehivecomb-verify`). It must stay outside the repo and the live folders.
 - `npm test` stays the repo's own suite, and `.agents/skills` is in the checked paths of `scripts/ratchet.mjs`, so lint and the no-comments check cover this skill's scripts. A green `npm test` is no proof of behavior against a live process.
 - Keep the map honest with `/pstack:maintain-verification-skill`.
+
+## Selection claims
+
+For a saved paired V2 replay run `.agents/skills/verify-thehivecomb/scripts/check-selection.mjs "$BATCH_DIR"` with the directory containing six batch files. Each batch-ORDER-START.json holds picks (27 exact names or null in shipped V2 test order), tokens and ms. ORDER 0 and 1 designate forward and reversed candidate order. START is 0, 27 or 54. Missing files, wrong lengths or unlisted names invalidate the comparison. With no saved evidence report blocked.
+
+This rescoring checks candidate membership and labels against the current build. It cannot certify which prompt was sent, model identity, order, cache freshness or token accounting. Preserve the runner, its version, raw receipts and failed attempts separately. Never infer task completion, picker reliability, cost savings or per-request latency from a batched selection score.
