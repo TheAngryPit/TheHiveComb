@@ -266,6 +266,14 @@ export class OwnerVault {
     this.scannedAt = Date.now();
   }
 
+  async stillCurrent(skill: VaultSkill): Promise<boolean> {
+    const dir = await fs.realpath(path.join(this.root, skill.folder)).catch(() => null);
+    const bytes = dir === skill.dir ? await readInside(dir, path.join(dir, "SKILL.md"), maxSkillBytes) : null;
+    if (bytes?.equals(skill.body)) return true;
+    this.scannedAt = 0;
+    return false;
+  }
+
   private retire(handle: string, folder: string): void {
     this.retired.delete(handle);
     this.retired.set(handle, folder);

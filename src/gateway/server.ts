@@ -219,6 +219,8 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       if (isHint(message)) {
         await vault.refresh();
         const skillOf = (name: string) => { const found = vault.byName(name, allow); return "skill" in found ? found.skill : null; };
+        const snapshot = new Map(vault.all().filter(allow ?? everything).map(skill => [skill.folder, skill.handle]));
+        const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
         // Model calls run outside the queue and can outlive the access that admitted them.
         const stillAuthorized = async () => {
           const latest = await findHarness(options.gatewayDir, token);
@@ -226,7 +228,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           const next = await readScope(options.gatewayDir, current.id).catch(() => undefined);
           return scope !== undefined && isDeepStrictEqual(scope, next);
         };
-        return { [hintWork]: { stillAuthorized, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
+        return { [hintWork]: { unchanged, stillAuthorized, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -297,7 +299,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -322,7 +324,9 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           })
           : null;
         const chosen = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
+        const changed = () => send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "skill_changed" } });
         const evidence = chosen ? await work.vault.revisionEvidence(chosen).catch(() => unknownRevision) : unknownRevision;
+        if (preloaded?.status === "preload" && (!chosen || !await work.unchanged(chosen))) return changed();
         const repeated = chosen !== null && preloadedSkills.has(work.harness, request.session ?? request.run, chosen.folder, evidence.revision);
         const skill = repeated ? null : chosen;
         if (preloaded !== null && !await work.stillAuthorized()) return denied(response, 401, "token_required");
@@ -344,6 +348,14 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           result = config instanceof Error
             ? { status: "unavailable" as const, reason: config.message }
             : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls });
+          if (result.status === "ok") {
+            const names = new Set([result.skill, result.rival, ...(result.leads ?? []), ...Object.keys(result.about ?? {})]);
+            for (const name of names) {
+              if (!name) continue;
+              const selected = work.skillOf(folders.get(name) ?? "");
+              if (!selected || !await work.unchanged(selected)) return changed();
+            }
+          }
           if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
         }
       } finally {

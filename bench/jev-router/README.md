@@ -208,3 +208,7 @@ Prepare creates descriptions per visible revision and ranks final text locally. 
 The gateway now rechecks enrollment and scope after waiting for the model. In isolated hold-and-release tests both hints and preloads rejected revocation and narrowed scope without activation. Unchanged controls delivered normally. This covers enrollment and harness scope, not arbitrary skill file changes or an atomic transaction with the registry. A future prepared catalog must still track the effective agent view and catalog generation.
 
 One post-change replay with recorded V2 responses measured repeat p50 3.23 ms and p95 12.17 ms with 59/60 under 20 ms. This is not a controlled estimate of the cost of revalidation. Independent Portuguese evaluation remains open. No suitable labeled Portuguese set was identified in the earlier benchmark suites.
+
+### Pending skill edits
+
+Gateway hints now compare referenced skill handles against the admitted view and check SKILL.md bytes and the resolved directory before delivery. A mismatch suppresses the response and a detected disk change expires the vault scan. Editing and removing SKILL.md while the isolated model waited failed four controls before this change and passed afterward. This check covers referenced skills, not resource-only changes or an atomic snapshot of every vault file.
