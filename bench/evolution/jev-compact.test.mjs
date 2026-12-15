@@ -11,7 +11,8 @@ test('compact candidate keeps all descriptions, exclusions, both orders and the 
   let original = 0, compact = 0;
   for (const task of tasks) {
     const base = buildPreloadRequest(task.prompt, skills);
-    const candidate = compactRequest(task.prompt, skills);
+    const candidate = buildPreloadRequest(task.prompt, skills, true);
+    assert.equal(JSON.stringify(candidate), JSON.stringify(compactRequest(task.prompt, skills)));
     assert.deepEqual(candidate.state, base.state);
     assert.deepEqual(candidate.questions.any_fits, base.questions.any_fits);
     for (const key of ['pick_a','pick_b']) {

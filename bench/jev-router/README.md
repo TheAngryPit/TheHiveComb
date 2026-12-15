@@ -150,3 +150,16 @@ After building, run `node bench/jev-router/delivery.mjs` in a standalone process
 Mini, three runs per version, median of run medians in ms. Serial refresh 14.89, batched refresh 7.61. Warm 1.68 and 1.76. The production change keeps the one-second refresh policy and processes up to eight folders concurrently in sorted batches.
 
 The experimental compactRequest keeps descriptions in state and uses names for both choice lists. The 81 public request bodies total 2,550,968 UTF-8 bytes versus 5,678,216 originally. This is a byte comparison only. Keep the v4 payload in production pending a paired cloud comparison on latency, accuracy, abstention and actual delivery. Track fallback trips separately. Do not send private history or spend API budget in offline tests.
+
+## Paired cloud results, 2026-12-15
+
+The compact variant is now optional via `preload --action set --compact`. Both arms used Jev 1.14.0, the public V2 test split and 80 skills. Each task ran once per arm, alternating which ran first. All 162 hosted requests completed. Both scored 60/60 targets and 21/21 abstentions. The compact arm won 77/81 cloud comparisons and 60/60 positive hook comparisons.
+
+| Median / p95, milliseconds | v4 | Compact |
+| --- | ---: | ---: |
+| Studio to TypeSafe including response parsing, 81 cases | 246 / 341 | 184 / 214 |
+| Mini hook to returned context, 60 positives | 259 / 359 | 197 / 227 |
+
+The isolated OpenClaw plugin and gateway used a persistent SSH test bridge to the Studio, where the model request was built from public templates. The bridge adds latency. The hook received the full expected file for all 60 positives in each arm. Additional fallback evaluations were blocked to enforce the call cap. The abstention result covers the selector only. These times exclude the agent's own scheduling and generation. No pre-roll was measured. The paired run preceded integration, then both recorded arms were replayed against the integrated request builder. No production gateway was changed.
+
+Use `node bench/jev-router/paired-report.mjs PATH_TO_PAIRED_JSONL` to check the saved rows. The paired file follows V2 task order, alternating the first arm starting with v4. Each row extends the parity input with arm, bytes, hookMs and delivered.
