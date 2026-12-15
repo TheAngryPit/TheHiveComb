@@ -51,6 +51,11 @@ jobs:
       - name: Check installer recovery after interrupted writes
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npm run check:installers
+      - name: Verify the library CLI and exact shortcut selection
+        run: |
+          node .agents/skills/verify-comb-library/scripts/verify.mjs
+          node .agents/skills/formal-verification-advisor/check.mjs
+          node bench/evolution/advisor.mjs
       - name: Run portable tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
