@@ -221,7 +221,6 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         const skillOf = (name: string) => { const found = vault.byName(name, allow); return "skill" in found ? found.skill : null; };
         const snapshot = new Map(vault.all().filter(allow ?? everything).map(skill => [skill.folder, skill.handle]));
         const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
-        // Model calls run outside the queue and can outlive the access that admitted them.
         const stillAuthorized = async () => {
           const latest = await findHarness(options.gatewayDir, token);
           if (!latest || latest.id !== current.id || latest.host !== current.host || latest.vault_root !== current.vault_root) return false;
