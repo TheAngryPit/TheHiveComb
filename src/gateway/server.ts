@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
-import { preloadAnswer, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
+import { PreloadRouting, preloadAnswer, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill, VaultSkill } from "../vault/skills.js";
 
@@ -146,6 +146,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
   const hintLimit = hintLimiter();
   const vaults = new Map<string, OwnerVault>();
   const usage = usageRecorder(options.gatewayDir);
+  const routing = new PreloadRouting();
   const preloadedSkills = preloadedLedger();
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -219,7 +220,9 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       if (isHint(message)) {
         await vault.refresh();
         const skillOf = (name: string) => { const found = vault.byName(name, allow); return "skill" in found ? found.skill : null; };
-        const snapshot = new Map(vault.all().filter(allow ?? everything).map(skill => [skill.folder, skill.handle]));
+        const visible = vault.all().filter(allow ?? everything);
+        const snapshot = new Map(visible.map(skill => [skill.folder, skill.handle]));
+        const categories = new Map(visible.map(skill => [skill.folder, skill.category.category]));
         const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
         const stillAuthorized = async () => {
           const latest = await findHarness(options.gatewayDir, token);
@@ -227,7 +230,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
           const next = await readScope(options.gatewayDir, current.id).catch(() => undefined);
           return scope !== undefined && isDeepStrictEqual(scope, next);
         };
-        return { [hintWork]: { unchanged, stillAuthorized, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
+        return { [hintWork]: { generation: JSON.stringify([...snapshot]), unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -298,7 +301,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -316,9 +319,11 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const started = Date.now();
       try {
         const folders = new Map(work.skills.map((skill) => [skill.name, skill.folder]));
+        let remember: (() => void) | undefined;
         const preloaded = preloadHosts.has(work.host) && personStarted(work.trigger) && !request.preloadSkip
           ? await runPreload({
-            gatewayDir: options.gatewayDir, message: request.message, skills: work.skills, seen: request.seen, signal: AbortSignal.timeout(preloadBudgetMs),
+            gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen: request.seen, signal: AbortSignal.timeout(preloadBudgetMs),
+            stage: commit => { remember = commit; }, routing, scope: JSON.stringify([work.harness, work.agent, work.generation, request.previous, request.seen]),
             bodyOf: (name) => work.skillOf(folders.get(name) ?? "")?.body.toString("utf8") ?? null,
           })
           : null;
@@ -337,6 +342,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         }
         if (preloaded?.status === "preload" && skill) {
           if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
+          remember?.();
           result = preloadAnswer(preloaded);
           receipts.push({ evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
         } else if (request.preloadOnly) {

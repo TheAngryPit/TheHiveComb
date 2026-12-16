@@ -1,3 +1,5 @@
+import { structuredDescription, BranchIndex, detailSet, lookupTerms } from "./progressive.js";
+export { structuredDescription } from "./progressive.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -27,12 +29,12 @@ const anyCriteria = {
   false: "`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for.",
 };
 
-export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true; compact?: true };
-export type PreloadSkill = { name: string; full: string };
+export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true; compact?: true; portuguese?: true; reuse?: true; progressive?: true };
+export type PreloadSkill = { category?: string; name: string; full: string };
 export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
-  | { status: "preload"; skill: string; text: string; p_fit: number; p_pick: number; model: string }
+  | { status: "preload"; cached?: true; skill: string; text: string; p_fit: number; p_pick: number; model: string }
   | { status: "no"; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
   | { status: "error"; reason: string };
 export type PreloadRow = {
@@ -50,21 +52,6 @@ export type PreloadRow = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const round = (value: number) => Math.round(value * 1000) / 1000;
-
-/**
- * The description split the way the router reads it: what the skill does, when to use it, what it is not for.
- */
-export function structuredDescription(text: string): { does: string; use_when?: string; not_for?: string } {
-  const notFor = /\s*Not for\s+(.*)$/su.exec(text);
-  const head = notFor ? text.slice(0, notFor.index) : text;
-  const useWhen = /\s*Use when\s+(.*)$/su.exec(head);
-  const does = useWhen ? head.slice(0, useWhen.index) : head;
-  return {
-    does: does.trim(),
-    ...(useWhen?.[1] === undefined ? {} : { use_when: useWhen[1].trim() }),
-    ...(notFor?.[1] === undefined ? {} : { not_for: notFor[1].trim() }),
-  };
-}
 
 export function buildPreloadRequest(message: string, skills: PreloadSkill[], compact = false) {
   const options = (list: PreloadSkill[]) => Object.fromEntries(list.map((skill) => [skill.name, structuredDescription(skill.full)]));
@@ -138,18 +125,21 @@ export async function readPreloadConfig(gatewayDir: string): Promise<PreloadConf
   let row: unknown;
   try { row = JSON.parse(text); } catch { throw invalid(); }
   if (!isRecord(row) || (row.provider ?? "typesafe") !== "typesafe" || typeof row.key_file !== "string" || !path.isAbsolute(row.key_file)
+    || (row.progressive !== undefined && row.progressive !== true)
+    || (row.reuse !== undefined && row.reuse !== true)
+    || (row.portuguese !== undefined && row.portuguese !== true)
     || (row.compact !== undefined && row.compact !== true)
     || (row.shortlist !== undefined && row.shortlist !== true)) throw invalid();
   const model = typeof row.model === "string" && /^[A-Za-z0-9._-]{1,100}$/.test(row.model) ? row.model : defaultModel;
   const base = row.base_url === undefined ? undefined : originOf(row.base_url);
   if (base === null) throw invalid();
-  return { provider: "typesafe", model, key_file: row.key_file, ...(base === undefined ? {} : { base_url: base }), ...(row.compact === true ? { compact: true } : {}), ...(row.shortlist === true ? { shortlist: true } : {}) };
+  return { provider: "typesafe", model, key_file: row.key_file, ...(base === undefined ? {} : { base_url: base }), ...(row.progressive === true ? { progressive: true } : {}), ...(row.reuse === true ? { reuse: true } : {}), ...(row.portuguese === true ? { portuguese: true } : {}), ...(row.compact === true ? { compact: true } : {}), ...(row.shortlist === true ? { shortlist: true } : {}) };
 }
 
-export async function writePreloadConfig(gatewayDir: string, config: { model?: string; keyFile: string; baseUrl?: string; shortlist?: boolean; compact?: boolean }): Promise<PreloadConfig> {
+export async function writePreloadConfig(gatewayDir: string, config: { model?: string; keyFile: string; baseUrl?: string; shortlist?: boolean; compact?: boolean; portuguese?: boolean; reuse?: boolean; progressive?: boolean }): Promise<PreloadConfig> {
   const base = config.baseUrl === undefined ? undefined : originOf(config.baseUrl);
   if (base === null) throw new Error("preload_base_url_invalid");
-  const next: PreloadConfig = { provider: "typesafe", model: config.model ?? defaultModel, key_file: path.resolve(config.keyFile), ...(base === undefined ? {} : { base_url: base }), ...(config.compact === true ? { compact: true } : {}), ...(config.shortlist === true ? { shortlist: true } : {}) };
+  const next: PreloadConfig = { provider: "typesafe", model: config.model ?? defaultModel, key_file: path.resolve(config.keyFile), ...(base === undefined ? {} : { base_url: base }), ...(config.progressive === true ? { progressive: true } : {}), ...(config.reuse === true ? { reuse: true } : {}), ...(config.portuguese === true ? { portuguese: true } : {}), ...(config.compact === true ? { compact: true } : {}), ...(config.shortlist === true ? { shortlist: true } : {}) };
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(next.model)) throw new Error("preload_model_invalid");
   await readKey(next.key_file);
   const file = path.join(gatewayDir, preloadConfigFile);
@@ -196,7 +186,7 @@ export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]):
  * Never throws: a failure is an `error` outcome, which is not a `no`, and the caller answers as it would without preload.
  */
 export async function answerPreload(message: string, skills: PreloadSkill[], bodyOf: (name: string) => string | null, config: PreloadConfig,
-  options: { signal: AbortSignal; fetchImpl?: typeof fetch; seen?: Seen }): Promise<PreloadOutcome> {
+  options: { signal: AbortSignal; fetchImpl?: typeof fetch; seen?: Seen } & Routing): Promise<PreloadOutcome> {
   if (skills.length === 0) return { status: "no", why: "no_skills", p_fit: null, p_pick: null };
   let candidates = skills;
   if (skills.length > preloadMaxSkills) {
@@ -207,14 +197,38 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   }
   let key: string;
   try { key = await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
-  const asked = await evaluateTypeSafe(buildPreloadRequest(message, candidates, config.compact), { key, model: config.model, signal: options.signal, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
-  if (asked.status !== "ok") return { status: "error", reason: asked.reason };
-  const decision = decidePreload(asked.result.answers, new Set(candidates.map((skill) => skill.name)));
+  const request = buildPreloadRequest(message, candidates, config.compact || config.progressive);
+  const routing = options.routing;
+  if (config.progressive && new Set(candidates.map(skill => skill.name)).size === candidates.length) {
+    const index = routing?.index ?? new BranchIndex();
+    index.sync(candidates);
+    const detailed = detailSet(index, config.portuguese ? lookupTerms(message) : message);
+    for (const [name, description] of Object.entries(request.state.skills)) {
+      if (detailed.has(name)) continue;
+      const lead = description.does.split(/:\s|\.\s/u)[0];
+      if (lead.length >= 24) description.does = lead;
+      delete description.use_when;
+    }
+  }
+  const id = config.reuse && routing && options.scope
+    ? createHash("sha256").update(JSON.stringify([options.scope, config, key, request])).digest("hex") : null;
+  const hit = id ? routing?.get(id) : undefined;
+  let decision: PreloadDecision;
+  let model: string;
+  if (hit) {
+    ({ decision, model } = hit);
+  } else {
+    const asked = await evaluateTypeSafe(request, { key, model: config.model, signal: options.signal, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
+    if (asked.status !== "ok") return { status: "error", reason: asked.reason };
+    decision = decidePreload(asked.result.answers, new Set(candidates.map(skill => skill.name)));
+    model = asked.result.model;
+  }
   if (decision.skill === null) return { status: "no", why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
   if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
   if (body === null || decision.p_fit === null) return { status: "error", reason: "skill_unreadable" };
-  return { status: "preload", skill: decision.skill, text: preloadText(decision.skill, body, { p_fit: decision.p_fit, p_pick: decision.p_pick }), p_fit: decision.p_fit, p_pick: decision.p_pick, model: asked.result.model };
+  if (!hit && id && routing) options.stage?.(() => routing.put(id, decision, model));
+  return { status: "preload", ...(hit ? { cached: true as const } : {}), skill: decision.skill, text: preloadText(decision.skill, body, { p_fit: decision.p_fit, p_pick: decision.p_pick }), p_fit: decision.p_fit, p_pick: decision.p_pick, model };
 }
 
 /**
@@ -272,11 +286,11 @@ export function preloadedLedger(now: () => number = Date.now) {
  * The preload for one hint, or null when preload is off (no `preload.json`): then nothing is asked and nothing else changes. A config
  * that is there but cannot be read is an `error`, which falls back like any other.
  */
-export async function runPreload(input: { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
+export async function runPreload(input: Routing & { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
   const config = await readPreloadConfig(input.gatewayDir).catch((error: unknown) => (error instanceof Error ? error : new Error("preload_config_unreadable")));
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
-  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen });
+  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen, routing: input.routing, stage: input.stage, scope: input.scope });
 }
 
 /**
@@ -299,7 +313,24 @@ function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: s
  */
 export function preloadAnswer(outcome: Extract<PreloadOutcome, { status: "preload" }>): HintAnswer {
   return {
-    status: "ok", action: "hint", skill: outcome.skill, why: "preload", text: outcome.text, model: outcome.model, rubric_version: preloadRubric, calls: 1,
+    status: "ok", action: "hint", skill: outcome.skill, why: "preload", text: outcome.text, model: outcome.model, rubric_version: preloadRubric, calls: outcome.cached ? 0 : 1,
     signals: { gates: { p_fit: outcome.p_fit, p_pick: outcome.p_pick }, candidates: [] },
   };
+}
+
+type Routing = { stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
+
+export class PreloadRouting {
+  readonly index = new BranchIndex();
+  private entries = new Map<string, { decision: PreloadDecision; model: string; until: number }>();
+
+  get(id: string) {
+    const entry = this.entries.get(id);
+    return entry && performance.now() < entry.until ? entry : undefined;
+  }
+
+  put(id: string, decision: PreloadDecision, model: string) {
+    if (this.entries.size >= 128) this.entries.delete(this.entries.keys().next().value!);
+    this.entries.set(id, { decision, model, until: performance.now() + 60_000 });
+  }
 }
