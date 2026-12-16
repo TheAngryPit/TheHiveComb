@@ -17,3 +17,11 @@ The shortlist is calculated after harness visibility and permission filtering. I
 ## Compact cloud requests
 
 Append `--compact` to the usual `preload --action set` command to keep full descriptions in state and repeat only the names in both choice lists. The router receives the same eligible skills and uses the same decision thresholds. This still sends the request and visible descriptions to the configured endpoint. To roll back, repeat the set command with the same key, model, base URL and shortlist settings, omitting `--compact`. Setting configuration replaces the previous settings. Existing installations remain unchanged.
+
+## Optional progressive delivery
+
+Add `--progressive` to an existing `v2 gateway preload --action set` command, keeping the key file, endpoint, model and any existing shortlist option. It enables compact choice lists and provides up to 20 detailed descriptions among the admitted candidates. Other choices retain a summary and explicit exclusions. The same 200-option limit applies. Add `--portuguese` alongside progressive to expand Portuguese search terms locally. Only the original submitted request goes to the configured router. No draft text is observed.
+
+Add `--reuse` to reuse positive preload decisions in the gateway process for up to 60 seconds, across sessions within the same harness and agent view. Up to 128 entries hold scores and names. The lookup hashes the exact request, configuration, credential, visible skill handles and supplied history. Skill bodies are read separately and checked before delivery. A hit reports zero calls. A repeated skill in the same session can still be suppressed by normal delivery rules. Restarting clears the cache.
+
+To roll back, reapply the previous set command without these options. All three are off by default. This is an opt-in trial. The local replay does not measure live model latency or validate real Portuguese decisions.

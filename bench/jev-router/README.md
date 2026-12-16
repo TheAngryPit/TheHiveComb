@@ -187,7 +187,7 @@ Advance progressive to an opt-in trial with final-text ranking inside the timer 
 
 ### Exact reuse replay
 
-Run node bench/jev-router/replay.mjs ../branch-pair.jsonl with the original paired recording after build. The isolated plugin and loopback gateway send full requests to a local test double. On misses it ranks final text, serializes progressive requests, checks byte count and replays recorded answers by task ID. Matching length does not establish payload identity. Only verified positive deliveries prime the test cache. Repeat each case immediately with a distinct session. Assert the full expected body or silence on both passes.
+Run node bench/jev-router/replay.mjs ../branch-pair.jsonl with the original paired recording after build. In the original experiment the isolated plugin and loopback gateway sent full requests to a local test double. In that experiment, on misses it ranks final text, serializes progressive requests, checks byte count and replays recorded answers by task ID. Matching length does not establish payload identity. Only verified positive deliveries prime the test cache. Repeat each case immediately with a distinct session. Assert the full expected body or silence on both passes.
 
 On 2026-12-15 local miss overhead was 2.15 ms median and 4.18 ms p95 without cloud time. Exact repeats were 1.84 ms median and 3.04 ms p95 with 60/60 under 20 ms. Fixed order, hot process and identical public inputs. No estimate of organic hit rate or live miss latency. Next require independent unseen workflows, measured repeat frequency and real invalidation signals for authorization, catalog, corrections and model changes before production reuse. No semantic reuse or persistent prompt storage.
 
@@ -212,3 +212,7 @@ One post-change replay with recorded V2 responses measured repeat p50 3.23 ms an
 ### Pending skill edits
 
 Gateway hints now compare referenced skill handles against the admitted view and check SKILL.md bytes and the resolved directory before delivery. A mismatch suppresses the response and a detected disk change expires the vault scan. Editing and removing SKILL.md while the isolated model waited failed four controls before this change and passed afterward. This check covers referenced skills, not resource-only changes or an atomic snapshot of every vault file.
+
+### Integrated replay
+
+The current replay.mjs enables progressive and reuse on disposable gateways. The model double compares state and both choice lists with the experimental implementation and serves recorded answers. Exact positive repeats must bypass the model. Neutral requests are evaluated afresh. Run after building with the original paired recording as the first argument. The timing excludes network inference and does not establish a real-world hit rate.
