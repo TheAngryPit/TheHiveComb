@@ -73,3 +73,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting an issue, running the npm c
 ## License
 
 [MIT](LICENSE)
+
+[Search, audit and import skill libraries from the CLI](docs/library.md)

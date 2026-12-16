@@ -72,8 +72,7 @@ async function stopBackground(gatewayDir: string): Promise<Background> {
   }
   if (whose === "other_gateway") return { state: "not_ours", pid };
   try { process.kill(pid, "SIGTERM"); } catch { }
-  for (let i = 0; i < 100 && !(await exited(pid)); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-  if (!(await exited(pid))) return { state: "did_not_stop", pid };
+  if (!await waitForExit(() => exited(pid))) return { state: "did_not_stop", pid };
   await forget();
   return { state: "stopped", pid };
 }
@@ -86,4 +85,12 @@ export async function stopGateway(options: Pick<AutostartOptions, "gatewayDir" |
   if (background.state === "did_not_stop") return { status: "unavailable", reason: "gateway_did_not_stop", ...both };
   if (background.state === "unverifiable") return { status: "unavailable", reason: "process_identity_unreadable", ...both };
   return { status: "ok", reason: background.state === "stopped" || autostart.reason === "autostart_disabled" ? "gateway_stopped" : "nothing_to_stop", ...both };
+}
+
+export async function waitForExit(check: () => Promise<boolean>): Promise<boolean> {
+  for (let i = 0; i <= 100; i += 1) {
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (await check()) return true;
+  }
+  return false;
 }

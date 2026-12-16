@@ -262,3 +262,23 @@ test('large vault shortlisting is a set-only opt-in and reconfiguration without 
     assert.equal(cli([...base, 'show']).body.preload.shortlist, undefined);
   });
 });
+
+test('compact preload keeps descriptions in state, delivers the skill and rolls back through the CLI', async () => {
+  await withGateway({ answer: sure, preload: true }, async env => {
+    const set = ['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--key-file', env.keyFile, '--base-url', env.model.url];
+    assert.equal(cli([...set, '--compact']).exit, 0);
+    assert.equal((await readPreloadConfig(env.gatewayDir))?.compact, true);
+    const reply = await env.hint({ message: prompt, run: 'compact' }, 'openclaw');
+    assert.equal(reply.why, 'preload');
+    assert.ok(reply.text.endsWith(alphaBody));
+    assert.equal(env.model.seen.length, 1);
+    const { state, questions } = env.model.seen[0]!.body;
+    assert.equal(state.skills['alpha-design'].not_for, 'backend work.');
+    assert.equal(questions.pick_a.criteria['alpha-design'], 'alpha-design');
+    assert.deepEqual(Object.keys(questions.pick_b.criteria), ['beta-security','alpha-design']);
+    assert.equal(cli(set).exit, 0);
+    assert.equal((await readPreloadConfig(env.gatewayDir))?.compact, undefined);
+    await env.hint({ message: prompt, run: 'original' }, 'openclaw');
+    assert.deepEqual(env.model.seen[1]!.body.questions.pick_a.criteria['alpha-design'], state.skills['alpha-design']);
+  });
+});

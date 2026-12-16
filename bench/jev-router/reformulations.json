@@ -1,0 +1,242 @@
+[
+  {
+    "id": "t01",
+    "prompt": "Diagnose web request latency across backend queries and downstream service dependencies"
+  },
+  {
+    "id": "t03",
+    "prompt": "Prepare an operational handoff with alerts, ticket status, mitigations, and expiring certificate risks"
+  },
+  {
+    "id": "t04",
+    "prompt": "Diagnose and eliminate order dependent flaky tests in continuous integration suites"
+  },
+  {
+    "id": "t05",
+    "prompt": "Threat model a customer supplied cloud storage integration before implementation"
+  },
+  {
+    "id": "t06",
+    "prompt": "Write customer release notes describing new features, improvements, and announced breaking changes"
+  },
+  {
+    "id": "t08",
+    "prompt": "Incrementally enable TypeScript strict mode across a large codebase without stopping feature delivery"
+  },
+  {
+    "id": "t09",
+    "prompt": "Write a batched, low locking data correction migration with audit preservation and resumability"
+  },
+  {
+    "id": "t10",
+    "prompt": "Triage pull request review feedback, resolve actionable comments, and respond to disputed design concerns"
+  },
+  {
+    "id": "t11",
+    "prompt": "Normalize and validate a malformed CSV data file for a one time import"
+  },
+  {
+    "id": "t13",
+    "prompt": "Diagnose Kubernetes container OOMKilled restarts using resource limits, memory profiling, and pod events"
+  },
+  {
+    "id": "t14",
+    "prompt": "Choose a message queue through structured requirements analysis, tradeoff comparison, and migration cost assessment"
+  },
+  {
+    "id": "t15",
+    "prompt": "Centralize application secrets across development, staging, and production with secure rotation practices"
+  },
+  {
+    "id": "t17",
+    "prompt": "Map a minified production JavaScript stack trace to original source using source maps"
+  },
+  {
+    "id": "t18",
+    "prompt": "Migrate a PostgreSQL text column to an enum safely while live jobs continue writing"
+  },
+  {
+    "id": "t19",
+    "prompt": "Reduce noisy on call alerts through actionable thresholds, deduplication, routing, and alert review"
+  },
+  {
+    "id": "t20",
+    "prompt": "Write a pull request description for a tested feature change with scope and impact"
+  },
+  {
+    "id": "t22",
+    "prompt": "Draft an empathetic customer specific incident explanation with impact, cause, and remediation"
+  },
+  {
+    "id": "t23",
+    "prompt": "Plan a staged Express major version upgrade across middleware, routing, and error handling"
+  },
+  {
+    "id": "t24",
+    "prompt": "Define service level indicators and objectives from existing metrics to measure API reliability"
+  },
+  {
+    "id": "t25",
+    "prompt": "Publish a software package release manually with versioning, changelog, tag, and clean build checks"
+  },
+  {
+    "id": "t27",
+    "prompt": "Improve user facing error messages with clear, actionable language for validation and payment failures"
+  },
+  {
+    "id": "t28",
+    "prompt": "Interpret a Java transaction stack trace and diagnose lifecycle errors after a release"
+  },
+  {
+    "id": "t29",
+    "prompt": "Write open source contributor guidelines covering workflow, tests, commit conventions, and target branches"
+  },
+  {
+    "id": "t30",
+    "prompt": "Estimate feature delivery time from scoped requirements and communicate assumptions to leadership"
+  },
+  {
+    "id": "t32",
+    "prompt": "Write integration tests against a real database to catch schema and migration compatibility failures"
+  },
+  {
+    "id": "t33",
+    "prompt": "Roll out a feature flag experiment gradually while monitoring conversion and defining rollback criteria"
+  },
+  {
+    "id": "t34",
+    "prompt": "Prepare advance customer communication for a planned feature deprecation and removal deadline"
+  },
+  {
+    "id": "t36",
+    "prompt": "Document and train on webhook timeout diagnosis, failover procedures, and on call recovery steps"
+  },
+  {
+    "id": "t37",
+    "prompt": "Analyze A/B test conversion results for statistical significance before declaring a winning variant"
+  },
+  {
+    "id": "t38",
+    "prompt": "Diagnose timezone and date boundary bugs caused by storing local dates as timestamps"
+  },
+  {
+    "id": "t40",
+    "prompt": "Plan a low downtime MySQL to PostgreSQL migration across services with validation and cutover steps"
+  },
+  {
+    "id": "t41",
+    "prompt": "Review a pull request after revisions for correctness, regressions, and unresolved implementation risks"
+  },
+  {
+    "id": "t43",
+    "prompt": "Implement low locking database retention using partitioning and automated time based archival or deletion"
+  },
+  {
+    "id": "t44",
+    "prompt": "Diagnose self hosted CI runner disk exhaustion and safely reclaim workspace and cache storage"
+  },
+  {
+    "id": "t45",
+    "prompt": "Write an architecture decision record documenting queue selection rationale, alternatives, and consequences"
+  },
+  {
+    "id": "t47",
+    "prompt": "Prepare software internationalization and localization for languages, currencies, and regional date formats"
+  },
+  {
+    "id": "t48",
+    "prompt": "Review authentication and authorization changes for password reset and administrator impersonation security vulnerabilities"
+  },
+  {
+    "id": "t49",
+    "prompt": "Write a major SDK migration guide with breaking changes, before and after examples, and upgrade steps"
+  },
+  {
+    "id": "t51",
+    "prompt": "Facilitate a blameless retrospective to identify systemic causes, learning, and actionable follow up improvements"
+  },
+  {
+    "id": "t52",
+    "prompt": "Write unit tests for a pure database connection string parser, including invalid input cases"
+  },
+  {
+    "id": "t53",
+    "prompt": "Triage transitive dependency vulnerability alerts and remove or upgrade affected packages safely"
+  },
+  {
+    "id": "t55",
+    "prompt": "Break a large pull request into reviewable dependent changes that can be merged incrementally"
+  },
+  {
+    "id": "t56",
+    "prompt": "Draft a prompt customer status update for an active regional authentication outage"
+  },
+  {
+    "id": "t57",
+    "prompt": "Automate recurring queue recovery and worker restart operations with safe retries and monitoring"
+  },
+  {
+    "id": "t59",
+    "prompt": "Build a secure, small, efficient Django container image using nonroot execution and dependency caching"
+  },
+  {
+    "id": "t60",
+    "prompt": "Contain an exposed AWS access key by revoking credentials, assessing use, and rotating secrets"
+  },
+  {
+    "id": "t61",
+    "prompt": "Query promotional purchase cohorts for repeat orders within a defined period using relational data"
+  },
+  {
+    "id": "t63",
+    "prompt": "Design a sustainable small team on call rotation across time zones with fair escalation coverage"
+  },
+  {
+    "id": "t64",
+    "prompt": "Automate a reproducible software release pipeline with versioning, changelog, tags, and clean workspace checks"
+  },
+  {
+    "id": "t65",
+    "prompt": "Instrument services with structured logs, metrics, and traces to diagnose cross service incidents"
+  },
+  {
+    "id": "t67",
+    "prompt": "Decompose a product epic into independently deliverable engineering tickets with dependencies and acceptance criteria"
+  },
+  {
+    "id": "t68",
+    "prompt": "Rewrite troubleshooting documentation in plain language with clear, direct user actions"
+  },
+  {
+    "id": "t69",
+    "prompt": "Design a self service customer data import workflow with spreadsheet validation and error correction"
+  },
+  {
+    "id": "t71",
+    "prompt": "Audit stale feature flags and safely remove completed flags and obsolete conditional code"
+  },
+  {
+    "id": "t72",
+    "prompt": "Optimize a slow SQL join with leading wildcard filtering using indexing, schema, and query plan analysis"
+  },
+  {
+    "id": "t73",
+    "prompt": "Assess public SDK changes for source compatibility, semantic versioning, and release risk"
+  },
+  {
+    "id": "t75",
+    "prompt": "Write a blameless incident postmortem with timeline, root cause, lessons, and assigned follow up actions"
+  },
+  {
+    "id": "t76",
+    "prompt": "Migrate a legacy JavaScript folder with JSDoc to TypeScript while preserving build compatibility"
+  },
+  {
+    "id": "t77",
+    "prompt": "Triage an active database replica disk usage alert by checking capacity, growth, replication, and mitigation"
+  },
+  {
+    "id": "t79",
+    "prompt": "Write a project README explaining purpose, installation, quickstart, and first contribution steps"
+  }
+]
