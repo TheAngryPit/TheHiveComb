@@ -238,3 +238,10 @@ test('stop also unloads the login agent when launchd has it', { skip: process.pl
   assert.equal(await exists(plist), false, 'the login agent file is gone');
   assert.equal(await exists(path.join(machine.scratch, 'loaded')), false, 'launchd no longer has the job');
 });
+
+test('a confirmed exit is final even if the pid becomes visible again', async () => {
+  const { waitForExit } = await import('../src/gateway/stop.js');
+  let checks = 0;
+  assert.equal(await waitForExit(async () => ++checks === 2), true);
+  assert.equal(checks, 2);
+});

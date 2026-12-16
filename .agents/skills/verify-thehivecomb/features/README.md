@@ -35,7 +35,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Init](./init.md) covers `thehivecomb init`: the sample vault, the background gateway, connecting Claude Code and Codex, reporting OpenClaw and Hermes, the loading check, the dry run, the second run and the errors.
 - [Install on each host](./install-hosts.md) covers `v2 gateway install` and `uninstall` for Claude Code, Codex, OpenClaw and Hermes: preview, apply, receipt, refusal of a second install, and revocation.
 - [Vault over MCP](./gateway-vault-mcp.md) covers enrolling a harness, serving the vault, token auth, the transport guards, and MCP search, describe, load, read_resource and catalog, plus the usage count they leave.
-- [Hint records and stats](./hint-usage.md) covers hint_record including `skipped`, `hint --action stats`, and the no-key hint path.
+- [Hint records and stats](./hint-usage.md) covers hint_record including `skipped`, `hint --action stats`, finished-run replay, shadow ranking and the no-key hint path.
 - [Harness scope](./harness-scope.md) covers narrowing one enrolled harness to a subset of the vault.
 - [Usage text](./usage.md) covers the usage text and exit codes of a missing or unknown command, a missing `--json`, bad `init` options, `--help` and the `v2` family.
 - [Inventory](./inventory.md) covers the bounded snapshot `inventory --json` over the fixture roots and the empty `--no-default-roots` scan.

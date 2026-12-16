@@ -47,5 +47,38 @@ export default async function run(state) {
       ],
     };
   });
+  const gateway = (op, ...args) => cli(state, [op, "--gateway-dir", state.gateway_dir, "--harness-id", state.harness_id, ...args]);
+  await rec.step("finished-without-load", "MCP run_finished and CLI replay", async () => {
+    const run = "verify-" + Date.now();
+    const before = gateway("replay", "--run-id", run);
+    const receipt = await rpc(state, "theangryskills/run_finished", { run, session_id: "verify" });
+    let after;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      after = gateway("replay", "--run-id", run);
+      if (after.json?.finished) break;
+      await sleep(100);
+    }
+    return {
+      input: { run, harness: state.harness_id },
+      output: { before, receipt, after },
+      checks: [
+        ["unknown before finish", before.json?.reason === "run_not_found"],
+        ["finish acknowledged", receipt.result?.status === "ok"],
+        ["same harness and run", after.json?.finished?.harness === state.harness_id && after.json?.finished?.run_id === run],
+        ["no invented activation", after.json?.activations?.length === 0],
+      ],
+    };
+  });
+  await rec.step("shadow", "CLI shadow", async () => {
+    const result = gateway("shadow");
+    return {
+      input: result.command,
+      output: result,
+      checks: [
+        ["same harness", result.json?.harness_id === state.harness_id],
+        ["rank comparison", result.json?.reason === "shadow_ranked" && Array.isArray(result.json.current?.rows) && Boolean(result.json.comparison)],
+      ],
+    };
+  });
   return rec.finish();
 }

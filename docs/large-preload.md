@@ -13,3 +13,7 @@ With `--shortlist`, the gateway ranks only the skills already visible to that ha
 Shortlisting fails closed when no non-stopword metadata matches or when equal scores straddle the 200-item boundary. In either case preload sends no request and the normal harness hint path continues. Results can be approximate: a skill whose name and description share no meaningful words with the request will not be considered. Libraries with 200 or fewer visible skills retain their prior request and ordering, whether or not shortlisting is enabled.
 
 The shortlist is calculated after harness visibility and permission filtering. It does not expand the skills a router may choose, add a model call, or make preload opt-in automatically. Preload remains off unless its existing `preload.json` configuration has been explicitly set.
+
+## Compact cloud requests
+
+Append `--compact` to the usual `preload --action set` command to keep full descriptions in state and repeat only the names in both choice lists. The router receives the same eligible skills and uses the same decision thresholds. This still sends the request and visible descriptions to the configured endpoint. To roll back, repeat the set command with the same key, model, base URL and shortlist settings, omitting `--compact`. Setting configuration replaces the previous settings. Existing installations remain unchanged.

@@ -126,6 +126,21 @@ export default async function run(state) {
       checks: [["a name in other case resolves to the same handle", r.result?.handle === loaded?.handle], ["and returns the same body", r.result?.body === loaded?.body]],
     };
   });
+  for (const [label, prefix] of [["dollar", "$"], ["slash", "/"]]) {
+    await rec.step("shortcut-" + label, "MCP tool load", async () => {
+      const name = prefix + "verify-landing-typography";
+      const exact = await tool(state, "load", { name });
+      const missing = await tool(state, "load", { name: name + "-missing" });
+      return {
+        input: [name, name + "-missing"],
+        output: { exact, missing },
+        checks: [
+          ["same body and handle", Boolean(loaded?.body) && exact.result?.body === loaded.body && exact.result?.handle === loaded.handle],
+          ["no substitution for a miss", missing.result?.status === "not_found" && !missing.result.body && !missing.result.closest],
+        ],
+      };
+    });
+  }
   await rec.step("read-resource", "MCP tool read_resource", async () => {
     const r = await tool(state, "read_resource", { handle: resource });
     return { input: "read_resource {handle}", output: r, checks: [["returns the file's canary text", JSON.stringify(r.result).includes("CANARY-GUIDE-TEXT-7f3a")]] };

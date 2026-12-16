@@ -52,6 +52,19 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (command === "advise" || command === "audit" || command === "import") {
+    try {
+      const result = command === "import"
+        ? await (await import("./vault/import.js")).importSkill(rest)
+        : await (await import("./vault/advisor.js")).advisor(command, rest);
+      process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      return 0;
+    } catch (error) {
+      process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n");
+      return 1;
+    }
+  }
+
   if (command === "init") {
     const { runInit } = await import("./init.js");
     return runInit(rest);
@@ -393,6 +406,11 @@ function parseHandoffArgs(argv: string[]): ParsedHandoffArgs {
 const usage = [
   "Usage: thehivecomb init [--dry-run] [--json] [--vault-root <dir>] [--gateway-dir <dir>] [--port <n>]",
   "         Start the gateway, make a sample vault if you have none, connect Claude Code and Codex, and prove a skill loads.",
+  "       thehivecomb advise <query> [--native-root <dir>] [--vault-root <dir>]",
+  "       thehivecomb audit [--native-root <dir>] [--vault-root <dir>]",
+  "         Choose at least one root. Advice and audit are read-only.",
+  "       thehivecomb import <folder|skills:owner/repo|clawhub:slug> --vault-root <dir> [--skill <name>] [--apply]",
+  "         Preview by default. Only --apply may fetch or write a skill.",
   "       thehivecomb bench doctor | run | report <run-dir> | suite",
   "         Measure whether an agent finds and loads the right skill, across ways of serving the same skills: run `thehivecomb bench --help`.",
   "       thehivecomb v2 gateway <operation> --gateway-dir <dir> --json [flags]",

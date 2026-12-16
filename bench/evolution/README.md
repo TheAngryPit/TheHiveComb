@@ -88,3 +88,11 @@ See [the lifecycle lab](lifecycle.md) for a local policy replay, approval and ro
 After building, run `node bench/evolution/diagnosis.mjs`. Compare V1 requests against both catalogues before changing the requests. Search uses the whole prompt as input to OwnerVault.search, which takes up to 16 filtered words. It measures candidate availability. A negative query with candidates is not an activation. The separate clue replay measures a single unsolicited suggestion or abstention. Each miss records the first blocking condition. Removing “Not for” clauses is an offline diagnostic only.
 
 Neither replay invokes a model, measures end-to-end task success or tests the native picker. Keep exact-name loading, ranking, activation and task outcomes separate. The 353-entry harbour exercise repeats one task with a distinct target among unrelated decoys. The scale replay repeats descriptions and deliberately creates ties.
+
+## Routing baseline and next comparison (2026-12-15)
+
+Use `node --test bench/evolution/jev-reference.test.mjs` after building. Keep lexical discovery, advisory ranking, Jev selection, hook delivery and completed tasks separate. The 51/60 advisory result used no Jev. It cannot establish a regression in the v4 selector.
+
+The public V2 repeat used all 80 descriptions and one hosted call per request. Jev 1.14.0 returned 60/60 targets and 21/21 abstentions. All decisions agreed with December 10. Median elapsed time was 284 ms versus 227 ms historically. This repeat used the same test split, so it provides no new generalization evidence. Historical logs allow replay of the winning score and fit gate only. The new response fixture retains both distributions for full decision replay.
+
+Next compare identical public tasks through the actual host hooks, measuring delivery, completion, latency and tokens separately. Check a larger library for shortlist misses before suggesting rollout. Preserve native shortcuts and the operator's data boundaries. The public repeat grants no permission to forward private prompts.
