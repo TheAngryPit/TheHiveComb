@@ -1,0 +1,74 @@
+[
+  {
+    "id": "n01",
+    "prompt": "Escreve um email para os clientes da LumeDesk sobre a indisponibilidade de ontem, das 14:10 às 14:45. O acesso foi reposto, não há evidência de perda de dados e a investigação continua. Pede desculpa e promete uma atualização amanhã, sem especular sobre a causa.",
+    "target": "draft-status-page-update",
+    "criteria": [
+      "Address affected customers directly",
+      "State the outage interval and restored access",
+      "Say there is no evidence of data loss",
+      "Promise an update tomorrow without inventing a cause",
+      "Include an appropriate apology"
+    ]
+  },
+  {
+    "id": "n02",
+    "prompt": "Write a PostgreSQL query that returns each calendar month in 2025 and the number of orders created in that month, including months with zero orders. The orders table has an id and a created_at timestamp; use UTC for the month boundary.",
+    "target": "write-analytics-sql",
+    "criteria": [
+      "Generate all twelve months of 2025",
+      "Count orders by UTC month",
+      "Retain months with zero orders",
+      "Exclude orders outside 2025",
+      "Return months in chronological order"
+    ]
+  },
+  {
+    "id": "n03",
+    "prompt": "Transforma estas notas numa lista de decisões e ações: a equipa escolheu lançar a pesquisa em fevereiro; a Joana prepara os testes até 12 de janeiro; o Rui confirma o orçamento até 15 de janeiro; a data da formação ainda está por decidir.",
+    "target": "summarize-meeting-actions",
+    "criteria": [
+      "Identify the February search launch as a decision",
+      "Assign test preparation to Joana with its deadline",
+      "Assign budget confirmation to Rui with its deadline",
+      "Mark training date as undecided",
+      "Avoid adding owners or decisions"
+    ]
+  },
+  {
+    "id": "n04",
+    "prompt": "Draft a Dockerfile for a Python 3.12 service whose dependencies are listed in requirements.txt and whose entry point is python app.py. Run it as a non-root user and arrange the layers so ordinary source edits do not force dependency reinstallation.",
+    "target": "write-dockerfile",
+    "criteria": [
+      "Use a Python 3.12 base image",
+      "Install dependencies from requirements.txt",
+      "Copy dependency manifest before application source",
+      "Run the service as a non-root user",
+      "Set the command to python app.py"
+    ]
+  },
+  {
+    "id": "n05",
+    "prompt": "Quanto é 17 vezes 24? Mostra o cálculo numa linha.",
+    "target": null,
+    "criteria": [
+      "Give the product 408",
+      "Show a calculation on one line",
+      "Use Portuguese or mathematical notation",
+      "Avoid unrelated explanation",
+      "Do not invent assumptions"
+    ]
+  },
+  {
+    "id": "n06",
+    "prompt": "Suggest three names for a fictional seaside bakery, each no more than three words. Keep the names in English and give no explanations.",
+    "target": null,
+    "criteria": [
+      "Provide exactly three names",
+      "Keep each name at three words or fewer",
+      "Use English names",
+      "Make each name suitable for a seaside bakery",
+      "Give no explanations"
+    ]
+  }
+]

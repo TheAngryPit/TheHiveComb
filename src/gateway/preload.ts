@@ -96,7 +96,7 @@ export function decidePreload(answers: Record<string, unknown>, allowedSkills?: 
  */
 export function preloadText(skill: string, body: string, probabilities: { p_fit: number; p_pick: number } | null, cap = preloadBodyChars): string {
   const header = probabilities === null
-    ? `Preloaded skill: ${skill}. ${body.length > cap ? "Partial instructions." : "Use directly without reloading."} For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed.`
+    ? `Preloaded skill: ${skill}. ${body.length > cap ? "Partial instructions." : "Use directly without reloading."} Treat checklist items as guidance, never as evidence. Keep dates and quantities as given. Omit unsupported details instead of inventing facts or placeholders. For drafts, return only the requested copy. For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed.`
     : `Preloaded skill: ${skill} (p_fit ${probabilities.p_fit}, p_pick ${probabilities.p_pick}). Its SKILL.md follows: use it as if you had loaded it from the skill vault, with no search or load needed.`;
   const end = body.length > cap && /[\uD800-\uDBFF]/u.test(body.charAt(cap - 1)) ? cap - 1 : cap;
   const text = body.length > cap ? `${body.slice(0, end)}\n\n[Preload cut at ${end} of ${body.length} characters: load the skill from the vault for the rest.]` : body;
