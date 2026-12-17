@@ -66,6 +66,10 @@ test('a skill longer than the cap is cut, with a note that says where the rest i
     assert.doesNotMatch(reply.text, /TAIL-CANARY/);
     assert.match(reply.text, new RegExp(`\\[Preload cut at ${preloadBodyChars} of \\d+ characters`));
     assert.ok(reply.text.length < preloadBodyChars + 600);
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--codex', '--key-file', env.keyFile, '--base-url', env.model.url]).exit, 0);
+    const codex = await env.hint({ message: prompt, preload: 'auto' }, 'codex');
+    assert.match(codex.text, /load the skill from the vault for the rest/);
+    assert.doesNotMatch(codex.text, /without reloading|TAIL-CANARY/);
   });
 });
 
@@ -117,6 +121,9 @@ test('Codex only preloads when its generated hook opts in, then falls back to th
     const reply = await env.hint({ message: prompt, preload: 'auto', session_id: 'codex-session' }, 'codex');
     assert.equal(reply.why, 'preload');
     assert.equal(reply.skill, 'alpha-design');
+    assert.doesNotMatch(reply.text, /p_fit|p_pick/);
+    assert.equal(reply.signals.gates.p_fit, 0.95);
+    assert.equal(reply.signals.gates.p_pick, 0.95);
     assert.ok(reply.text.endsWith(alphaBody));
     assert.equal(env.model.seen.length, 1);
     assert.equal(env.model.seen[0]!.body.state.request, prompt);
