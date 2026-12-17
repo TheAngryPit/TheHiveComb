@@ -53,6 +53,12 @@ export type PreloadRow = {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
+const underspecifiedReview = (message: string): boolean => {
+  const request = message.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+  return /^(?:revê|reveja|revisa) (?:isto|isso|este|esta|este assunto|esta coisa)[.!? ]*$/u.test(request)
+    || /^review (?:this|it|that)[.!? ]*$/u.test(request);
+};
+
 export function buildPreloadRequest(message: string, skills: PreloadSkill[], compact = false) {
   const options = (list: PreloadSkill[]) => Object.fromEntries(list.map((skill) => [skill.name, structuredDescription(skill.full)]));
   const descriptions = options(skills);
@@ -188,6 +194,7 @@ export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]):
 export async function answerPreload(message: string, skills: PreloadSkill[], bodyOf: (name: string) => string | null, config: PreloadConfig,
   options: { signal: AbortSignal; fetchImpl?: typeof fetch; seen?: Seen } & Routing): Promise<PreloadOutcome> {
   if (skills.length === 0) return { status: "no", why: "no_skills", p_fit: null, p_pick: null };
+  if (underspecifiedReview(message)) return { status: "no", why: "undecided_fit", p_fit: null, p_pick: null };
   let candidates = skills;
   if (skills.length > preloadMaxSkills) {
     if (config.shortlist !== true) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
