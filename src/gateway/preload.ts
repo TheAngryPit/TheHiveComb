@@ -21,6 +21,9 @@ export const preloadThresholds = { fit: 0.7, noFit: 0.3, pick: 0.7 } as const;
 export const preloadBodyChars = 8_000;
 export const preloadBudgetMs = 3_500;
 export const preloadMaxSkills = 200;
+const preloadReuseTtlMs = 60_000;
+const codexNoFitReuseTtlMs = 10 * 60_000;
+const preloadReuseMaxEntries = 128;
 const defaultModel = "jev-latest";
 
 const pickInstructions = "Which of these skills is made for the work that `request` asks for?";
@@ -170,6 +173,8 @@ export async function removePreloadConfig(gatewayDir: string): Promise<boolean> 
 const failure = (error: unknown) => (error instanceof Error && /^hint_[a-z_]+$/.test(error.message) ? error.message : "preload_failed");
 
 const metadataTokens = (text: string): Set<string> => new Set(words(text));
+const codexNoFitLongReuseAllowed = (config: PreloadConfig, providerModel: string | null): boolean =>
+  config.reuse === true && /^jev-\d+\.\d+\.\d+$/.test(config.model) && providerModel === config.model;
 
 /**
  * For an explicitly opted-in oversized library, rank only the visible skill name and description. No SKILL.md body or model is
@@ -242,7 +247,8 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     decision = decidePreload(asked.result.answers, new Set(candidates.map(skill => skill.name)));
     model = asked.result.model;
     if (options.host === "codex" && message.length < hintMessageChars && decision.why === "no_fit" && id && routing && completeRejection(asked.result.answers, candidates)) {
-      options.stage?.(() => routing.put(id, decision, model));
+      const verifiedPinnedModel = codexNoFitLongReuseAllowed(config, asked.result.providerModel);
+      options.stage?.(() => routing.put(id, decision, model, verifiedPinnedModel ? codexNoFitReuseTtlMs : preloadReuseTtlMs));
     }
   }
   if (decision.skill === null) return { status: "no", ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
@@ -359,13 +365,23 @@ export class PreloadRouting {
   readonly index = new BranchIndex();
   private entries = new Map<string, { decision: PreloadDecision; model: string; until: number }>();
 
+  constructor(private readonly now: () => number = () => performance.now()) {}
+
   get(id: string) {
     const entry = this.entries.get(id);
-    return entry && performance.now() < entry.until ? entry : undefined;
+    if (!entry) return undefined;
+    if (this.now() >= entry.until) {
+      this.entries.delete(id);
+      return undefined;
+    }
+    return entry;
   }
 
-  put(id: string, decision: PreloadDecision, model: string) {
-    if (this.entries.size >= 128) this.entries.delete(this.entries.keys().next().value!);
-    this.entries.set(id, { decision, model, until: performance.now() + 60_000 });
+  put(id: string, decision: PreloadDecision, model: string, ttlMs = preloadReuseTtlMs) {
+    const now = this.now();
+    for (const [key, entry] of this.entries) if (now >= entry.until) this.entries.delete(key);
+    this.entries.delete(id);
+    if (this.entries.size >= preloadReuseMaxEntries) this.entries.delete(this.entries.keys().next().value!);
+    this.entries.set(id, { decision, model, until: now + ttlMs });
   }
 }
