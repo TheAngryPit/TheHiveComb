@@ -167,7 +167,11 @@ test('Codex hook delivers the skill body once and keeps the raw session local', 
     assert.equal(set.exit, 0);
     const text = context(await runHook(env, prompt));
     assert.match(text, /^Preloaded skill: alpha-design/);
-    assert.match(text, /# alpha-design/);
+    const [header, ...body] = text.split('\n\n');
+    assert.match(header!, /checklist items as guidance, never as evidence/);
+    assert.match(header!, /Keep dates and quantities as given/);
+    assert.match(header!, /return only the requested copy/);
+    assert.match(body.join('\n\n'), /# alpha-design/);
     assert.equal(await runHook(env, prompt), '');
     assert.equal(env.model.seen.length, 1);
     assert.doesNotMatch(JSON.stringify(env.model.seen), /fixture-must-not-leave/);
