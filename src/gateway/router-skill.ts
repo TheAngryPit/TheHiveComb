@@ -82,7 +82,7 @@ export type HintHook = { url: string; tokenFile: string; nodePath: string };
 export const legacyClaudePluginFiles = ["hooks/remind.sh"];
 
 const hintBudgetMs = 8_000;
-const hintMessageChars = 4_000;
+export const hintMessageChars = 4_000;
 
 function hintScript(reminder: string, hook: HintHook, codex = false): string {
   const imports = codex ? "closeSync, constants, fstatSync, openSync, readSync" : "readFileSync";

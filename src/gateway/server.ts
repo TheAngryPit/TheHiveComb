@@ -341,6 +341,10 @@ export async function startGateway(options: { gatewayDir: string; port: number }
               : { status: "error", reason: "skill_unreadable" };
           await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
           if (work.host === "codex" && final.status === "no" && ["no_fit", "already_seen", "already_preloaded"].includes(final.why)) {
+            if (final.why === "no_fit") {
+              if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
+              remember?.();
+            }
             return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: final.why, text: null } });
           }
         }

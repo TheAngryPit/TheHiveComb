@@ -1,4 +1,4 @@
-import type { HintCalls } from "./router-skill.js";
+import { hintMessageChars, type HintCalls } from "./router-skill.js";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,6 @@ export const hintConfigFile = "hint.json";
 const hostedOrigin = "https://api.typesafe.ai";
 const defaultModel = "jev-latest";
 const maxKeyBytes = 4096;
-const maxMessageChars = 4_000;
 const maxPreviousChars = 4_000;
 
 /** `base_url`: another System One server (an HTTPS origin, or a loopback one such as a local Kev); absent is TypeSafe's hosted API. */
@@ -187,7 +186,7 @@ export function parseHintRequest(params: unknown): HintRequest | null {
   if (typeof row.message !== "string" || !row.message.trim()) return null;
   const seen = row.seen && typeof row.seen === "object" && !Array.isArray(row.seen) ? row.seen as Record<string, unknown> : null;
   return {
-    message: row.message.slice(0, maxMessageChars),
+    message: row.message.slice(0, hintMessageChars),
     ...(typeof row.previous === "string" && row.previous.trim() ? { previous: row.previous.slice(-maxPreviousChars) } : {}),
     ...(seen ? { seen: { hinted: names(seen.hinted), loaded: names(seen.loaded) } } : {}),
     ...(runIdOf(row.session_id) ? { session: runIdOf(row.session_id) } : {}),
