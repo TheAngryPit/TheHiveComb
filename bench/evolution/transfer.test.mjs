@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { creation, experiment } from './transfer.mjs';
+import { creation, experiment, correctionTransfer } from './transfer.mjs';
 
 async function fixture(version, lane, parcel, arm) {
   const match = version.body.match(new RegExp(lane + ' use ([a-f0-9]+)'));
@@ -27,4 +27,11 @@ test('creation survives new inputs, suppresses duplicate drafts and rolls back',
   assert.equal(report.duplicates, 0);
   assert.equal(report.restored, true);
   assert.deepEqual(report.results.map(row => row.correct), [true, true]);
+});
+
+test('blind lexical correction retrieval rejects unsafe matches and exposes paraphrase misses', () => {
+  const rows = correctionTransfer();
+  assert.equal(rows.filter(row => row.baseline === row.expected).length, 7);
+  assert.equal(rows.filter(row => row.assisted === row.expected).length, 9);
+  assert.deepEqual(rows.filter(row => row.assisted !== row.expected).map(row => row.request), ['mark eastern shipment']);
 });

@@ -112,3 +112,43 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
   }
 }
+
+export function correctionTransfer() {
+  const training = [
+    { request: 'label east parcel', correction: 'east rule', skill: 'label', revision: 'r1', scope: 'codex' },
+    { request: 'label east package', correction: 'east rule', skill: 'label', revision: 'r1', scope: 'codex' },
+    { request: 'label west parcel', correction: 'west rule', skill: 'label', revision: 'r1', scope: 'codex' },
+    { request: 'label west package', correction: 'west rule', skill: 'label', revision: 'r1', scope: 'codex' },
+  ];
+  const tasks = [
+    { request: 'please label this east shipment', expected: 'east rule' },
+    { request: 'west label for a shipment', expected: 'west rule' },
+    { request: 'label east west parcel', expected: null },
+    { request: 'paint house blue', expected: null },
+    { request: 'label east parcel', revision: 'r2', expected: null },
+    { request: 'label east parcel', scope: 'other', expected: null },
+    { request: 'label east parcel', skill: 'review', expected: null },
+    { request: 'do not label east parcel', expected: null },
+    { request: "don't label east parcel", expected: null },
+    { request: 'mark eastern shipment', expected: 'east rule' },
+  ];
+  const words = text => new Set(text.toLowerCase().replace(/['’]/g, '').match(/[a-z]+/g) ?? []);
+  function retrieve(request, records, scope, revision, skill) {
+    const query = words(request);
+    if (['not', 'never', 'dont'].some(word => query.has(word))) return null;
+    const scores = new Map();
+    for (const row of records) {
+      if (row.scope !== scope || row.revision !== revision || row.skill !== skill) continue;
+      const tokens = words(row.request);
+      const score = [...tokens].filter(token => query.has(token)).length / tokens.size;
+      scores.set(row.correction, Math.max(scores.get(row.correction) ?? 0, score));
+    }
+    const ranked = [...scores].sort((a, b) => b[1] - a[1]);
+    return ranked[0]?.[1] >= 0.66 && (ranked[1]?.[1] ?? 0) < ranked[0][1] ? ranked[0][0] : null;
+  }
+  return tasks.map(({ expected, ...task }) => {
+    const scope = task.scope ?? 'codex', revision = task.revision ?? 'r1', skill = task.skill ?? 'label';
+    return { ...task, expected, baseline: retrieve(task.request, [], scope, revision, skill),
+      assisted: retrieve(task.request, training, scope, revision, skill) };
+  });
+}
