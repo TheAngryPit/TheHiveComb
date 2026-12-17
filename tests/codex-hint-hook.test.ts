@@ -159,6 +159,21 @@ test('Codex hook: the installed command renders the real gateway hint with Codex
   });
 });
 
+test('Codex hook delivers the skill body once and keeps the raw session local', async () => {
+  await withEnv({ model: { pick: 'alpha-design', anyFits: 0.99, p: 0.99 } }, async (env) => {
+    assert.ok(env.model);
+    const set = cli(['preload', '--codex', '--gateway-dir', env.gateway, '--action', 'set', '--key-file',
+      path.join(env.base, 'fixture-model.key'), '--base-url', env.model.url, '--progressive', '--reuse']);
+    assert.equal(set.exit, 0);
+    const text = context(await runHook(env, prompt));
+    assert.match(text, /^Preloaded skill: alpha-design/);
+    assert.match(text, /# alpha-design/);
+    assert.equal(await runHook(env, prompt), '');
+    assert.equal(env.model.seen.length, 1);
+    assert.doesNotMatch(JSON.stringify(env.model.seen), /fixture-must-not-leave/);
+  });
+});
+
 test('Codex hook: an explicit quiet decision exits 0 without output', async () => {
   await withEnv({ model: { isTask: 0.05 } }, async (env) => {
     assert.equal(await runHook(env, 'thanks!'), '');
@@ -299,7 +314,7 @@ test('Codex hook: a legacy receipt without hook metadata still uninstalls', asyn
   });
 });
 
-test('Codex hook: only a bounded prompt and fixed trigger leave the hook; malformed replies fall back', async () => {
+test('Codex hook: bounds the prompt and pseudonymizes session identity; malformed replies fall back', async () => {
   let received: unknown;
   const listener = await listen((request, response) => {
     let body = '';
@@ -315,7 +330,9 @@ test('Codex hook: only a bounded prompt and fixed trigger leave the hook; malfor
     await withEnv({ port: listener.port }, async (env) => {
       const input = prompt + 'x'.repeat(6_000);
       checkReminder(await runHook(env, input));
-      assert.deepEqual(received, { jsonrpc: '2.0', id: 1, method: 'theangryskills/hint', params: { message: input.slice(0, 4_000), trigger: 'user' } });
+      const session = record(record(received).params).session_id;
+      assert.match(String(session), /^[a-f0-9]{64}$/);
+      assert.deepEqual(received, { jsonrpc: '2.0', id: 1, method: 'theangryskills/hint', params: { message: input.slice(0, 4_000), trigger: 'user', preload: 'auto', session_id: session } });
     });
   } finally {
     await listener.close();
@@ -333,7 +350,7 @@ test('Codex shortcut takes precedence over a competing hint', async () => {
 test('Codex picker links anywhere in the request stay native and never go to the hint model', async () => {
   await withEnv({ model: { pick: 'beta-audit' } }, async (env) => {
     const picked = '[$alpha-design](/Example Folder/skills/alpha-design/SKILL.md)';
-    for (const prompt of [picked, 'Review with ' + picked, 'Use ' + picked + ' before merging']) {
+    for (const prompt of ['[$pstack:pstack-control-cli](/Example Folder/pstack-control-cli/SKILL.md)', picked, 'Review with ' + picked, 'Use ' + picked + ' before merging']) {
       assert.equal(await runHook(env, prompt), '');
     }
     assert.equal(env.model?.seen.length, 0);

@@ -29,7 +29,7 @@ const anyCriteria = {
   false: "`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for.",
 };
 
-export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true; compact?: true; portuguese?: true; reuse?: true; progressive?: true };
+export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true; compact?: true; portuguese?: true; reuse?: true; progressive?: true; codex?: true };
 export type PreloadSkill = { category?: string; name: string; full: string };
 export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
@@ -52,6 +52,12 @@ export type PreloadRow = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const round = (value: number) => Math.round(value * 1000) / 1000;
+
+const underspecifiedReview = (message: string): boolean => {
+  const request = message.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+  return /^(?:revê|reveja|revisa) (?:isto|isso|este|esta|este assunto|esta coisa)[.!? ]*$/u.test(request)
+    || /^review (?:this|it|that)[.!? ]*$/u.test(request);
+};
 
 export function buildPreloadRequest(message: string, skills: PreloadSkill[], compact = false) {
   const options = (list: PreloadSkill[]) => Object.fromEntries(list.map((skill) => [skill.name, structuredDescription(skill.full)]));
@@ -127,19 +133,20 @@ export async function readPreloadConfig(gatewayDir: string): Promise<PreloadConf
   if (!isRecord(row) || (row.provider ?? "typesafe") !== "typesafe" || typeof row.key_file !== "string" || !path.isAbsolute(row.key_file)
     || (row.progressive !== undefined && row.progressive !== true)
     || (row.reuse !== undefined && row.reuse !== true)
+    || (row.codex !== undefined && row.codex !== true)
     || (row.portuguese !== undefined && row.portuguese !== true)
     || (row.compact !== undefined && row.compact !== true)
     || (row.shortlist !== undefined && row.shortlist !== true)) throw invalid();
   const model = typeof row.model === "string" && /^[A-Za-z0-9._-]{1,100}$/.test(row.model) ? row.model : defaultModel;
   const base = row.base_url === undefined ? undefined : originOf(row.base_url);
   if (base === null) throw invalid();
-  return { provider: "typesafe", model, key_file: row.key_file, ...(base === undefined ? {} : { base_url: base }), ...(row.progressive === true ? { progressive: true } : {}), ...(row.reuse === true ? { reuse: true } : {}), ...(row.portuguese === true ? { portuguese: true } : {}), ...(row.compact === true ? { compact: true } : {}), ...(row.shortlist === true ? { shortlist: true } : {}) };
+  return { provider: "typesafe", model, key_file: row.key_file, ...(base === undefined ? {} : { base_url: base }), ...(row.codex === true ? { codex: true } : {}), ...(row.progressive === true ? { progressive: true } : {}), ...(row.reuse === true ? { reuse: true } : {}), ...(row.portuguese === true ? { portuguese: true } : {}), ...(row.compact === true ? { compact: true } : {}), ...(row.shortlist === true ? { shortlist: true } : {}) };
 }
 
-export async function writePreloadConfig(gatewayDir: string, config: { model?: string; keyFile: string; baseUrl?: string; shortlist?: boolean; compact?: boolean; portuguese?: boolean; reuse?: boolean; progressive?: boolean }): Promise<PreloadConfig> {
+export async function writePreloadConfig(gatewayDir: string, config: { model?: string; keyFile: string; baseUrl?: string; shortlist?: boolean; compact?: boolean; portuguese?: boolean; reuse?: boolean; progressive?: boolean; codex?: boolean }): Promise<PreloadConfig> {
   const base = config.baseUrl === undefined ? undefined : originOf(config.baseUrl);
   if (base === null) throw new Error("preload_base_url_invalid");
-  const next: PreloadConfig = { provider: "typesafe", model: config.model ?? defaultModel, key_file: path.resolve(config.keyFile), ...(base === undefined ? {} : { base_url: base }), ...(config.progressive === true ? { progressive: true } : {}), ...(config.reuse === true ? { reuse: true } : {}), ...(config.portuguese === true ? { portuguese: true } : {}), ...(config.compact === true ? { compact: true } : {}), ...(config.shortlist === true ? { shortlist: true } : {}) };
+  const next: PreloadConfig = { provider: "typesafe", model: config.model ?? defaultModel, key_file: path.resolve(config.keyFile), ...(base === undefined ? {} : { base_url: base }), ...(config.codex === true ? { codex: true } : {}), ...(config.progressive === true ? { progressive: true } : {}), ...(config.reuse === true ? { reuse: true } : {}), ...(config.portuguese === true ? { portuguese: true } : {}), ...(config.compact === true ? { compact: true } : {}), ...(config.shortlist === true ? { shortlist: true } : {}) };
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(next.model)) throw new Error("preload_model_invalid");
   await readKey(next.key_file);
   const file = path.join(gatewayDir, preloadConfigFile);
@@ -188,6 +195,7 @@ export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]):
 export async function answerPreload(message: string, skills: PreloadSkill[], bodyOf: (name: string) => string | null, config: PreloadConfig,
   options: { signal: AbortSignal; fetchImpl?: typeof fetch; seen?: Seen } & Routing): Promise<PreloadOutcome> {
   if (skills.length === 0) return { status: "no", why: "no_skills", p_fit: null, p_pick: null };
+  if (underspecifiedReview(message)) return { status: "no", why: "undecided_fit", p_fit: null, p_pick: null };
   let candidates = skills;
   if (skills.length > preloadMaxSkills) {
     if (config.shortlist !== true) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
@@ -293,10 +301,11 @@ export function preloadedLedger(now: () => number = Date.now) {
  * The preload for one hint, or null when preload is off (no `preload.json`): then nothing is asked and nothing else changes. A config
  * that is there but cannot be read is an `error`, which falls back like any other.
  */
-export async function runPreload(input: Routing & { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
+export async function runPreload(input: Routing & { host?: string; gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
   const config = await readPreloadConfig(input.gatewayDir).catch((error: unknown) => (error instanceof Error ? error : new Error("preload_config_unreadable")));
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
+  if (input.host === "codex" && !config.codex) return null;
   return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen, routing: input.routing, stage: input.stage, scope: input.scope });
 }
 

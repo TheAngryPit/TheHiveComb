@@ -287,16 +287,20 @@ The gateway can match one vault load or reported native read to a decision withi
 
 ## Optional: skill preload (off by default)
 
-With gateway hints on, you can let the gateway put a skill's SKILL.md in the prompt itself when Jev is sure that one skill is made for the request (p_fit and p_pick both at least 0.7), so the agent has it before its turn. It is off until you set it, for Claude Code and OpenClaw only (Codex never preloads):
+With gateway hints on, you can let the gateway put a skill's SKILL.md in the prompt itself when Jev is sure that one skill is made for the request (p_fit and p_pick both at least 0.7), so the agent has it before its turn. It is off until you set it, for Claude Code and OpenClaw by default:
 
 ```sh
 ./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action set --key-file "$GATEWAY_DIR/typesafe.key"
 ./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action off
 ```
 
+For Codex, add `--codex` to the set command and install the updated Comb prompt hook. Review that hook in `/hooks` and check that it is enabled. Codex can retain a trusted hash for a disabled hook. This opts Codex clients on this gateway into sending up to 4,000 characters of each request and visible skill descriptions to the provider. Existing hooks do not request preload. To roll back, repeat the set command with your other flags and omit `--codex`. Native skill links bypass the hook. A confident rejection or an already delivered skill leaves the prompt alone.
+
 Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`.
 
 For more than 200 visible skills, preload skips the request by default. To allow one request using only matching metadata, see [large-library shortlisting](large-preload.md).
+
+To check automatic activation, submit a fresh, non-sensitive request in a new Codex thread. Look for a new row in the gateway's `preload.jsonl` matching the harness and the SHA-256 of the trimmed request (up to 4,000 characters). A `no` row records an abstention. A `preload` row records the gateway decision. Confirm delivery separately in the host trace or with a harmless instruction unique to the skill. A successful MCP search and load alone cannot establish that the hook ran.
 
 ### Check what loaded
 

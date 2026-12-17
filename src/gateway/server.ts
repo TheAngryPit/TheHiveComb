@@ -136,7 +136,7 @@ const correlation = (row: Record<string, unknown>) => ({
 const unknownRevision = { revision: null, revisionStatus: "unknown" } as const;
 
 const personStarted = (trigger: HintTrigger | null) => trigger === null || trigger === "user" || trigger === "manual";
-const preloadHosts = new Set(["claude", "openclaw"]);
+const preloadHosts = new Set(["claude", "openclaw", "codex"]);
 type Receipt = ReturnType<typeof correlation> & { evidence: Promise<Awaited<ReturnType<OwnerVault["revisionEvidence"]>>>; skill: VaultSkill; host: string; harness: string; agent: string | null; source: ActivationSource; run: string | null; toolCall: string | null };
 
 export type Gateway = { server: Server; port: number; close(): Promise<void> };
@@ -321,8 +321,9 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         const folders = new Map(work.skills.map((skill) => [skill.name, skill.folder]));
         let remember: (() => void) | undefined;
         const preloaded = preloadHosts.has(work.host) && personStarted(work.trigger) && !request.preloadSkip
+          && (work.host !== "codex" || request.preloadAuto === true)
           ? await runPreload({
-            gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen: request.seen, signal: AbortSignal.timeout(preloadBudgetMs),
+            host: work.host, gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen: request.seen, signal: AbortSignal.timeout(preloadBudgetMs),
             stage: commit => { remember = commit; }, routing, scope: JSON.stringify([work.harness, work.agent, work.generation, request.previous, request.seen]),
             bodyOf: (name) => work.skillOf(folders.get(name) ?? "")?.body.toString("utf8") ?? null,
           })
@@ -339,6 +340,9 @@ export async function startGateway(options: { gatewayDir: string; port: number }
             : repeated ? { status: "no", why: "already_preloaded", p_fit: preloaded.p_fit, p_pick: preloaded.p_pick }
               : { status: "error", reason: "skill_unreadable" };
           await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
+          if (work.host === "codex" && final.status === "no" && ["no_fit", "already_seen", "already_preloaded"].includes(final.why)) {
+            return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: final.why, text: null } });
+          }
         }
         if (preloaded?.status === "preload" && skill) {
           if (!await work.stillAuthorized()) return denied(response, 401, "token_required");

@@ -55,7 +55,7 @@ const usage = [
   "  thehivecomb v2 gateway replay --gateway-dir <dir> --harness-id <id> --run-id <id> --json",
   "  thehivecomb v2 gateway shadow --gateway-dir <dir> --harness-id <id> --json",
   "      Compare existing use ranking with completed, revision-aware evidence without changing live ranking.",
-  "  thehivecomb v2 gateway preload --gateway-dir <dir> --action set --key-file <path> [--shortlist] [--compact] [--progressive] [--portuguese] [--reuse] --json",
+  "  thehivecomb v2 gateway preload --gateway-dir <dir> --action set --key-file <path> [--shortlist] [--compact] [--progressive] [--codex] [--portuguese] [--reuse] --json",
   "      With --compact, send descriptions once in state and use skill names in both choice lists.",
   "      With --shortlist, libraries over 200 can send a filtered selection of skill metadata and the request to the configured router.",
   "Other operations: list, revoke, autostart-remove, hint, usage, scope, pins, assign, types, classify, index, skills.",
@@ -78,7 +78,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
     if (flags.has(flag)) return out("invalid_request", "duplicate_flag");
-    if (flag === "--json" || flag === "--apply" || flag === "--remote" || flag === "--progressive" || flag === "--portuguese" || flag === "--reuse" || flag === "--compact" || flag === "--shortlist") { flags.set(flag, "true"); continue; }
+    if (flag === "--json" || flag === "--apply" || flag === "--remote" || flag === "--codex" || flag === "--progressive" || flag === "--portuguese" || flag === "--reuse" || flag === "--compact" || flag === "--shortlist") { flags.set(flag, "true"); continue; }
     if (!valueFlags.includes(flag)) return out("invalid_request", operation === "enroll" ? "invalid_arguments" : "unsupported_flag");
     const value = args[++i];
     if (!value || value.startsWith("--")) return out("invalid_request", "missing_value");
@@ -108,7 +108,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     usage: ["--action", "--days", "--host", "--limit", "--apply"],
     skills: ["--action", "--vault-root"],
     hint: ["--action", "--key-file", "--model", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--days", "--trigger", "--host"],
-    preload: ["--action", "--key-file", "--model", "--base-url", "--shortlist", "--compact", "--progressive", "--portuguese", "--reuse"],
+    preload: ["--action", "--key-file", "--model", "--base-url", "--shortlist", "--compact", "--codex", "--progressive", "--portuguese", "--reuse"],
   };
   const given = [...flags.keys()].filter((flag) => flag !== "--json" && flag !== "--gateway-dir");
   const required = operation === "enroll" ? allowed.enroll!.filter((flag) => flag !== "--mode")
@@ -233,14 +233,14 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     if (operation === "preload") {
       const { readPreloadConfig, removePreloadConfig, staleClaudeHook, writePreloadConfig } = await import("./preload.js");
       const action = flags.get("--action");
-      const setOnly = flags.has("--progressive") || flags.has("--reuse") || flags.has("--portuguese") || flags.has("--compact") || flags.has("--shortlist") || flags.has("--key-file") || flags.has("--model") || flags.has("--base-url");
+      const setOnly = flags.has("--codex") || flags.has("--progressive") || flags.has("--reuse") || flags.has("--portuguese") || flags.has("--compact") || flags.has("--shortlist") || flags.has("--key-file") || flags.has("--model") || flags.has("--base-url");
       try {
         if (action === "show" && !setOnly) {
           const config = await readPreloadConfig(gatewayDir);
           return out("ok", config ? "preload_configured" : "preload_not_configured", { preload: config });
         }
         if (action === "set" && flags.has("--key-file") && (!flags.has("--portuguese") || flags.has("--progressive"))) {
-          const config = await writePreloadConfig(gatewayDir, { progressive: flags.has("--progressive"), portuguese: flags.has("--portuguese"), reuse: flags.has("--reuse"), compact: flags.has("--compact"), ...(flags.has("--shortlist") ? { shortlist: true } : {}), keyFile: flags.get("--key-file")!, model: flags.get("--model"), baseUrl: flags.get("--base-url") });
+          const config = await writePreloadConfig(gatewayDir, { codex: flags.has("--codex"), progressive: flags.has("--progressive"), portuguese: flags.has("--portuguese"), reuse: flags.has("--reuse"), compact: flags.has("--compact"), ...(flags.has("--shortlist") ? { shortlist: true } : {}), keyFile: flags.get("--key-file")!, model: flags.get("--model"), baseUrl: flags.get("--base-url") });
           const stale = await staleClaudeHook(gatewayDir);
           return out("ok", "preload_configured", { preload: config, ...(stale ? { warnings: [stale] } : {}) });
         }
