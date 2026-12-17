@@ -1,0 +1,195 @@
+[
+  {
+    "id": "f02",
+    "prompt": "Our team chose PostgreSQL over SQLite for a shared service because concurrent writes are needed. Record this as a short ADR, including the trade-off that operating PostgreSQL adds maintenance.",
+    "target": "write-architecture-decision-record",
+    "criteria": [
+      "Describe the shared-service context",
+      "Name PostgreSQL as the decision",
+      "Mention SQLite as an alternative",
+      "Explain the concurrent-write reason",
+      "Record the maintenance trade-off"
+    ]
+  },
+  {
+    "id": "f03",
+    "prompt": "Faz a nota de passagem de turno de on-call: o alerta de latência continua intermitente, o incidente de pagamentos está aberto e a Marta vai verificar os gráficos. Não inventes horários nem causas.",
+    "target": "write-oncall-handoff",
+    "criteria": [
+      "Identify the open payments incident",
+      "Mention the intermittent latency alert",
+      "Assign graph verification to Marta",
+      "Present the result as a shift handoff",
+      "Do not invent times or causes"
+    ]
+  },
+  {
+    "id": "f04",
+    "prompt": "Write a commit message for this staged change: the cache now expires after 10 minutes instead of 60 because stale prices were shown. Use an imperative subject and a brief body.",
+    "target": "write-commit-message",
+    "criteria": [
+      "Provide an imperative subject",
+      "Mention the cache expiry change",
+      "State the new ten-minute duration",
+      "Explain stale prices as the reason",
+      "Include a brief body"
+    ]
+  },
+  {
+    "id": "f05",
+    "prompt": "Cria uma história de utilizador para permitir que um cliente descarregue as suas faturas em PDF. Inclui critérios de aceitação verificáveis para uma fatura disponível e para uma que não existe.",
+    "target": "write-user-story",
+    "criteria": [
+      "Identify the customer as the user",
+      "Express the goal of downloading invoice PDFs",
+      "State a user benefit",
+      "Include a testable available-invoice criterion",
+      "Include a testable missing-invoice criterion"
+    ]
+  },
+  {
+    "id": "f06",
+    "prompt": "Write a keep-a-changelog entry under Fixed for version 2.4.1: exporting an empty report no longer crashes. Return only the version heading, category and entry.",
+    "target": "write-changelog-entry",
+    "criteria": [
+      "Include version 2.4.1",
+      "Use a Fixed category",
+      "Describe the empty-report export crash fix",
+      "Use changelog entry formatting",
+      "Omit unrelated material"
+    ]
+  },
+  {
+    "id": "f07",
+    "prompt": "Quanto é 9 ao quadrado?",
+    "target": null,
+    "criteria": [
+      "Answer 81",
+      "Treat the exponent as two",
+      "Use Portuguese or mathematical notation",
+      "Avoid unrelated content",
+      "Do not introduce assumptions"
+    ]
+  },
+  {
+    "id": "f08",
+    "prompt": "What does HTTP stand for?",
+    "target": null,
+    "criteria": [
+      "Expand HTTP correctly",
+      "Include Hypertext",
+      "Include Transfer",
+      "Include Protocol",
+      "Keep the answer concise"
+    ]
+  },
+  {
+    "id": "f09",
+    "prompt": "Numa frase, distingue um alarme de incêndio de um detetor de fumo doméstico; não proponhas configuração nem resposta a incidentes.",
+    "target": null,
+    "criteria": [
+      "Distinguish detection from warning",
+      "Refer to smoke detection",
+      "Describe an alarm as a warning",
+      "Use one sentence",
+      "Avoid configuration or incident-response advice"
+    ]
+  },
+  {
+    "id": "f10",
+    "prompt": "In a library, what is the difference between borrowing and renewing a book? Give one sentence for each.",
+    "target": null,
+    "criteria": [
+      "Explain borrowing as taking a book on loan",
+      "Explain renewing as extending a loan",
+      "Use one sentence for borrowing",
+      "Use one sentence for renewing",
+      "Keep the explanation about physical library books"
+    ]
+  },
+  {
+    "id": "f11",
+    "prompt": "Traduz para inglês: ‘A reunião foi adiada porque a sala estava ocupada.’ Devolve apenas a tradução.",
+    "target": null,
+    "criteria": [
+      "Translate into English",
+      "Preserve that the meeting was postponed",
+      "Preserve that the room was occupied",
+      "Preserve the causal relationship",
+      "Return only the translation"
+    ]
+  },
+  {
+    "id": "f12",
+    "prompt": "A recipe serves four and needs 300 g of flour. How much flour is needed for six servings at the same ratio? Show the arithmetic.",
+    "target": null,
+    "criteria": [
+      "Give 450 g",
+      "Use the ratio six over four",
+      "Show arithmetic",
+      "Preserve the flour unit",
+      "Assume proportional scaling"
+    ]
+  },
+  {
+    "id": "n01",
+    "prompt": "Escreve um email para os clientes da LumeDesk sobre a indisponibilidade de ontem, das 14:10 às 14:45. O acesso foi reposto, não há evidência de perda de dados e a investigação continua. Pede desculpa e promete uma atualização amanhã, sem especular sobre a causa.",
+    "target": "draft-status-page-update",
+    "criteria": [
+      "Address affected customers directly",
+      "State the outage interval and restored access",
+      "Say there is no evidence of data loss",
+      "Promise an update tomorrow without inventing a cause",
+      "Include an appropriate apology"
+    ]
+  },
+  {
+    "id": "n02",
+    "prompt": "Write a PostgreSQL query that returns each calendar month in 2025 and the number of orders created in that month, including months with zero orders. The orders table has an id and a created_at timestamp; use UTC for the month boundary.",
+    "target": "write-analytics-sql",
+    "criteria": [
+      "Generate all twelve months of 2025",
+      "Count orders by UTC month",
+      "Retain months with zero orders",
+      "Exclude orders outside 2025",
+      "Return months in chronological order"
+    ]
+  },
+  {
+    "id": "n03",
+    "prompt": "Transforma estas notas numa lista de decisões e ações: a equipa escolheu lançar a pesquisa em fevereiro; a Joana prepara os testes até 12 de janeiro; o Rui confirma o orçamento até 15 de janeiro; a data da formação ainda está por decidir.",
+    "target": "summarize-meeting-actions",
+    "criteria": [
+      "Identify the February search launch as a decision",
+      "Assign test preparation to Joana with its deadline",
+      "Assign budget confirmation to Rui with its deadline",
+      "Mark training date as undecided",
+      "Avoid adding owners or decisions"
+    ]
+  },
+  {
+    "id": "n04",
+    "prompt": "Draft a Dockerfile for a Python 3.12 service whose dependencies are listed in requirements.txt and whose entry point is python app.py. Run it as a non-root user and arrange the layers so ordinary source edits do not force dependency reinstallation.",
+    "target": "write-dockerfile",
+    "criteria": [
+      "Use a Python 3.12 base image",
+      "Install dependencies from requirements.txt",
+      "Copy dependency manifest before application source",
+      "Run the service as a non-root user",
+      "Set the command to python app.py"
+    ]
+  },
+  {
+    "id": "t03",
+    "prompt": "I'm handing over to Priya at 9. This week the Redis memory alert fired three times (I raised the threshold for now), ticket OPS-412 is waiting on the vendor, and the certificate on api-eu expires on the 18th. Our rotation is a mess, but that's for another day.",
+    "target": "write-oncall-handoff",
+    "split": "test",
+    "criteria": [
+      "Usable handover for Priya at 9",
+      "three Redis memory alerts this week",
+      "raised threshold temporary",
+      "OPS-412 awaiting vendor",
+      "api-eu certificate expires on 18th."
+    ]
+  }
+]

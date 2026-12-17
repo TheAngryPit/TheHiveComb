@@ -79,3 +79,68 @@ Codex totals exclude Jev. Catalog budget warnings occurred on 16 native and
 the header's contribution. Repetitions are correlated. The known prompts were
 selected for difficult drafting, and the six new prompts are now public.
 Use fresh holdouts for future claims.
+
+### Skill budget and routing on 17 December 2026
+
+Does Comb reduce fresh input on neutral questions while preserving answer quality?
+Comb used more fresh input on the 12 neutral turns at both matched budgets.
+At default it used 114726 versus 89848 natively. At 1536 it used 49516 versus
+48424. The smaller budget was associated with savings in both arms. Keep the
+default unchanged. Both smaller-budget profiles produced catalog warnings on every
+turn. An installed plugin can still be absent from the model's view.
+
+The [panel](codex-v1-repeat.json) contains 11 new prompts and five carried over.
+Each ran twice in independent read-only sessions, in reverse order on the second
+pass. We used V1 because the public Executor benchmark app matched all 50 local
+skill files byte for byte. Do not compare absolute results with the 80-skill V2 run.
+Each profile had 18 active Apps and 412 plugin skills from 48 plugins. Unrelated
+hooks were excluded. The model was GPT-6.3 Astra.
+
+| Configuration | Perfect | Median seconds | Fresh input | Output | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native | 32/32 | 5.61 | 272765 | 3212 | 721125 |
+| Comb | 32/32 | 6.15 | 305580 | 2338 | 670414 |
+| Native at 1536 | 32/32 | 5.46 | 126462 | 2851 | 500589 |
+| Comb at 1536 | 32/32 | 5.14 | 130603 | 2663 | 493202 |
+| Executor | 30/32 | 16.68 | 197048 | 7734 | 1823077 |
+
+Fresh input subtracts reported cached input. Total includes cached input once
+and excludes Jev usage. Two blind graders checked the five criteria per answer.
+Both originally capped two native ADRs at 2 for mentioning a read-only workspace.
+Independent review confirmed the sandbox flag, restoring both to 5. Each grader
+capped a different Executor handoff at 2 for an unsupported claim about scheduled
+changes or memory spikes. Averaging their grades gave 4.91 overall for Executor.
+These prompts often admit correct answers without a skill. They test preservation
+of quality and cannot establish a learning advantage.
+
+Native exposed the skills directly. Comb used a vault, the Rust submission hook,
+Jev 1.16.0, progressive descriptions, Portuguese lookup and exact reuse. Both
+Comb configurations delivered 20 expected skills and abstained on 12 neutral
+turns. The compact profile reused ten decisions. Default Comb ran later with
+16 hits, including all 12 neutral turns. Executor used Codex app-server with
+explicit discovery instructions and per-call approval for reads in the public
+benchmark app. Its 42 successful calls included the expected named read on
+every skill task and no calls on neutral turns. Two blocked CLI probes were
+excluded. Interfaces, concurrency and cache state differed across batches.
+Treat these as observed configuration costs.
+
+For the compact Comb versus default native comparison the median of paired
+differences was +432 ms on neutral requests and −94 ms on skill requests.
+Against compact native those differences were −335 ms and −704 ms. Each
+median uses matching prompt and round. The sign change matters.
+
+A separate crossover alternated the order of hooks on and off in one compact
+profile on six new neutral questions. The first pass added a median 728 ms
+with 177 ms in the gateway. Repeats took 108 ms less with 1 ms in the gateway.
+Twenty direct invocations of the warm registered hook took a median 30 ms.
+Those observations do not attribute the entire first-turn delay to routing.
+
+Replay the paired measurements locally without credentials or network access.
+Use native, limited, compact, automatic and executor for the default native,
+limited native, limited Comb, default Comb and Executor arms respectively.
+The replay validates usage and pairing. It does not regrade answers.
+
+```sh
+node bench/outcomes/paired.mjs bench/outcomes/codex-v1-usage.jsonl native compact
+node bench/outcomes/paired.mjs bench/outcomes/codex-v1-usage.jsonl limited compact
+```
