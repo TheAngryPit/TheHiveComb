@@ -115,15 +115,15 @@ function readToken() {
   return reminder;` : `  const result = (await response.json()).result;
   if (result?.status !== "ok") return reminder;
   return typeof result.text === "string" ? result.text : "";`;
-  return `import { ${imports} } from "node:fs";
+  return `${codex ? 'import { createHmac } from "node:crypto";\n' : ""}import { ${imports} } from "node:fs";
 
 const url = ${JSON.stringify(hook.url)};
 const tokenFile = ${JSON.stringify(hook.tokenFile)};
 const reminder = ${JSON.stringify(reminder)};
 const budgetMs = ${hintBudgetMs};
 const maxMessageChars = ${hintMessageChars};
-let finished = false;${codex ? "" : `
-let session = "";`}
+let finished = false;
+let session = "";
 
 function finish(text) {
   if (finished) return;
@@ -135,20 +135,20 @@ function finish(text) {
 async function readPrompt() {
   const chunks = [];
 ${promptReader}
-  const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));${codex ? "" : `
-  if (typeof input.session_id === "string") session = input.session_id.slice(0, 128);`}
+  const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (typeof input?.session_id === "string") session = input.session_id.slice(0, 128);
   return typeof input${codex ? "?" : ""}.prompt === "string" ? input.prompt.trim() : "";
 }
 ${tokenReader}
 async function hint() {
   const prompt = await readPrompt();${codex ? String.raw`
-  if (/\[\$[a-z0-9._-]+\]\([^\r\n)]*\/SKILL\.md\)/i.test(prompt)) return "";` : ""}
+  if (/\[\$[a-z0-9._:-]+\]\([^\r\n)]*\/SKILL\.md\)/i.test(prompt)) return "";` : ""}
   const token = ${codex ? "readToken()" : 'readFileSync(tokenFile, "utf8").trim()'};
   if (!prompt || !token) return reminder;
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + token },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? "" : ", ...(session ? { session_id: session } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? ', preload: "auto", ...(session ? { session_id: createHmac("sha256", token).update(session).digest("hex") } : {})' : ", ...(session ? { session_id: session } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
     signal: AbortSignal.timeout(budgetMs),
   });
   if (!response.ok) return reminder;

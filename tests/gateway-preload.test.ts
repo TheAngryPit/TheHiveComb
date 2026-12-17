@@ -105,12 +105,40 @@ test('with the flag off, every host answers exactly as main did, and no preload 
   });
 });
 
-test('Codex is never preloaded: its hook would print the text as an ordinary hint', async () => {
+test('Codex only preloads when its generated hook opts in, then falls back to the ordinary hint', async () => {
   let without = '';
   await withGateway({ answer: sure, preload: false }, async (env) => { without = exact(await env.hint({ message: prompt }, 'codex')); });
   await withGateway({ answer: sure, preload: true }, async (env) => {
     assert.equal(exact(await env.hint({ message: prompt }, 'codex')), without);
+    assert.equal(exact(await env.hint({ message: prompt, preload: 'auto' }, 'codex')), without);
     assert.ok(!env.model.seen.some((request) => 'any_fits' in request.body.questions));
+    env.model.seen.length = 0;
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--codex', '--key-file', env.keyFile, '--base-url', env.model.url]).exit, 0);
+    const reply = await env.hint({ message: prompt, preload: 'auto', session_id: 'codex-session' }, 'codex');
+    assert.equal(reply.why, 'preload');
+    assert.equal(reply.skill, 'alpha-design');
+    assert.ok(reply.text.endsWith(alphaBody));
+    assert.equal(env.model.seen.length, 1);
+    assert.equal(env.model.seen[0]!.body.state.request, prompt);
+    assert.equal((await env.activations(1))[0]?.session_id, 'codex-session');
+  });
+  await withGateway({ answer: { pick: 'alpha-design', anyFits: 0.5 }, preload: true }, async (env) => {
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--codex', '--key-file', env.keyFile, '--base-url', env.model.url]).exit, 0);
+    const reply = await env.hint({ message: prompt, preload: 'auto' }, 'codex');
+    assert.equal(reply.status, 'ok');
+    assert.equal(reply.action, 'hint');
+    assert.notEqual(reply.why, 'preload');
+    assert.equal(env.model.seen.filter(r => 'any_fits' in r.body.questions).length, 1);
+  });
+});
+
+test('a confident Codex no-fit does not trigger a second search or a reminder', async () => {
+  await withGateway({ answer: { ...sure, anyFits: 0.02 }, preload: true }, async (env) => {
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--codex', '--key-file', env.keyFile, '--base-url', env.model.url]).exit, 0);
+    const reply = await env.hint({ message: 'What is a container?', preload: 'auto' }, 'codex');
+    assert.equal(reply.action, 'quiet');
+    assert.equal(reply.text, null);
+    assert.equal(env.model.seen.length, 1);
   });
 });
 
