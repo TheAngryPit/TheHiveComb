@@ -43,7 +43,7 @@ async function trial({ task, arm }, skills, authFile) {
     const prompt = (arm === 'manual' ? '$' + task.skill + ' ' : '') + task.prompt +
       ' This workspace is read-only. Return only the exact JSON contents of result.json in your final answer, without Markdown.';
     const start = performance.now();
-    const turn = promisify(execFile)('codex', ['exec', '--json', '--ephemeral', '--skip-git-repo-check',
+    const turn = promisify(execFile)('codex', ['exec', '--json', '--disable', 'apps', '--ephemeral', '--skip-git-repo-check',
       '--sandbox', 'read-only', '--model', model, '--', prompt],
     { cwd, env: runtime.env, timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
     turn.child.stdin.end();

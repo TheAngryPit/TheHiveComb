@@ -17,7 +17,9 @@ const stream = (...rows: unknown[]) => rows.map((row) => JSON.stringify(row)).jo
 test('Claude trials ask the host to put hook events in the stream, Codex trials do not', () => {
   const options = { model: null, workDir: '/x', mcpServers: [], maxTurns: 8 };
   assert.ok(trialCommand('claude', 'p', options).args.includes('--include-hook-events'));
-  assert.ok(!trialCommand('codex', 'p', options).args.includes('--include-hook-events'));
+  const args = trialCommand('codex', 'p', options).args;
+  assert.ok(!args.includes('--include-hook-events'));
+  assert.ok(args.some((arg, i) => arg === '--disable' && args[i + 1] === 'apps'));
 });
 
 test('hook_fired is true when the stream shows a hook ran, false when a Claude stream shows none, null on Codex', () => {

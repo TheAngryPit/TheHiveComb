@@ -76,7 +76,7 @@ export function trialCommand(host: HostId, prompt: string, options: { model: str
   }
   return {
     args: [
-      "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "-c", 'approval_policy="never"', "--cd", options.workDir,
+      "exec", "--json", "--disable", "apps", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "-c", 'approval_policy="never"', "--cd", options.workDir,
       ...(options.model ? ["--model", options.model] : []), prompt,
     ],
   };
