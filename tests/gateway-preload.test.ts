@@ -164,6 +164,20 @@ test('OpenClaw: the harness scope narrows what is preloaded', async () => {
   });
 });
 
+test('a bare review request defers to the host without guessing the object or calling Jev', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const ask = (message: string) => env.hint({ message, preload: 'only' }, 'openclaw');
+    for (const message of ['Revê isto', '  REVÊ   ISTO!  ', 'Review this.', 'Review it?']) {
+      assert.deepEqual(await ask(message), { status: 'unavailable', reason: 'no_preload' });
+    }
+    assert.equal(env.model.seen.length, 0);
+    const complete = 'Revê isto: melhora a tipografia da landing page.';
+    assert.equal((await ask(complete)).why, 'preload');
+    assert.equal(env.model.seen.length, 1);
+    assert.equal(env.model.seen[0]!.body.state.request, complete);
+  });
+});
+
 test('preload-only asks for nothing else: when the router is not sure the answer says so and no hint is made', async () => {
   await withGateway({ answer: { ...sure, anyFits: 0.5 }, preload: true }, async (env) => {
     const reply = await env.hint({ message: prompt, preload: 'only' }, 'openclaw');
