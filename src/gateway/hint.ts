@@ -32,7 +32,7 @@ export type HintAnswer =
   | { status: "ok"; action: "hint" | "search" | "quiet"; skill?: string; rival?: string; about?: Record<string, string>; leads?: string[]; why?: string; text: string | null; model: string | null; rubric_version: string; calls: number; signals?: HintSignals; predict_model?: string }
   | { status: "unavailable"; reason: string; detail?: string };
 
-type Outcome = { status: "ok"; result: { model: string; answers: Record<string, unknown> } } | { status: "unavailable"; reason: string };
+type Outcome = { status: "ok"; result: { model: string; providerModel: string | null; answers: Record<string, unknown> } } | { status: "unavailable"; reason: string };
 type HintSkill = { name: string; description: string; full?: string; excerpt?: string };
 type Predicted = { skill?: unknown; menu?: unknown } | null;
 type HintModule = {
@@ -174,7 +174,7 @@ export async function evaluateTypeSafe(input: { state: unknown; questions: Recor
     if (a?.type === "choice" && typeof a.choice === "string") return [id, { type: "choice", choice: a.choice, probabilities: a.probabilities ?? {} }];
     return [id, undefined];
   }));
-  return { status: "ok", result: { model: typeof body.model === "string" ? body.model : options.model, answers } };
+  return { status: "ok", result: { model: typeof body.model === "string" ? body.model : options.model, providerModel: typeof body.model === "string" ? body.model : null, answers } };
 }
 
 const maxSeen = 100;
