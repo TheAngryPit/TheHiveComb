@@ -204,7 +204,14 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     index.sync(candidates);
     const detailed = detailSet(index, config.portuguese ? lookupTerms(message) : message);
     for (const [name, description] of Object.entries(request.state.skills)) {
-      if (detailed.has(name)) continue;
+      if (detailed.has(name)) {
+        if (description.use_when) {
+          const distinguisher = Array.from(description.use_when).slice(0, 160).join("");
+          request.questions.pick_a.criteria[name] = distinguisher;
+          request.questions.pick_b.criteria[name] = distinguisher;
+        }
+        continue;
+      }
       const lead = description.does.split(/:\s|\.\s/u)[0];
       if (lead.length >= 24) description.does = lead;
       delete description.use_when;
