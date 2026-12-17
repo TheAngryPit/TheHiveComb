@@ -1,3 +1,4 @@
+import type { Answering } from './fixtures/system-one.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cli } from './fixtures/gateway.js';
@@ -48,5 +49,42 @@ test('editing instructions prevents reuse of an old decision', async () => {
     if (fresh.reason === 'skill_changed') fresh = await ask('retry');
     assert.equal(fresh.calls,1);
     assert.ok(fresh.text.endsWith('New instructions'));
+  });
+});
+
+test('Codex reuses only complete, confident no-fit decisions for exact, untruncated requests', async () => {
+  const noFit = { pick: 'alpha-design', anyFits: 0.02 };
+  await withGateway({ answer: noFit, preload: true }, async env => {
+    const set = ['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--key-file', env.keyFile, '--base-url', env.model.url, '--codex'];
+    assert.equal(cli([...set, '--reuse']).exit, 0);
+    const ask = (message: string, session: string) => env.hint({ message, session_id: session, preload: 'auto' }, 'codex');
+    const neutral = 'What does this term mean?';
+    assert.equal((await ask(neutral, 'one')).action, 'quiet');
+    assert.equal((await ask(neutral, 'two')).action, 'quiet');
+    assert.equal(env.model.seen.length, 1);
+    assert.deepEqual(await env.activations(0), []);
+    const { readFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const rows = (await readFile(join(env.gatewayDir, 'preload.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(rows.map(row => [row.why, !!row.cached]), [['no_fit', false], ['no_fit', true]]);
+    const calls = () => env.model.seen.filter(r => 'any_fits' in r.body.questions).length;
+    await ask(neutral + ' Actually, please draw it.', 'three');
+    assert.equal(calls(), 2);
+    for (const [message, answer] of [
+      ['x'.repeat(4000), noFit], ['boundary', { ...noFit, anyFits: 0.3 }],
+      ['missing vote', { ...noFit, drop: ['pick_b'] }], ['invalid', { ...noFit, anyFits: -1 }],
+    ] satisfies Array<[string, Answering]>) {
+      env.model.setAnswer(answer);
+      const before = calls();
+      await ask(message, 'four');
+      await ask(message, 'five');
+      assert.equal(calls() - before, 2, message.slice(0, 20));
+    }
+    env.model.setAnswer(noFit);
+    assert.equal(cli(set).exit, 0);
+    const before = calls();
+    await ask(neutral, 'six');
+    await ask(neutral, 'seven');
+    assert.equal(calls() - before, 2);
   });
 });

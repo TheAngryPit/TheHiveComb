@@ -1,3 +1,4 @@
+import { hintMessageChars } from "./router-skill.js";
 import { structuredDescription, BranchIndex, detailSet, lookupTerms } from "./progressive.js";
 export { structuredDescription } from "./progressive.js";
 import { createHash } from "node:crypto";
@@ -35,9 +36,10 @@ export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pic
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
   | { status: "preload"; cached?: true; skill: string; text: string; p_fit: number; p_pick: number; model: string }
-  | { status: "no"; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
+  | { status: "no"; cached?: true; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
   | { status: "error"; reason: string };
 export type PreloadRow = {
+  cached?: true;
   at: string;
   harness: string;
   prompt_sha256: string;
@@ -237,8 +239,11 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     if (asked.status !== "ok") return { status: "error", reason: asked.reason };
     decision = decidePreload(asked.result.answers, new Set(candidates.map(skill => skill.name)));
     model = asked.result.model;
+    if (options.reuseNoFit && decision.why === "no_fit" && id && routing && completeRejection(asked.result.answers, candidates)) {
+      options.stage?.(() => routing.put(id, decision, model));
+    }
   }
-  if (decision.skill === null) return { status: "no", why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
+  if (decision.skill === null) return { status: "no", ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
   if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
   if (body === null || decision.p_fit === null) return { status: "error", reason: "skill_unreadable" };
@@ -306,7 +311,7 @@ export async function runPreload(input: Routing & { host?: string; gatewayDir: s
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
   if (input.host === "codex" && !config.codex) return null;
-  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen, routing: input.routing, stage: input.stage, scope: input.scope });
+  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen, reuseNoFit: input.host === "codex" && input.message.length < hintMessageChars, routing: input.routing, stage: input.stage, scope: input.scope });
 }
 
 /**
@@ -318,7 +323,7 @@ export async function recordPreload(gatewayDir: string, outcome: PreloadOutcome,
 }
 
 function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): PreloadRow {
-  const base = { at: new Date().toISOString(), harness: meta.harness, prompt_sha256: createHash("sha256").update(meta.message).digest("hex"), ms: meta.ms };
+  const base = { ...(outcome.status !== "error" && outcome.cached ? { cached: true as const } : {}), at: new Date().toISOString(), harness: meta.harness, prompt_sha256: createHash("sha256").update(meta.message).digest("hex"), ms: meta.ms };
   if (outcome.status === "preload") return { ...base, decision: "preload", skill: outcome.skill, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: "preload", reason: null };
   if (outcome.status === "no") return { ...base, decision: "no", skill: null, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: outcome.why, reason: null };
   return { ...base, decision: "error", skill: null, p_fit: null, p_pick: null, why: null, reason: outcome.reason };
@@ -334,7 +339,19 @@ export function preloadAnswer(outcome: Extract<PreloadOutcome, { status: "preloa
   };
 }
 
-type Routing = { stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
+function completeRejection(answers: Record<string, unknown>, candidates: PreloadSkill[]) {
+  const fit = isRecord(answers.any_fits) ? answers.any_fits.probabilityTrue : null;
+  if (typeof fit !== "number" || !(fit >= 0 && fit < preloadThresholds.noFit)) return false;
+  return [answers.pick_a, answers.pick_b].every(answer => {
+    const votes = probabilitiesOf(answer);
+    return Object.keys(votes).length === candidates.length && candidates.every(({ name }) => {
+      const p = votes[name];
+      return p !== undefined && p >= 0 && p <= 1;
+    });
+  });
+}
+
+type Routing = { reuseNoFit?: boolean; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
 
 export class PreloadRouting {
   readonly index = new BranchIndex();
