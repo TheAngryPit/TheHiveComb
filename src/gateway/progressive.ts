@@ -1,5 +1,6 @@
 import { categories } from '../vault/categories.js';
 import { words } from '../vault/skills.js';
+import { engine } from '../native/engine.js';
 /**
  * The description split the way the router reads it: what the skill does, when to use it, what it is not for.
  */
@@ -19,9 +20,16 @@ type Entry = {name:string; full:string; category?:string};
 const terms = (text:string) => new Set(words(text.normalize('NFKC')).map(w =>
   w.length > 4 ? w.replace(/(ing|ed|es|s)$/u, '') : w));
 const keywords = categories.map<[string,Set<string>]>(c => [c.id, terms(c.keywords.join(' '))]);
-const compare = (a:[string,number],b:[string,number]) => b[1]-a[1] || (a[0]<b[0] ? -1 : a[0]>b[0] ? 1 : 0);
+
+let nextIndexId = 0;
+const indexFinalizer = new FinalizationRegistry<number>(id => {
+  try { engine('index', {action:'drop', id}); } catch {}
+});
 
 export class BranchIndex {
+  #id = ++nextIndexId;
+  #dirty = true;
+  constructor() { indexFinalizer.register(this, this.#id); }
   #entries = new Map<string,{full:string;category?:string;title:Set<string>;tokens:Set<string>;paths:Set<string>}>();
   #postings = new Map<string,Set<string>>();
   #branches = new Map<string,Set<string>>();
@@ -36,6 +44,7 @@ export class BranchIndex {
         if (!set.size) table.delete(key);
       }
     }
+    this.#dirty = true;
     return this.#entries.delete(name);
   }
 
@@ -57,6 +66,7 @@ export class BranchIndex {
     }
     this.remove(name);
     this.#entries.set(name,{full,category,title,tokens,paths});
+    this.#dirty = true;
     for (const [table, keys] of [[this.#postings,tokens],[this.#branches,paths]] as const) {
       for (const key of keys) {
         if (!table.has(key)) table.set(key,new Set());
@@ -76,28 +86,21 @@ export class BranchIndex {
   }
 
   rank(prompt:string, branchCount = 3) {
-    const scores = new Map<string,number>();
-    const routes = new Map<string,number>();
-    const count = this.#entries.size;
-    for (const term of terms(prompt)) {
-      const matches = this.#postings.get(term);
-      if (!matches) continue;
-      const weight = Math.log((count+1)/matches.size);
-      for (const name of matches) {
-        const row = this.#entries.get(name)!;
-        const score = weight * (row.title.has(term) ? 2 : 1) / Math.sqrt(10+row.tokens.size);
-        scores.set(name,(scores.get(name)??0)+score);
-      }
-    }
-    for (const [name,score] of scores) {
-      for (const path of this.#entries.get(name)!.paths) routes.set(path,(routes.get(path)??0)+score);
-    }
-    const branches = [...routes].map<[string,number]>(([path,total])=>[path,total/Math.sqrt(this.#branches.get(path)!.size)]).sort(compare).slice(0,branchCount);
-    const expanded = new Map(scores);
-    for (const [path,score] of branches) {
-      for (const name of this.#branches.get(path)!) expanded.set(name,(expanded.get(name)??0)+score/branches.length);
-    }
-    return {direct:[...scores].sort(compare),expanded:[...expanded].sort(compare),branches};
+    const count = Number.isNaN(branchCount) ? 0 : branchCount === Infinity ? Number.MAX_SAFE_INTEGER : branchCount === -Infinity ? -Number.MAX_SAFE_INTEGER : Math.trunc(branchCount);
+    const query = {action:'rank', id:this.#id, terms:[...terms(prompt)], branchCount:count};
+    const put = () => {
+      engine('index', {action:'put', id:this.#id,
+        entries:[...this.#entries].map(([name, row]) => ({name, title:[...row.title], tokenCount:row.tokens.size, paths:[...row.paths]})),
+        postings:[...this.#postings].map(([key, names]) => [key, [...names]]),
+        branches:[...this.#branches].map(([key, names]) => [key, [...names]]),
+      });
+      this.#dirty = false;
+    };
+    if (this.#dirty) put();
+    type Rank = {direct:[string,number][]; expanded:[string,number][]; branches:[string,number][]};
+    let result = engine<Rank | null>('index', query);
+    if (result === null) { put(); result = engine<Rank>('index', query); }
+    return result;
   }
 }
 

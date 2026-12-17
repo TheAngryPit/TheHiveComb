@@ -1,6 +1,7 @@
 import { constants, promises as fs } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { isSha256, overlapsVault, resolveLanding } from "./install-common.js";
 import { exists, readOwned, unique } from "./owned-file.js";
 import { hashToken } from "./registry.js";
@@ -11,6 +12,7 @@ const event = "UserPromptSubmit";
 const maxBytes = 1024 * 1024;
 const tokenName = "codex.token";
 const scopes = ["file", "hooks", "event", "none"];
+const binaryName = (id: string) => "codex-native-" + id;
 const scriptName = (id: string) => "codex-hint-" + id + ".mjs";
 
 type Row = Record<string, unknown>;
@@ -23,12 +25,13 @@ type Snapshot = { text: string | null; mode: number; doc: Row; hooks: Row; group
 type Binding = { home: string; installs: string; file: string; sha256: string };
 export type CodexHookReceipt = {
   version: 1; id: string; binding_sha256: string; group_sha256: string; script_sha256: string;
-  previous_sha256: string; created: string; detached?: true;
+  previous_sha256: string; created: string; binary_sha256?: string; detached?: true;
 };
-type Plan = { binding: Binding; before: Snapshot; group: Row; script: string; receipt: CodexHookReceipt };
+type Plan = { binding: Binding; before: Snapshot; group: Row; script: string; binary?: Buffer; receipt: CodexHookReceipt };
 
 export function isCodexHookReceipt(value: unknown): value is CodexHookReceipt {
-  return object(value) && Object.keys(value).length === (value.detached === true ? 8 : 7)
+  return object(value) && Object.keys(value).length === (value.detached === true ? 8 : 7) + (value.binary_sha256 === undefined ? 0 : 1)
+    && (value.binary_sha256 === undefined || sha(value.binary_sha256))
     && value.version === 1 && typeof value.id === "string" && /^[0-9a-f]{24}$/.test(value.id)
     && sha(value.binding_sha256) && sha(value.group_sha256) && sha(value.script_sha256) && sha(value.previous_sha256)
     && typeof value.created === "string" && scopes.includes(value.created) && (value.detached === undefined || value.detached === true);
@@ -117,18 +120,25 @@ export async function planCodexHook(homeDir: string, gatewayDir: string, url: st
   const before = await readHooks(binding);
   const created = before.text === null ? "file" : before.doc.hooks === undefined ? "hooks" : before.hooks[event] === undefined ? "event" : "none";
   const id = randomBytes(12).toString("hex");
-  const hook = codexPromptHook(defaultMcpName, { url, tokenFile: path.join(binding.installs, tokenName), nodePath: await stableNode() }, path.join(binding.installs, scriptName(id)));
+  const match = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/mcp$/.exec(url);
+  const binary = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../native", `comb-hook-${process.platform}-${process.arch}`);
+  const supported = (process.platform === "darwin" || process.platform === "linux") && match && Number(match[1]) <= 65535;
+  const available = supported && await fs.lstat(binary).then(stat => stat.isFile() && (stat.mode & 0o111) !== 0, () => false);
+  const bytes = available ? await fs.readFile(binary) : undefined;
+  const native = bytes && match ? { binary: path.join(binding.installs, binaryName(id)), port: Number(match[1]), sha256: createHash("sha256").update(bytes).digest("hex") } : undefined;
+  const hook = codexPromptHook(defaultMcpName, { url, tokenFile: path.join(binding.installs, tokenName), nodePath: await stableNode() }, path.join(binding.installs, scriptName(id)), native);
   const group = { hooks: [{ type: "command", command: hook.command }] };
-  return { binding, before, group, script: hook.script, receipt: {
+  return { binding, before, group, script: hook.script, ...(bytes && { binary: bytes }), receipt: {
+    ...(native && { binary_sha256: native.sha256 }),
     version: 1, id, binding_sha256: binding.sha256, group_sha256: digest(group), script_sha256: hashToken(hook.script), previous_sha256: digest(before.groups), created,
   } };
 }
 
-async function publishPrivate(file: string, text: string): Promise<void> {
+async function publishPrivate(file: string, text: string | Buffer): Promise<void> {
   const temporary = file + ".tmp-" + unique();
   const handle = await fs.open(temporary, "wx", 0o600);
   try {
-    try { await handle.chmod(0o600); await handle.writeFile(text); await handle.sync(); } finally { await handle.close(); }
+    try { await handle.writeFile(text); await handle.chmod(typeof text === "string" ? 0o600 : 0o500); await handle.sync(); } finally { await handle.close(); }
     await fs.link(temporary, file);
   } finally {
     await fs.unlink(temporary).catch(() => undefined);
@@ -141,6 +151,7 @@ export async function installCodexHook(plan: Plan, homeDir: string, gatewayDir: 
   const now = await readHooks(binding);
   if (now.text !== before.text) throw new Error("codex_hooks_changed");
   started();
+  if (plan.binary) await publishPrivate(path.join(binding.installs, binaryName(receipt.id)), plan.binary);
   await publishPrivate(path.join(binding.installs, scriptName(receipt.id)), script);
   await publishPrivate(path.join(binding.installs, tokenName), token + "\n");
   await writeHooks(binding, now, { ...now.doc, hooks: { ...now.hooks, [event]: [...now.groups, group] } });
@@ -170,6 +181,23 @@ async function removePrivate(file: string, expected: string, normalize: (text: s
   return "removed";
 }
 
+async function removeBinary(file: string, expected: string): Promise<boolean> {
+  const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(error => {
+    if (!missing(error)) throw error;
+    return null;
+  });
+  if (!handle) return true;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.nlink !== 1 || stat.size > 32 * maxBytes) return false;
+    if (createHash("sha256").update(await handle.readFile()).digest("hex") !== expected) return false;
+    const current = await fs.lstat(file);
+    if (stat.dev !== current.dev || stat.ino !== current.ino) return false;
+    await fs.unlink(file);
+    return true;
+  } finally { await handle.close(); }
+}
+
 export async function removeCodexHook(binding: Binding, hook: CodexHookReceipt, tokenHash: string, removed: string[], kept: string[]): Promise<boolean> {
   if (!await safeCodexHookInstalls(path.dirname(binding.installs))) {
     kept.push("hook_installs_unsafe_kept");
@@ -188,5 +216,10 @@ export async function removeCodexHook(binding: Binding, hook: CodexHookReceipt, 
   await clean("hook_token_file", tokenName, tokenHash, (text) => text.trim());
   const detached = group === "removed" || group === "gone";
   if (detached) await clean("hook_script", scriptName(hook.id), hook.script_sha256, (text) => text);
+  if (detached && hook.binary_sha256) {
+    const gone = await removeBinary(path.join(binding.installs, binaryName(hook.id)), hook.binary_sha256).catch(() => false);
+    if (gone) removed.push("hook_binary");
+    else kept.push("hook_binary_changed_kept");
+  }
   return detached;
 }

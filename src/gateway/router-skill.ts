@@ -160,10 +160,27 @@ hint().then(finish, () => finish(reminder));
 `;
 }
 
-export function codexPromptHook(mcpName: string, hook: HintHook, scriptPath: string) {
+export function codexPromptHook(mcpName: string, hook: HintHook, scriptPath: string, native?: { binary: string; port: number; sha256: string }) {
   const calls = codexHintCalls(mcpName);
   const reminder = `Skill vault: before deciding no skill applies, call ${calls.search}, then ${calls.loadAny} for the best match; see the ${routerSkillName} skill.`;
-  const command = `${shellQuote(hook.nodePath)} ${shellQuote(scriptPath)} 2>/dev/null || printf '%s\\n' ${shellQuote(reminderOutput(reminder))}`;
+  const node = `${shellQuote(hook.nodePath)} ${shellQuote(scriptPath)}`;
+  const executable = native
+    ? [
+      `set -- ${node}`,
+      `binary=${shellQuote(native.binary)}`,
+      'umask 077',
+      'if [ -x "$binary" ] && [ ! -L "$binary" ] && dir=$(/usr/bin/mktemp -d "$binary.XXXXXXXXXX"); then',
+      '  snapshot="$dir/hook"',
+      `  trap '/bin/rm -f "$snapshot"; /bin/rmdir "$dir"' EXIT`,
+      '  if /bin/ln "$binary" "$snapshot" &&',
+      '     hash=$(/usr/bin/env -i /usr/bin/openssl dgst -sha256 -r < "$snapshot") &&',
+      `     [ "\${hash%% *}" = ${shellQuote(native.sha256)} ]; then`,
+      `    "$snapshot" ${native.port} ${shellQuote(hook.tokenFile)} ${shellQuote(reminder)} "$@"`,
+      '  else "$@"; fi',
+      'else "$@"; fi',
+    ].join("\n")
+    : node;
+  const command = `${executable} 2>/dev/null || printf '%s\\n' ${shellQuote(reminderOutput(reminder))}`;
   return { script: hintScript(reminder, hook, true), command: `/bin/sh -c ${shellQuote(command)}` };
 }
 

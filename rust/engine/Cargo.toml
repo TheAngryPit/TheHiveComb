@@ -1,0 +1,16 @@
+[package]
+name = "comb-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+lto = true
+strip = true

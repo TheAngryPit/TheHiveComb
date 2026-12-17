@@ -68,6 +68,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Enable the Rust WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
       - name: Build from source
         run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
       - name: Start the login service, verify the host and uninstall

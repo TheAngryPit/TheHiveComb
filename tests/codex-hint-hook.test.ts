@@ -205,14 +205,29 @@ test('Codex hook: refused token exits 0 with the fixed reminder', async () => {
   });
 });
 
-test('Codex hook: missing Node uses the POSIX fallback and exits 0', async () => {
+test('Codex hook: native installation handles Portuguese without Node', async () => {
+  if (!['darwin', 'linux'].includes(process.platform)) return;
+  await withEnv({ model: { pick: 'alpha-design' } }, async (env) => {
+    const node = await stableNode();
+    const message = 'Melhora a tipografia da página de lançamento 🐝';
+    const text = context(await runHook(env, message, command => {
+      assert.ok(command.includes(`codex-native-`));
+      return command.replace(node, '/missing-node');
+    }));
+    assert.match(text, /alpha-design/);
+    assert.ok(env.model?.seen.length);
+    assert.ok(env.model.seen.every(({ body }) => body.state.request === message));
+  });
+});
+
+test('Codex hook: missing native binary and Node use the POSIX fallback and exit 0', async () => {
   await withEnv({ model: { pick: 'alpha-design' } }, async (env) => {
     const missing = path.join(env.base, 'missing node');
     assert.equal(await exists(missing), false);
     const node = await stableNode();
     checkReminder(await runHook(env, prompt, (command) => {
       assert.ok(command.includes(node), 'the installed command pins Node');
-      return command.replace(node,missing.replace(/ /g, '\\ '));
+      return command.replaceAll(`codex-native-`, "missing-comb-hook").replace(node,missing.replace(/ /g, '\\ '));
     }));
     assert.equal(env.model?.seen.length, 0);
   });
@@ -233,8 +248,14 @@ test('Codex hook: private token file is the only hook credential source', async 
     for (const metadata of [await fs.readFile(env.hooks, 'utf8'), await fs.readFile(env.receipt, 'utf8'), JSON.stringify(preview.body), JSON.stringify(installed.body)]) {
       assert.ok(!metadata.includes(mcpToken), 'bearer absent from hook registration, journal, and CLI output');
     }
+    const folder = path.dirname(env.token);
+    const files = (await fs.readdir(folder)).filter(name => name.startsWith('codex-native-'));
+    assert.equal(files.length, 1);
+    const snapshot = path.join(folder, files[0]!);
+    assert.equal((await fs.stat(snapshot)).mode & 0o777, 0o500);
     const removed = env.uninstall();
     assert.equal(removed.body.reason, 'uninstalled');
+    assert.equal(await exists(snapshot), false);
     assert.equal(await exists(env.token), false);
     assert.equal(await exists(env.hooks), false);
     assert.equal(await exists(env.receipt), false);
@@ -356,5 +377,25 @@ test('Codex picker links anywhere in the request stay native and never go to the
     assert.equal(env.model?.seen.length, 0);
     await runHook(env, 'Review [design](/docs/design.md) for me');
     assert.ok(env.model?.seen.length);
+  });
+});
+
+test('Codex hook preserves a changed installer snapshot and supports cleanup on retry', async () => {
+  await withEnv({}, async (env) => {
+    const folder = path.dirname(env.token);
+    const files = (await fs.readdir(folder)).filter(name => name.startsWith('codex-native-'));
+    assert.equal(files.length, 1);
+    const snapshot = path.join(folder, files[0]!);
+    const original = await fs.readFile(snapshot);
+    await fs.chmod(snapshot, 0o700);
+    await fs.writeFile(snapshot, 'operator edit');
+    const result = env.uninstall();
+    assert.equal(result.body.reason, 'uninstalled_with_leftovers');
+    assert.equal(await fs.readFile(snapshot, 'utf8'), 'operator edit');
+    assert.equal(await exists(env.token), false);
+    await fs.writeFile(snapshot, original);
+    await fs.chmod(snapshot, 0o500);
+    assert.equal(env.uninstall().body.reason, 'uninstalled');
+    assert.equal(await exists(snapshot), false);
   });
 });
