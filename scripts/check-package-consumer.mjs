@@ -14,6 +14,11 @@ assert.match(run("thehivecomb", "--help"), /thehivecomb init/);
 assert.match(run("theangry-skills", "bench", "suite", "--suite", "v1"), /^v1:/);
 assert.match(run("thehivecomb", "bench", "suite", "--suite", "v2"), /^v2:/);
 accessSync(path.join(installed, "scripts/set-typesafe-key.sh"), constants.X_OK);
+const nativeDir = path.join(installed, "dist/src/native");
+assert.ok(WebAssembly.validate(readFileSync(path.join(nativeDir, "comb_engine.wasm"))));
+if (["darwin", "linux"].includes(process.platform)) {
+  accessSync(path.join(nativeDir, `comb-hook-${process.platform}-${process.arch}`), constants.X_OK);
+}
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));
 }

@@ -2,6 +2,14 @@
 
 ## Before you start
 
+Building from source requires a current stable [Rust toolchain](https://rustup.rs/), Cargo on your PATH, access to crates.io for the first build and a C compiler. Add the portable engine target once per toolchain.
+
+```sh
+rustup target add wasm32-unknown-unknown
+```
+
+The packaged CLI runs the embedded WebAssembly module with Node. Users of the built package do not need Cargo.
+
 - Open an issue and agree on the approach with a maintainer before starting a nontrivial change. Use the bug or feature form. Report vulnerabilities privately instead; see [SECURITY.md](SECURITY.md).
 - Keep each pull request to one behavior change. Explain what changes for users and why, add or update the closest test, and leave unrelated cleanup for another PR. For a bug fix, put the failing regression test in a commit before the fix when practical.
 - Do not add comments to shipped JavaScript or TypeScript. Prefer names, types, and tests that explain the behavior. The [comment check](https://github.com/TheAngryPit/TheHiveComb/blob/main/scripts/no-comments.mjs) documents and enforces the narrow exceptions.

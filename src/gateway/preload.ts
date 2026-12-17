@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { evaluateTypeSafe, originOf, readKey, type HintAnswer, type Seen } from "./hint.js";
 import { words } from "../vault/skills.js";
+import { createEngine, engine } from "../native/engine.js";
 
 /**
  * Skill preload: when a Jev-only router is sure that one skill is made for the operator's message, the gateway puts that skill's
@@ -23,7 +24,6 @@ export const preloadBudgetMs = 3_500;
 export const preloadMaxSkills = 200;
 const preloadReuseTtlMs = 60_000;
 const codexNoFitReuseTtlMs = 10 * 60_000;
-const preloadReuseMaxEntries = 128;
 const defaultModel = "jev-latest";
 
 const pickInstructions = "Which of these skills is made for the work that `request` asks for?";
@@ -56,8 +56,6 @@ export type PreloadRow = {
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const round = (value: number) => Math.round(value * 1000) / 1000;
-
 const underspecifiedReview = (message: string): boolean => {
   const request = message.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
   return /^(?:revê|reveja|revisa) (?:isto|isso|este|esta|este assunto|esta coisa)[.!? ]*$/u.test(request)
@@ -78,37 +76,19 @@ export function buildPreloadRequest(message: string, skills: PreloadSkill[], com
   };
 }
 
-const probabilitiesOf = (answer: unknown): Record<string, number> => {
+const probabilitiesOf = (answer: unknown): Record<string, number | null> => {
   if (!isRecord(answer) || !isRecord(answer.probabilities)) return {};
-  return Object.fromEntries(Object.entries(answer.probabilities).filter((entry): entry is [string, number] => typeof entry[1] === "number"));
+  return Object.fromEntries(Object.entries(answer.probabilities).map(([name, value]) => [name, typeof value === "number" && Number.isFinite(value) ? value : null]));
 };
 
 /**
  * The measured rule: preload when the any-fits Noul says yes (p_fit at least 0.7) and the averaged pick is at least 0.7 sure.
  */
 export function decidePreload(answers: Record<string, unknown>, allowedSkills?: ReadonlySet<string>): PreloadDecision {
+  const fit = isRecord(answers.any_fits) && typeof answers.any_fits.probabilityTrue === "number" ? answers.any_fits.probabilityTrue : null;
   const a = probabilitiesOf(answers.pick_a);
   const b = probabilitiesOf(answers.pick_b);
-  if (allowedSkills !== undefined) {
-    const allowedTop = Math.max(0, ...[...allowedSkills].map((name) => ((a[name] ?? 0) + (b[name] ?? 0)) / 2));
-    const outsideTop = Math.max(0, ...[...new Set([...Object.keys(a), ...Object.keys(b)])]
-      .filter((name) => !allowedSkills.has(name)).map((name) => ((a[name] ?? 0) + (b[name] ?? 0)) / 2));
-    if (outsideTop > allowedTop) {
-      const fit = isRecord(answers.any_fits) && typeof answers.any_fits.probabilityTrue === "number" ? answers.any_fits.probabilityTrue : null;
-      return { skill: null, why: "incomplete_answer", p_fit: fit === null ? null : round(fit), p_pick: round(outsideTop) };
-    }
-  }
-  const names = allowedSkills === undefined ? [...new Set([...Object.keys(a), ...Object.keys(b)])]
-    : [...allowedSkills].filter((name) => name in a || name in b);
-  const averaged = names.map((name): [string, number] => [name, ((a[name] ?? 0) + (b[name] ?? 0)) / 2]).sort((x, y) => y[1] - x[1]);
-  const top = averaged[0];
-  const fit = isRecord(answers.any_fits) && typeof answers.any_fits.probabilityTrue === "number" ? answers.any_fits.probabilityTrue : null;
-  const base = { p_fit: fit === null ? null : round(fit), p_pick: round(top?.[1] ?? 0) };
-  if (top === undefined || fit === null) return { ...base, skill: null, why: "incomplete_answer" };
-  if (fit < preloadThresholds.noFit) return { ...base, skill: null, why: "no_fit" };
-  if (fit < preloadThresholds.fit) return { ...base, skill: null, why: "undecided_fit" };
-  if (top[1] < preloadThresholds.pick) return { ...base, skill: null, why: "undecided_pick" };
-  return { ...base, skill: top[0], why: "preload" };
+  return engine<PreloadDecision>("decision", [a, b, [...new Set([...Object.keys(a), ...Object.keys(b)])], fit, allowedSkills === undefined ? null : [...allowedSkills]]);
 }
 
 /**
@@ -118,7 +98,8 @@ export function preloadText(skill: string, body: string, probabilities: { p_fit:
   const header = probabilities === null
     ? `Preloaded skill: ${skill}. ${body.length > cap ? "Partial instructions." : "Use directly without reloading."} For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed.`
     : `Preloaded skill: ${skill} (p_fit ${probabilities.p_fit}, p_pick ${probabilities.p_pick}). Its SKILL.md follows: use it as if you had loaded it from the skill vault, with no search or load needed.`;
-  const text = body.length > cap ? `${body.slice(0, cap)}\n\n[Preload cut at ${cap} of ${body.length} characters: load the skill from the vault for the rest.]` : body;
+  const end = body.length > cap && /[\uD800-\uDBFF]/u.test(body.charAt(cap - 1)) ? cap - 1 : cap;
+  const text = body.length > cap ? `${body.slice(0, end)}\n\n[Preload cut at ${end} of ${body.length} characters: load the skill from the vault for the rest.]` : body;
   return `${header}\n\n${text}`;
 }
 
@@ -182,19 +163,10 @@ const codexNoFitLongReuseAllowed = (config: PreloadConfig, providerModel: string
  */
 export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]): { skills: PreloadSkill[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null } {
   if (skills.length <= preloadMaxSkills) return { skills, why: null };
-  const query = metadataTokens(message);
-  if (query.size === 0) return { skills: [], why: "no_shortlist_match" };
-  const ranked = skills.map((skill, index) => {
-    const metadata = metadataTokens(`${skill.name} ${skill.full}`);
-    let score = 0;
-    for (const token of query) if (metadata.has(token)) score++;
-    return { skill, index, score };
-  }).filter((row) => row.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
-  if (ranked.length === 0) return { skills: [], why: "no_shortlist_match" };
-  if (ranked.length > preloadMaxSkills && ranked[preloadMaxSkills - 1]!.score === ranked[preloadMaxSkills]!.score) {
-    return { skills: [], why: "ambiguous_shortlist" };
-  }
-  return { skills: ranked.slice(0, preloadMaxSkills).map((row) => row.skill), why: null };
+  const result = engine<{ indices: number[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null }>("shortlist", {
+    query: [...metadataTokens(message)], metadata: skills.map(skill => [...metadataTokens(`${skill.name} ${skill.full}`)]), limit: preloadMaxSkills,
+  });
+  return { skills: result.indices.map(index => skills[index]!), why: result.why };
 }
 
 /**
@@ -348,40 +320,23 @@ export function preloadAnswer(outcome: Extract<PreloadOutcome, { status: "preloa
 }
 
 function completeRejection(answers: Record<string, unknown>, candidates: PreloadSkill[]) {
-  const fit = isRecord(answers.any_fits) ? answers.any_fits.probabilityTrue : null;
-  if (typeof fit !== "number" || !(fit >= 0 && fit < preloadThresholds.noFit)) return false;
-  return [answers.pick_a, answers.pick_b].every(answer => {
-    const votes = probabilitiesOf(answer);
-    return Object.keys(votes).length === candidates.length && candidates.every(({ name }) => {
-      const p = votes[name];
-      return p !== undefined && p >= 0 && p <= 1;
-    });
-  });
+  const fit = isRecord(answers.any_fits) && typeof answers.any_fits.probabilityTrue === "number" ? answers.any_fits.probabilityTrue : null;
+  return engine<boolean>("rejection", { fit, a: Object.entries(probabilitiesOf(answers.pick_a)), b: Object.entries(probabilitiesOf(answers.pick_b)), candidates: candidates.map(skill => skill.name) });
 }
 
 type Routing = { host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
 
 export class PreloadRouting {
   readonly index = new BranchIndex();
-  private entries = new Map<string, { decision: PreloadDecision; model: string; until: number }>();
+  private readonly cache = createEngine();
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
   get(id: string) {
-    const entry = this.entries.get(id);
-    if (!entry) return undefined;
-    if (this.now() >= entry.until) {
-      this.entries.delete(id);
-      return undefined;
-    }
-    return entry;
+    return this.cache<{ decision: PreloadDecision; model: string; until: number } | null>("cache", { id, now: this.now() }) ?? undefined;
   }
 
   put(id: string, decision: PreloadDecision, model: string, ttlMs = preloadReuseTtlMs) {
-    const now = this.now();
-    for (const [key, entry] of this.entries) if (now >= entry.until) this.entries.delete(key);
-    this.entries.delete(id);
-    if (this.entries.size >= preloadReuseMaxEntries) this.entries.delete(this.entries.keys().next().value!);
-    this.entries.set(id, { decision, model, until: now + ttlMs });
+    this.cache("cache", { id, now: this.now(), ttl: ttlMs, result: { decision, model } });
   }
 }

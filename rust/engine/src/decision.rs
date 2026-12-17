@@ -1,0 +1,139 @@
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+fn pairs(v: &Value) -> Vec<(String, f64)> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_str()?.to_owned(), p.get(1)?.as_f64()?)))
+        .collect()
+}
+fn round(n: f64) -> f64 {
+    (n * 1000.0 + 0.5).floor() / 1000.0
+}
+
+pub fn run(op: &str, input: Value) -> Value {
+    match op {
+        "decision" => {
+            let a = input[0].as_object().unwrap();
+            let b = input[1].as_object().unwrap();
+            let valid_vote =
+                |value: &Value| value.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n));
+            if !a.values().chain(b.values()).all(valid_vote)
+                || (!input[3].is_null() && !valid_vote(&input[3]))
+            {
+                return json!({"skill":null,"why":"incomplete_answer","p_fit":null,"p_pick":0});
+            }
+            let score = |n: &str| {
+                (a.get(n).and_then(Value::as_f64).unwrap_or(0.0)
+                    + b.get(n).and_then(Value::as_f64).unwrap_or(0.0))
+                    / 2.0
+            };
+            let mut names: Vec<String> = input[2]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            let fit = input[3].as_f64();
+            let allowed = input[4].as_array().map(|x| {
+                x.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            });
+            if let Some(ref allow) = allowed {
+                let allowed_set: HashSet<_> = allow.iter().collect();
+                let allowed_top = allow.iter().map(|n| score(n)).fold(0.0_f64, f64::max);
+                let outside = names
+                    .iter()
+                    .filter(|n| !allowed_set.contains(n))
+                    .map(|n| score(n))
+                    .fold(0.0_f64, f64::max);
+                if outside > allowed_top {
+                    return json!({"skill":null,"why":"incomplete_answer","p_fit":fit.map(round),"p_pick":round(outside)});
+                }
+                names = allow
+                    .iter()
+                    .filter(|n| a.contains_key(*n) || b.contains_key(*n))
+                    .cloned()
+                    .collect();
+            }
+            let mut top = None;
+            let mut pick = 0.0;
+            for name in &names {
+                let value = score(name);
+                if top.is_none() || value > pick {
+                    top = Some(name);
+                    pick = value;
+                }
+            }
+            let why = if top.is_none() || fit.is_none() {
+                "incomplete_answer"
+            } else if fit.unwrap() < 0.3 {
+                "no_fit"
+            } else if fit.unwrap() < 0.7 {
+                "undecided_fit"
+            } else if pick < 0.7 {
+                "undecided_pick"
+            } else {
+                "preload"
+            };
+            json!({"skill": if why == "preload" { top } else { None }, "why":why,"p_fit":fit.map(round),"p_pick":round(pick)})
+        }
+        "rejection" => {
+            let fit = input["fit"].as_f64();
+            let candidates: Vec<_> = input["candidates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let valid = ["a", "b"].iter().all(|k| {
+                let p = pairs(&input[*k]);
+                let map: HashMap<_, _> = p.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+                input[*k].as_array().is_some_and(|raw| raw.len() == p.len())
+                    && p.len() == candidates.len()
+                    && candidates
+                        .iter()
+                        .all(|n| map.get(n).is_some_and(|p| *p >= 0.0 && *p <= 1.0))
+            });
+            json!(fit.is_some_and(|f| f >= 0.0 && f < 0.3) && valid)
+        }
+        "shortlist" => {
+            let query: HashSet<_> = input["query"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let rows = input["metadata"].as_array().unwrap();
+            let limit = input["limit"].as_u64().unwrap() as usize;
+            let mut ranked: Vec<(usize, usize)> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    let m: HashSet<_> = row
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    (i, query.intersection(&m).count())
+                })
+                .filter(|r| r.1 > 0)
+                .collect();
+            ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            let why = if ranked.is_empty() {
+                Some("no_shortlist_match")
+            } else if ranked.len() > limit && ranked[limit - 1].1 == ranked[limit].1 {
+                Some("ambiguous_shortlist")
+            } else {
+                None
+            };
+            json!({"indices": if why.is_some() { vec![] } else { ranked.iter().take(limit).map(|r| r.0).collect::<Vec<_>>() }, "why":why})
+        }
+        _ => Value::Null,
+    }
+}

@@ -4,7 +4,7 @@ import path from "node:path";
 import { classify, type Classification } from "./categories.js";
 import { maxSkillNameChars } from "./skill-name.js";
 import { digestOf, overrideKey, type TypeEntry, type TypeStore } from "./type-store.js";
-import { blendUse } from "./usage-rank.js";
+import { engine } from "../native/engine.js";
 
 /**
  * Owner-vault mode: the operator's own skill folder served read-only through the five router operations.
@@ -155,7 +155,14 @@ async function listResources(root: string, handlePrefix: string): Promise<{ reso
   return { resources: found, complete };
 }
 
+let nextSearchId = 0;
+const searchFinalizer = new FinalizationRegistry<number>(id => {
+  try { engine("search", { action: "drop", id }); } catch {}
+});
+
 export class OwnerVault {
+  private readonly searchId = ++nextSearchId;
+  private searchDirty = true;
   private skills = new Map<string, VaultSkill>();
   private resources = new Map<string, { skill: VaultSkill; resource: Resource }>();
   private scannedAt = 0;
@@ -172,7 +179,7 @@ export class OwnerVault {
     readonly root: string,
     private readonly readTypes: () => Promise<TypeStore> = async () => new Map(),
     private readonly readTerms: () => Promise<ReadonlyMap<string, { terms: readonly string[] }>> = async () => new Map(),
-  ) {}
+  ) { searchFinalizer.register(this, this.searchId); }
 
   /** Rescans at most once a second, so a skill installed a moment ago is found without a restart. */
   async refresh(force = false): Promise<void> {
@@ -260,6 +267,7 @@ export class OwnerVault {
     for (const [handle, found] of this.resources) if (!resources.has(handle)) this.retire(handle, found.skill.folder);
     for (const handle of [...skills.keys(), ...resources.keys()]) this.retired.delete(handle);
     this.skills = skills;
+    this.searchDirty = true;
     this.resources = resources;
     this.document = document;
     this.complete = complete;
@@ -387,23 +395,26 @@ export class OwnerVault {
     candidates: Array<{ handle: string; name: string; description: string; description_truncated?: true; type: string | null; category: string; score: number }>;
     remaining: number;
   } {
-    const queryWords = words(query).slice(0, 16);
-    const total = Math.max(this.skills.size, 1);
-    const scored: Array<{ skill: VaultSkill; score: number }> = [];
-    for (const skill of this.skills.values()) {
+    const all = [...this.skills.values()];
+    const visible: Array<[number, number | string]> = [];
+    for (const [i, skill] of all.entries()) {
       if (!allow(skill)) continue;
-      let score = 0;
-      for (const word of queryWords) {
-        const idf = Math.log(1 + total / (1 + (this.document.get(word) ?? 0)));
-        const exact = skill.tokens.get(word);
-        if (exact) { score += exact * idf; continue; }
-        if (word.length >= 3) {
-          for (const [token, weight] of skill.tokens) if (token.startsWith(word)) { score += weight * idf * 0.4; break; }
-        }
-      }
-      if (score > 0) scored.push({ skill, score: blendUse(score, usage?.get(skill.folder) ?? 0) });
+      const use = usage?.get(skill.folder) ?? 0;
+      visible.push([i, Number.isFinite(use) ? use : String(use)]);
     }
-    scored.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
+    const put = () => {
+      const ordered = all.map((skill, i) => ({skill, i})).sort((a, b) => a.skill.name.localeCompare(b.skill.name));
+      const tie = new Map(ordered.map(({i}, rank) => [i, rank]));
+      engine("search", {action:"put", id:this.searchId, total:Math.max(all.length, 1),
+        documents:[...this.document], entries:all.map((skill, i) => ({tokens:[...skill.tokens], tie:tie.get(i)}))});
+      this.searchDirty = false;
+    };
+    if (this.searchDirty) put();
+    const input = {action:"rank", id:this.searchId, words:words(query).slice(0, 16), visible};
+    let rows = engine<Array<[number, number | null]> | null>("search", input);
+    if (rows === null) { put(); rows = engine<Array<[number, number | null]>>("search", input); }
+    const scored = rows.map(([i, score]) => ({skill:all[i]!, score:score ?? NaN}));
+    if (rows.some(([, score]) => score === null)) scored.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
     const candidates = scored.slice(0, limit).map(({ skill, score }) => {
       const cut = skill.description.length > searchDescriptionChars;
       return {

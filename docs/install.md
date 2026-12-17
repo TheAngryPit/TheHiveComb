@@ -57,6 +57,14 @@ In either mode, your host’s model provider may receive anything the agent load
 
 ## 1. Get the code and build
 
+Building from source requires a current stable [Rust toolchain](https://rustup.rs/), Cargo on your PATH, access to crates.io for the first build and a C compiler. Add the portable engine target once per toolchain.
+
+```sh
+rustup target add wasm32-unknown-unknown
+```
+
+The packaged CLI runs the embedded WebAssembly module with Node. Users of the built package do not need Cargo.
+
 ```sh
 git clone https://github.com/TheAngryPit/TheHiveComb.git &&
 cd TheHiveComb &&
@@ -147,7 +155,7 @@ Uninstall:
 
 This adds the `theangry-skills` MCP server to Codex’s `config.toml`, installs the `theangry-skills-router` skill, and appends one `UserPromptSubmit` hook to `hooks.json` in your Codex home. It creates `hooks.json` if needed and leaves your other hooks in order.
 
-If you opted in to gateway hints, open `/hooks` in Codex and find the new `UserPromptSubmit` hook. Its command runs a `codex-hint-…mjs` script from the `installs` folder inside `GATEWAY_DIR`. Review the command and mark that hook as trusted. The installer does not grant trust for you. In a fresh session, use `/mcp` to check that the `theangry-skills` tools are available, then [verify a skill load](#verify-a-vault-load).
+If you opted in to gateway hints, open `/hooks` in Codex and find the new `UserPromptSubmit` hook. On macOS and Linux, the command checks the packaged Rust executable against the SHA-256 digest in the command. Review the executable path and digest as well as the `codex-hint-…mjs` fallback under `GATEWAY_DIR/installs`. If the executable is missing, replaced, or cannot be verified with `/usr/bin/openssl`, the hook runs the Node script. Reinstall and review the new command to adopt a rebuilt executable. Review the command and mark that hook as trusted. The installer does not grant trust for you. In a fresh session, use `/mcp` to check that the `theangry-skills` tools are available, then [verify a skill load](#verify-a-vault-load).
 
 Uninstall removes the hook entry it added only if it is unchanged and unambiguous. It leaves your other hooks alone. Check `kept` even if the command reports `"status":"ok"`. If an edited or duplicated hook was left behind, review it in `/hooks` before treating the uninstall as complete.
 
