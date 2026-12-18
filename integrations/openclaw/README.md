@@ -37,7 +37,7 @@ Review the plugin before accepting its declared conversation-read capability. Th
 Once the beta is listed, install it disabled on a fresh profile. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
 
 ```sh
-openclaw plugins install clawhub:thehivecomb@0.1.0-beta.1 --no-enable --accept-capabilities
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.1 --no-enable --accept-capabilities
 ```
 
 Run once. This grants access to the selected vault and saves the token in a private file. Save the enrollment ID for removal. If setup stops, check the existing enrollment with `./bin/thehivecomb v2 gateway list --gateway-dir "$GATEWAY_DIR" --json` before retrying.
@@ -56,6 +56,17 @@ Run once. This grants access to the selected vault and saves the token in a priv
       console.log("Save this enrollment ID for removal:", result.harness_id);
       fs.writeFileSync(process.argv[1], result.token + "\n", {flag:"wx",mode:0o600});
     ' "$token_file"
+)
+```
+
+If enrollment succeeded, run the configuration below. If interrupted after saving the token, repeat only this block in the same terminal with the original vault and gateway. If the token is missing, revoke the saved ID before restarting enrollment.
+
+```sh
+(
+  set -eu
+  : "${GATEWAY_DIR:?}" "${VAULT_ROOT:?}" "${PORT:?}"
+  token_file="$GATEWAY_DIR/openclaw-beta.token"
+  test -s "$token_file"
   config=plugins.entries.theangry-skills.config
   openclaw config set "$config.hint" false --strict-json
   openclaw config set "$config.gatewayUrl" "http://127.0.0.1:$PORT/mcp"
@@ -67,6 +78,8 @@ Run once. This grants access to the selected vault and saves the token in a priv
 ```
 
 Confirm the last line is `false`. Restart OpenClaw when idle following [the gateway checks](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), skipping the local install commands. In a fresh session ask “Load meeting-checklist from the vault.” Look for a successful `vault_load`. Then try a meeting summary in your usual words. Tell us if the checklist improved the result.
+
+### Remove the ClawHub plugin
 
 To disconnect this route, run `openclaw plugins uninstall theangry-skills` and confirm removal. Replace `ENROLLMENT_ID` below with the saved ID. Revoke only this enrollment and move the corresponding `openclaw-beta.token` in your gateway folder to Trash. Restart OpenClaw when idle. [Stop the service](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#stop-the-local-service) only if no other host uses it.
 
