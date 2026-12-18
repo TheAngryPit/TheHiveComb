@@ -1,6 +1,6 @@
 ---
 name: skill-vault
-description: Start here for any task that a specialised skill could do better than improvising. The operator's skill vault holds hundreds of skills (writing, design, code review, debugging, release, research, Google Workspace, OpenClaw operations and more) that are NOT in your skill list. Use it proactively before committing to an approach, and whenever you are about to say no skill applies.
+description: Use when a named skill is missing or a substantial task needs a specialist skill beyond the native list. Search the local vault before ruling out a match.
 ---
 
 # Skill vault

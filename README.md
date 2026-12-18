@@ -4,9 +4,13 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/TheAngryPit/TheHiveComb/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/TheAngryPit/TheHiveComb/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/TheAngryPit/TheHiveComb?style=flat-square)](LICENSE)
 
-**One local skill vault for OpenClaw, Codex and Claude Code.** Keep your skills in one folder. Agents can search it and load the instructions they need without putting the entire library in every prompt.
+## Your agent shouldn’t need a reminder that you wrote a skill for this.
 
-For example, you can give a project agent access to a meeting checklist while keeping it out of a second OpenClaw agent’s search results. You can also keep using the skills already installed in each host.
+You wrote a release checklist after a deploy went sideways. Three weeks later, you ask a different agent to ship a fix. It makes up a new checklist. The one you wrote was sitting in another agent’s folder.
+
+**TheHiveComb gives OpenClaw, Codex and Claude Code one local library of skills.** Keep using your usual shortcuts. When you forget the name, your agent can search the vault and load the instructions it needs. You decide which skills each host can see, and can narrow access further for individual OpenClaw agents.
+
+Our bet is simple. **Your library should grow without every conversation getting longer.** Keep your everyday skills in the host, put the long tail in the vault, and check what actually loaded.
 
 **Public beta on macOS** · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) · [Open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose)
 

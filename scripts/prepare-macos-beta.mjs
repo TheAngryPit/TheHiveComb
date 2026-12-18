@@ -11,7 +11,7 @@ const version = json("integrations/openclaw/package.json").version;
 if (!/^\d+\.\d+\.\d+-beta\.\d+$/.test(version)) throw new Error("Expected a beta version");
 const locked = json("package-lock.json").packages["node_modules/yaml"].version;
 if (json("node_modules/yaml/package.json").version !== locked || json("package.json").dependencies.yaml !== locked) throw new Error("Installed yaml does not match the lockfile");
-const scratch = path.join(root, ".scratch");
+const scratch = process.env.COMB_BUILD_DIR || path.join(root, ".scratch");
 mkdirSync(scratch, { recursive: true });
 const output = mkdtempSync(path.join(scratch, "macos-beta-"));
 const stage = path.join(output, "stage", "thehivecomb");
@@ -41,11 +41,46 @@ function built(dir) {
 built("dist/src");
 copy("dist/src/native/comb_engine.wasm");
 copy(`dist/src/native/comb-hook-darwin-${process.arch}`);
+const identity = process.env.COMB_SIGN_IDENTITY;
+if (identity) {
+  if (!/^[0-9a-f]{40}$/i.test(identity)) throw new Error("Expected a signing identity fingerprint");
+  const hook = path.join(stage, "dist/src/native", `comb-hook-darwin-${process.arch}`);
+  execFileSync("codesign", ["--force", "--sign", identity, "--timestamp", "--options", "runtime", hook], { stdio: "inherit" });
+  execFileSync("codesign", ["--verify", "--strict", "--verbose=2", "-R=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists", hook], { stdio: "inherit" });
+  execFileSync("ditto", ["-c", "-k", "--keepParent", stage, path.join(output, "notarize.zip")]);
+}
 const filename = `thehivecomb-${version}-darwin-${process.arch}.tar.gz`;
 const archive = path.join(output, filename);
 execFileSync("tar", ["-czf", archive, "-C", path.dirname(stage), "thehivecomb"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
 const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
 writeFileSync(`${archive}.sha256`, `${digest}  ${filename}\n`);
 const url = pathToFileURL(archive).href;
-writeFileSync(path.join(output, "thehivecomb.rb"), `# Local unsigned beta candidate; replace URL after authorized publication.\nclass Thehivecomb < Formula\n  desc "Local skill vault gateway"\n  homepage "https://github.com/TheAngryPit/TheHiveComb"\n  url ${JSON.stringify(url)}\n  sha256 "${digest}"\n  version "${version}"\n  license "MIT"\n  depends_on :macos\n  depends_on "node@26"\n  depends_on arch: :${process.arch === "arm64" ? "arm64" : "x86_64"}\n\n  def install\n    libexec.install Dir["*"]\n    (bin/"thehivecomb").write_env_script libexec/"bin/thehivecomb", PATH: "#{Formula["node@26"].opt_bin}:$PATH"\n    bin.install_symlink "thehivecomb" => "theangry-skills"\n  end\n\n  test do\n    assert_match "thehivecomb", shell_output("#{bin}/thehivecomb --help")\n  end\nend\n`);
-console.log(`Unsigned local beta candidate: ${output}\n${filename}\nSHA256 ${digest}`);
+writeFileSync(path.join(output, "thehivecomb.rb"), `class Thehivecomb < Formula
+  desc "Local skill vault gateway"
+  homepage "https://github.com/TheAngryPit/TheHiveComb"
+  url ${JSON.stringify(url)}
+  version "${version}"
+  sha256 "${digest}"
+  license "MIT"
+
+  depends_on :macos
+  depends_on "node@26"
+  depends_on arch: :${process.arch === "arm64" ? "arm64" : "x86_64"}
+
+  def install
+    libexec.install Dir["*"]
+    (bin/"thehivecomb").write <<~EOS
+      #!/bin/sh
+      export PATH="#{Formula["node@26"].opt_bin}:$PATH"
+      exec node "#{opt_libexec}/dist/src/cli.js" "$@"
+    EOS
+    chmod 0755, bin/"thehivecomb"
+    bin.install_symlink "thehivecomb" => "theangry-skills"
+  end
+
+  test do
+    assert_match "thehivecomb", shell_output("#{bin}/thehivecomb --help")
+  end
+end
+`);
+console.log(`${identity ? "Signed hook" : "Unsigned"} local beta candidate: ${output}\n${filename}\nSHA256 ${digest}`);

@@ -12,7 +12,7 @@ npm test
 node scripts/prepare-macos-beta.mjs
 ```
 
-The script creates a private staging directory under `.scratch`. Its formula points to a local archive for inspection. Keep it out of the public tap. From the output directory verify the checksum with `shasum -a 256 -c *.sha256`, review the archive inventory, extract it, and exercise `bin/thehivecomb --help` and an audit of a sample vault. Use a disposable Mac for the full install, upgrade, gateway restart and uninstall. Check that the service and hook paths survive a Homebrew upgrade before removing the old version.
+The script creates a private staging directory under `.scratch` or the directory specified by `COMB_BUILD_DIR`. By default it creates an unsigned local candidate. To sign, set `COMB_SIGN_IDENTITY` to the SHA-1 fingerprint of the chosen Developer ID Application certificate before running the script in a logged-in session. It signs and verifies the native hook and builds `notarize.zip` from the same staged files as the tarball. Signing does not submit anything to Apple. Its formula points to a local archive for inspection. Keep it out of the public tap. From the output directory verify the checksum with `shasum -a 256 -c *.sha256`, review the archive inventory, extract it, and exercise `bin/thehivecomb --help` and an audit of a sample vault. Use a disposable Mac for the full install, upgrade, gateway restart and uninstall. Check that the service and hook paths survive a Homebrew upgrade before removing the old version.
 
 ## Distribution checks
 

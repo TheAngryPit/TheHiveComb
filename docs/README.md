@@ -26,6 +26,9 @@ A hint suggests a skill. Preload can put its instructions directly into the prom
 
 ## What the tests measure
 
+[Check OpenClaw delivery with Jev](../bench/evolution/openclaw-jev.md). The offline run uses synthetic decisions. The optional live run reports model calls, timing and delivery. A correct selection alone cannot tell you whether the skill improved the answer.
+
+
 Selection, loading and a better answer are different outcomes. Historical trials below used different setups. They cannot establish a speed, cost or accuracy advantage for this beta.
 
 In a [Claude Code benchmark](../bench/skill-trigger/README.md#claude-code-results), the agent loaded the right skill on **2 of 77 requests without a hint** and **51 of 77 with one**. All 77 had a matching skill, but none mentioned skills. The benchmark used the OpenClaw plugin’s hint code. It did not test the gateway hint code used by the installed Claude Code and Codex hooks.
