@@ -1,7 +1,7 @@
 {
   "name": "thehivecomb",
-  "version": "0.1.0",
-  "description": "OpenClaw plugin: native vault_search, vault_load, vault_read and vault_usage tools backed by the TheHiveComb gateway.",
+  "version": "0.1.0-beta.1",
+  "description": "Public beta for OpenClaw. Find and load skills from your local TheHiveComb gateway with per-agent controls. Requires a separate gateway setup.",
   "type": "module",
   "private": true,
   "openclaw": {
@@ -10,6 +10,9 @@
     ],
     "compat": {
       "pluginApi": ">=2026.11.10"
+    },
+    "build": {
+      "openclawVersion": "2026.12.18-beta.1"
     }
   },
   "files": [
@@ -18,5 +21,15 @@
     "openclaw.plugin.json",
     "skills",
     "README.md"
-  ]
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/TheAngryPit/TheHiveComb",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheAngryPit/TheHiveComb.git",
+    "directory": "integrations/openclaw"
+  },
+  "bugs": {
+    "url": "https://github.com/TheAngryPit/TheHiveComb/issues"
+  }
 }

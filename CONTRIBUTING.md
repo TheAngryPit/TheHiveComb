@@ -30,6 +30,8 @@ npm run check:package
 npm run check:installers
 ```
 
+For the full suite, run `npm test`. This adds the compiled tests and benchmark tests, including tests that depend on the host environment.
+
 The package checks install the plugin and the built CLI in separate temporary projects. They use the dependencies from `npm ci` and work offline. Run `npm run build` again after changing the CLI.
 
 The installer check replays known failures with disposable Claude Code and Codex configurations. If you change how the installers write or remove files, also run the [full fault sweep](https://github.com/TheAngryPit/TheHiveComb/blob/main/.agents/skills/formal-verification-installers/SKILL.md) and its negative controls.

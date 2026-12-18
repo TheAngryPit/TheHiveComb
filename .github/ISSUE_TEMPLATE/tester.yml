@@ -1,11 +1,11 @@
-name: Tester report
-description: Tell us how setup went and whether your agent loaded a skill.
-title: "Tester report — "
+name: Public beta report
+description: Tell us how setup went and whether the skill helped.
+title: "Public beta report — "
 body:
   - type: markdown
     attributes:
       value: |
-        This report is public. Use the sample vault. Leave out personal paths, prompts, keys, vault content, logs and configuration files. Report security issues privately.
+        This report is public. Use the sample vault. Leave out personal paths, prompts, keys, vault content, logs and configuration files. Use [private reporting](https://github.com/TheAngryPit/TheHiveComb/security/advisories/new) for security issues.
   - type: dropdown
     id: host
     attributes:
@@ -17,18 +17,26 @@ body:
         - Hermes
     validations:
       required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Where did you start?
+      options:
+        - ClawHub plugin
+        - GitHub source
+        - Other or unsure
   - type: input
     id: environment
     attributes:
       label: Which versions did you use?
-      description: Include the host, macOS and Node versions, plus the TheHiveComb tag or short commit if you have it.
+      description: Include the host, macOS and Node versions, plus the plugin version and TheHiveComb tag or short commit if you have it.
     validations:
       required: true
   - type: input
     id: minutes
     attributes:
       label: How many minutes did setup take?
-      description: Count from cloning TheHiveComb to the first successful load or the step where you stopped. An estimate is fine.
+      description: Count from the first setup step to the first successful load or the step where you stopped. An estimate is fine.
     validations:
       required: true
   - type: dropdown
@@ -57,6 +65,26 @@ body:
         - I could not tell
     validations:
       required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Compared with doing the same task as usual, what changed?
+      options:
+        - Better result or fewer corrections
+        - Same result and effort
+        - Worse result or more corrections
+        - I could not compare
+  - type: dropdown
+    id: selection
+    attributes:
+      label: What happened when you asked in your usual way?
+      options:
+        - The intended skill loaded without help
+        - I had to name or correct the skill
+        - A different skill loaded
+        - A skill appeared when none was needed
+        - No skill loaded
+        - I could not tell or did not try
   - type: textarea
     id: confusion
     attributes:

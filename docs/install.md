@@ -2,7 +2,7 @@
 
 Use Terminal in your logged-in macOS desktop session, as yourself and without sudo. The steps start one local service and connect one host. Start with vault access alone, or opt in to an external decision provider for automatic hints. Check the result at each step before moving on.
 
-TheHiveComb was called TheAngrySkills, and its installed parts keep that name so existing installs keep working: the MCP server and plugin are `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and the JSON replies say `theangryskills.*`. They are all TheHiveComb.
+The MCP server and plugin use the ID `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and JSON replies use `theangryskills.*`. These are TheHiveComb components.
 
 ## Before you start
 
@@ -74,8 +74,6 @@ npm ci --ignore-scripts && npm run build
 The build must exit successfully. Run the rest from the checkout and keep it in place: the login service runs the built CLI from this folder.
 
 The guide runs the CLI as `./bin/thehivecomb`. To have `thehivecomb` on your PATH as well, run `npm link` in the checkout.
-
-If you linked a checkout from before the rename from TheAngrySkills, run `npm unlink -g theangryskills-manager` in it **before** you pull this update, then pull, build and run `npm link`. If you already pulled, or `npm link` reports a command that belongs to another package, do not remove anything: keep using `./bin/thehivecomb`.
 
 ## 2. Start the local TheHiveComb gateway
 
@@ -165,6 +163,8 @@ Uninstall removes the hook entry it added only if it is unchanged and unambiguou
 
 ### OpenClaw
 
+**Choose one installation path.** For ClawHub, complete steps 1, 2 and 4, then follow the separate [ClawHub beta setup](../integrations/openclaw/README.md#clawhub-beta). It is available once the beta is listed. Do not also run the local installer below: both copies use the same plugin ID. Keep an existing local installation on its current path. For removal, follow [Remove the ClawHub plugin](../integrations/openclaw/README.md#remove-the-clawhub-plugin), including revoking its enrollment; the local uninstall command below does not remove that installation.
+
 Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). To get a local Gateway running without signing in to a model provider, run one command; add a provider later:
 
 ```sh
@@ -227,7 +227,7 @@ Restart and verify the OpenClaw Gateway after installation or any hint change.
 
 The final status check verifies the OpenClaw Gateway is reachable again, not that the plugin works. In a fresh OpenClaw session, ask the agent to call `vault_search` for a known skill in your chosen vault (`meeting-checklist` in the sample) and confirm it returns a match. If you use an agent skill allowlist, include `skill-vault` and the vault skills you want this agent to see. Allow at least two vault skills for the hint test. Use a separate fresh session for the prompt check.
 
-Uninstall, then restart OpenClaw to unload the plugin from the running Gateway:
+For the **local installer path**, uninstall, then restart OpenClaw to unload the plugin from the running Gateway:
 
 ```sh
 ./bin/thehivecomb v2 gateway uninstall --target openclaw --openclaw-bin "$OPENCLAW_BIN" --gateway-dir "$GATEWAY_DIR" --json &&
@@ -329,7 +329,7 @@ The usage store moves to schema 7 the first time this build opens it. A build fr
 
 ## Send feedback
 
-If you tried the alpha, fill in a [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include where you stopped, how many minutes it took and whether you saw a skill load. The form is public. Leave out personal paths, prompts, keys and config files.
+If you tried the beta, fill in a [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include where you stopped, how many minutes it took and whether you saw a skill load. The form is public. Leave out personal paths, prompts, keys and config files.
 
 ## Troubleshooting
 
@@ -349,7 +349,7 @@ If you tried the alpha, fill in a [tester report](https://github.com/TheAngryPit
 
 ## Stop the local service
 
-Uninstall the hosts you connected, then run:
+Uninstall the hosts you connected using their respective removal instructions, including the separate ClawHub removal route if applicable. When no host still needs the gateway, run:
 
 ```sh
 ./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json
@@ -361,9 +361,9 @@ This stops the local service however it was started: it removes the login servic
 
 ## What stays on disk
 
-Stopping the service and uninstalling the hosts leaves these behind. Delete each one yourself if you want it gone, after the service is stopped:
+Stopping the service and uninstalling the hosts leaves these behind. Review the exact paths and move unwanted items to Trash after stopping the service. Your own vault is never touched by uninstall.
 
-- **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). Remove it first, because the command builds its path from the gateway folder: `rm -r "${GATEWAY_DIR:?}/../sample-vault"`. Your own vault is never touched.
-- **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): the registry, the usage database `usage.sqlite`, `gateway.log`, the hint settings, and `typesafe.key` if you set a TypeSafe key. After a clean uninstall `installs/` and `harnesses/` are empty. A receipt stays in `installs/` only while its host is still installed, or when an uninstall failed and kept it so you can rerun it. Remove the folder with `rm -r "${GATEWAY_DIR:?}"`. The `:?` makes the shell stop if `GATEWAY_DIR` is unset, so the command can never turn into `rm -r` on the current folder.
+- **Sample vault**: `init` creates `sample-vault` next to the gateway folder (by default `~/.theangryskills/sample-vault`). The manual sample in step 4 instead creates the folder held in `VAULT_ROOT`; check that path before moving it to Trash.
+- **Gateway folder** (`$GATEWAY_DIR`, by default `~/.theangryskills/gateway`): contains the registry, usage database `usage.sqlite`, `gateway.log`, hint settings, and `typesafe.key` if configured. After a clean uninstall `installs/` and `harnesses/` are empty. A receipt remains if its host is still installed or uninstall failed; resolve that first if you need to retry.
 - **Claude Code skills folder**: Claude Code leaves an empty `~/.claude/skills/` (or `skills/` inside your `--claude-config-dir`). It is harmless. `rmdir ~/.claude/skills` removes it, and refuses if anything is in it.
 - **OpenClaw settings entry**. OpenClaw can leave a disabled marker after uninstall. Run `openclaw config get plugins.entries.theangry-skills --json` in the same profile. If the result is exactly `{"enabled":false}`, you can leave it in place or remove it with `openclaw config unset plugins.entries.theangry-skills`. If you see other settings, review them first.

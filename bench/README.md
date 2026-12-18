@@ -34,7 +34,7 @@ Each arm runs in a fresh config directory, so the host cannot reuse your normal 
 
 ## What it costs
 
-TheHiveComb calls nothing paid itself. Every trial is one short, planning-only agent turn on your own host account, so the cost is your host usage. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks. With all eight arms runnable, three trials is 960 trial calls, plus one canary call per arm that runs (8), 968 in all. The `comb-jev` arm also sends each trial's prompt to TypeSafe as a hint request, which is paid use of your TypeSafe key and is not in that count. An arm that cannot run, such as the Executor arm until its app serves exactly the suite, takes 120 trial calls off. The dry run prints only the trial calls.
+Each live trial uses one short planning turn on your host account. Your model provider may charge for it. The dry run prints the call count: tasks x trials x arms. The shipped test split is 40 tasks. With all nine arms runnable, three trials is 1,080 trial calls, plus one canary call per arm that runs (9), 1,089 in all. The `comb-jev` and `comb-preload` arms also use TypeSafe routing, which is paid use of your TypeSafe key and is not in that count. An arm that cannot run, such as the Executor arm until its app serves exactly the suite, takes 120 trial calls off. The dry run prints only the trial calls.
 
 ## What is isolated
 
@@ -88,3 +88,10 @@ Rates read `k/n (p%) [low to high]`, a Wilson 95% interval. The report calls one
 The test suite drives the whole CLI against scripted stand-ins for Claude Code and Codex. One private shakedown has run on a real Claude Code host (dev split, 6 tasks, one trial, arms native, native-index, comb and comb-hook): the stream formats for tool calls, MCP status, usage and Skill-tool loads parsed as the code expects. Codex, the SkillRouter setup and MCP approval under `codex exec` are still written from documentation and need a first real run. The `comb-ranked` arm and the `--suite v1|v2` names are tested against the real gateway and scripted stand-ins only. The concurrency, isolation rules and the `comb-jev` arm are tested against scripted stand-ins and a local TypeSafe stand-in only: no real host run, no Codex run and no real TypeSafe call has used them. The Executor arm is built from the real `executor mcp` tool list and result shapes, but no real trial has run on it, and it needs an Executor app that serves exactly the suite: on the machine it was built on, the default app serves 227 other skills, so the fairness check keeps the arm `not_run`. Treat the first published table as a shakedown.
 
 For a cross-run report, read-only Luna task pilot and offline pre-roll, scale and learning experiments, see [native skill comparisons](evolution/README.md).
+
+## Other benchmark guides
+
+- [Claude Code skill-trigger results](skill-trigger/README.md) and [OpenClaw skill-trigger results](skill-trigger-openclaw/README.md): historical host trials.
+- [Jev-only router](jev-router/README.md): routing without an agent turn.
+- [Offline outcome pilot](outcomes/README.md) and [v3 native harness suite](outcomes/v3/README.md): artifact outcomes and the offline suite.
+- [Suite v2 design](suite/v2/README.md): the harder discovery suite.
