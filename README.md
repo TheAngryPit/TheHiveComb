@@ -12,11 +12,15 @@ For example, you can give a project agent access to a meeting checklist while ke
 
 ## Get started
 
+**Installing it yourself?** Use the [macOS walkthrough](docs/install.md). **Asking an agent?** Give it the [agent installation guide](docs/install-agent.md) and name the host you want to connect.
+
+> Set up TheHiveComb for OpenClaw on this Mac with the sample vault. Keep automatic hints off. Show me which skill loaded and how to undo setup.
+
 [Build the local gateway](docs/install.md#1-get-the-code-and-build) with Git, Node.js 26, npm, Rust with Cargo and a C compiler. Keep the checkout in place for the login service. Start with the sample vault and a non-sensitive task.
 
 | Host | How to connect |
 | --- | --- |
-| OpenClaw | Use the [ClawHub plugin guide](integrations/openclaw/README.md#clawhub-beta) once listed, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
+| OpenClaw | Use the [ClawHub plugin guide](integrations/openclaw/README.md#clawhub-beta) for a listed version, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
 | Codex | [Connect Codex](docs/install.md#codex) for vault tools and a router skill. Review and trust the prompt hook separately for hints. |
 | Claude Code | [Connect Claude Code](docs/install.md#claude-code) for vault tools, a router skill and a prompt hook. |
 

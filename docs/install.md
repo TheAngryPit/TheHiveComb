@@ -4,6 +4,16 @@ Use Terminal in your logged-in macOS desktop session, as yourself and without su
 
 The MCP server and plugin use the ID `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and JSON replies use `theangryskills.*`. These are TheHiveComb components.
 
+## Choose how to install
+
+| If you use… | First step | What to expect |
+| --- | --- | --- |
+| OpenClaw with ClawHub | [Build](#1-get-the-code-and-build), [start the gateway](#2-start-the-local-thehivecomb-gateway) and [choose a vault](#4-choose-a-vault), then follow the [plugin guide](../integrations/openclaw/README.md#clawhub-beta). | ClawHub supplies the plugin. The gateway runs on your Mac. |
+| OpenClaw without ClawHub | Follow steps 1, 2 and 4, then [install from your checkout](#openclaw). | You manage the installed plugin locally. |
+| Claude Code or Codex | Build once, then [preview setup](#fast-path-one-command). | Choose one host or connect both. |
+
+For a first test, skip the optional provider setup. Try the sample vault before granting access to your own files. If you prefer to delegate, send your agent the [installation checklist](install-agent.md).
+
 ## Before you start
 
 - Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (CI uses 26.14.0), npm and access to the npm registry. In the terminal you’ll install from, run:
@@ -304,7 +314,7 @@ With gateway hints on, you can let the gateway put a skill's SKILL.md in the pro
 
 For Codex, add `--codex` to the set command and install the updated Comb prompt hook. Review that hook in `/hooks` and check that it is enabled. Codex can retain a trusted hash for a disabled hook. This opts Codex clients on this gateway into sending up to 4,000 characters of each request and visible skill descriptions to the provider. Existing hooks do not request preload. To roll back, repeat the set command with your other flags and omit `--codex`. Native skill links bypass the hook. A confident rejection or an already delivered skill leaves the prompt alone.
 
-Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw's native decision model to be preceded by it, also set `plugins.entries.theangry-skills.config.preload true --strict-json`.
+Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw, use the beta.2 gateway and plugin together. Enable hints first and keep `hintSource` on `auto` or `gateway`. Then run `openclaw config set plugins.entries.theangry-skills.config.preload true --strict-json` and restart the host when idle. Repeat with `false` to turn off preloading. The plugin checks visibility and asks the vault to authorize the load. Older gateways fall back to suggestions.
 
 For more than 200 visible skills, preload skips the request by default. To allow one request using only matching metadata, see [large-library shortlisting](large-preload.md).
 

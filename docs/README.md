@@ -4,6 +4,8 @@
 
 ## Start here
 
+[Install it yourself](install.md) · [Instructions for an agent](install-agent.md)
+
 | I want to… | Guide |
 | --- | --- |
 | Connect Codex or Claude Code | [Build](install.md#1-get-the-code-and-build) and [preview setup](install.md#fast-path-one-command) |
