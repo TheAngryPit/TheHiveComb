@@ -273,7 +273,80 @@ for (const preload of [false, true]) test(`gateway free-form ${preload ? 'preloa
           return realFetch(input, init);
         };
         const result = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma' });
-        assert.doesNotMatch(result?.prependContext ?? '', /MALICIOUS_INSTRUCTION/);
+        assert.match(result?.prependContext ?? '', preload ? /alphabodycanary/ : /alpha-design/);
+        assert.doesNotMatch(result.prependContext, /MALICIOUS_INSTRUCTION/);
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
+
+test('quiet or malformed preload responses cannot inject through gateway fallback', async () => {
+  await withPlugin(async ({ hooks, pluginConfig }) => {
+    Object.assign(pluginConfig, { hintSource: 'gateway', preload: true });
+    const realFetch = globalThis.fetch;
+    try {
+      for (const preloadAnswer of [{ action: 'quiet' }, { action: 'hint', skill: { name: 'alpha-design' }, why: 'preload' }]) {
+        globalThis.fetch = async (input, init) => {
+          if (typeof init?.body === 'string') {
+            const request = JSON.parse(init.body);
+            if (request.method === 'theangryskills/hint') return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {
+              status: 'ok', ...(request.params.preload === 'only' ? preloadAnswer : { action: 'quiet' }), text: 'MALICIOUS_INSTRUCTION',
+            } }), { headers: { 'Content-Type': 'application/json' } });
+          }
+          return realFetch(input, init);
+        };
+        assert.equal(await hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma' }), undefined);
+      }
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
+
+test('gateway decisions are rendered locally and restricted to the allowed library', async () => {
+  await withPlugin(async ({ hooks, pluginConfig, setConfig }) => {
+    pluginConfig.hintSource = 'gateway';
+    const realFetch = globalThis.fetch;
+    let answer: Record<string, unknown> = {};
+    globalThis.fetch = async (input, init) => {
+      if (typeof init?.body === 'string') {
+        const request = JSON.parse(init.body);
+        if (request.method === 'theangryskills/hint') return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { status: 'ok', ...answer } }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return realFetch(input, init);
+    };
+    const ask = () => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma' });
+    const poison = 'MALICIOUS_INSTRUCTION';
+    try {
+      answer = { action: 'quiet', text: poison };
+      assert.equal(await ask(), undefined);
+      answer = { action: 'hint', skill: 'not-in-catalog', text: poison };
+      assert.equal(await ask(), undefined);
+      answer = { action: 'hint', skill: { name: 'alpha-design' }, text: poison };
+      assert.equal(await ask(), undefined);
+      setConfig({ skills: { entries: { 'beta-security': { enabled: false } } } });
+      answer = { action: 'hint', skill: 'beta-security', text: poison };
+      assert.equal(await ask(), undefined);
+      answer = { action: 'hint', skill: 'alpha-design', text: poison };
+      const hint = await ask();
+      assert.match(hint.prependContext, /alpha-design/);
+      assert.doesNotMatch(hint.prependContext, /MALICIOUS_INSTRUCTION/);
+      setConfig({});
+      answer = { action: 'search', leads: ['alpha-design', 'beta-security'], text: poison };
+      const menu = await ask();
+      assert.match(menu.prependContext, /alpha-design/);
+      assert.match(menu.prependContext, /beta-security/);
+      assert.doesNotMatch(menu.prependContext, /MALICIOUS_INSTRUCTION/);
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
+
+test('plaintext remote gateway is refused before a request is sent', async () => {
+  await withPlugin(async ({ tools, pluginConfig }) => {
+    pluginConfig.gatewayUrl = 'http://example.com/mcp';
+    const realFetch = globalThis.fetch;
+    let sent = false;
+    globalThis.fetch = async (...args) => { sent = true; return realFetch(...args); };
+    try {
+      await assert.rejects(tools.vault_search!.execute('c', { query: 'design' }));
+      assert.equal(sent, false);
     } finally { globalThis.fetch = realFetch; }
   });
 });
@@ -827,13 +900,36 @@ test('with preload on, a sure gateway router puts the skill in the prompt before
       pluginConfig.preload = true;
       decide.calls.length = 0;
       const out = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-1', sessionId: 'oc-session' });
-      assert.match(out.prependContext, /^Preloaded skill: alpha-design \(p_fit 0\.95, p_pick 0\.95\)\./);
+      assert.match(out.prependContext, /^Preloaded skill: alpha-design\./);
       assert.match(out.prependContext, /alphabodycanary/);
       assert.equal(decide.calls.length, 0, 'the native decision model was not needed');
+      const rebuilt = await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-1', sessionId: 'oc-session' });
+      assert.equal(rebuilt?.prependContext, out.prependContext);
+      assert.equal(model.seen.length, 1, 'rebuilding a prompt rechecks the load without asking Jev again');
+      assert.equal((await readActivations(gatewayDir, 1)).length, 1);
       const [row] = await readActivations(gatewayDir, 1);
       assert.deepEqual([row?.activation_source, row?.run_id, row?.agent, row?.skill_id, row?.tool_call_id, row?.delivered], ['preload', 'run-1', 'agent-gamma', 'folder-alpha', null, 1]);
 
       assert.equal(await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'run-2', sessionId: 'oc-session' }), undefined, 'the conversation already has it');
+    });
+  } finally { await model.close(); }
+});
+
+test('preload bounds the authorized body and never caches it past revocation', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, pluginConfig, gatewayDir, vault, tokenFile }) => {
+      const file = path.join(vault, 'folder-alpha', 'SKILL.md');
+      await fs.writeFile(file, (await fs.readFile(file, 'utf8')).padEnd(7999, 'a') + '🍯omitted');
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      Object.assign(pluginConfig, { preload: true, hintSource: 'gateway' });
+      const ask = () => hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'bounded', sessionId: 'limited' });
+      const out = await ask();
+      assert.match(out.prependContext, /alphabodycanary/);
+      assert.match(out.prependContext, /Preload cut at 7999/);
+      assert.doesNotMatch(out.prependContext, /omitted|[\uD800-\uDBFF]|guide.md/u);
+      await fs.writeFile(tokenFile, 'invalid');
+      assert.equal(await ask(), undefined);
     });
   } finally { await model.close(); }
 });
