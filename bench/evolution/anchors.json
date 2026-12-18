@@ -7,7 +7,8 @@
     "bench/outcomes/codex-v1-repeat.json",
     "bench/outcomes/codex-v1-usage.jsonl",
     "bench/skill-trigger-openclaw/README.md",
-    "bench/evolution/openclaw-smoke-v1.json"
+    "bench/evolution/openclaw-smoke-v1.json",
+    "bench/jev-router/runs/v4.test.repeat-20261215.responses.jsonl"
   ],
   "directories": [
     "bench/suite/v1/skills",
@@ -151,6 +152,7 @@
     "bench/suite/v2/skills/write-unit-tests/SKILL.md": "b171aee6c73aa69f955e8485045da10a6862cd8e9d644c0ccbf0ed312c9e8d52",
     "bench/suite/v2/skills/write-user-story/SKILL.md": "0f5bfe3b2af94851988dc47b29ba9e100599970f15c32f5471c7cc0a8a42f0c0",
     "bench/suite/v2/tasks.jsonl": "0214fbbf67e8de9a9a24e677a02c3f4357870ff4cfa830ff1ad30723c103e978",
-    "bench/evolution/openclaw-smoke-v1.json": "1131a2bdfb70de0064c3770ec916e8898d25e498d4094512f72fb32803ef8655"
+    "bench/evolution/openclaw-smoke-v1.json": "1131a2bdfb70de0064c3770ec916e8898d25e498d4094512f72fb32803ef8655",
+    "bench/jev-router/runs/v4.test.repeat-20261215.responses.jsonl": "4fa26862ea4d8e38581284d7c913fdeddc87b4c8a025466b7fbef869d50366b1"
   }
 }

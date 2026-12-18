@@ -15,3 +15,5 @@ Run the verification helper in the parent skill. It invokes `node bench/outcomes
 ## Gotchas
 
 This replay validates recorded usage and pairing, not answer quality or a new live run.
+
+The same helper also invokes `node bench/jev-router/parity.mjs bench/jev-router/runs/v4.test.repeat-20261215.responses.jsonl`. Require all 81 V2 routing decisions, including abstentions. Report stored timings as historical. This checks today's decision rule on recorded probabilities and never calls Jev.

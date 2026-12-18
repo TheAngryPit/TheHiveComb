@@ -25,6 +25,9 @@ try {
   checks.push({ name: 'paired-mismatched-negative', status: negative.status, stdout: negative.stdout, stderr: negative.stderr });
   assert.notEqual(negative.status, 0);
   assert.match(negative.stderr, /Incomplete arm/);
+  const router = JSON.parse(run('jev-v2-recorded', ['bench/jev-router/parity.mjs', 'bench/jev-router/runs/v4.test.repeat-20261215.responses.jsonl']).stdout);
+  assert.equal(router.v2Pass, true);
+  assert.deepEqual(router.errors, []);
   const simulation = JSON.parse(run('preroll-simulation', ['bench/evolution/preroll.mjs']).stdout);
   assert.equal(simulation.schema, 'thehivecomb.preroll.simulation.v1');
   assert.equal(simulation.safety.partialTextTransmitted, false);

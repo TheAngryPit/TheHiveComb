@@ -32,11 +32,12 @@ Record the installed build separately. This checks only the Comb path.
 | --- | --- | --- |
 | [Historical OpenClaw](../skill-trigger-openclaw/README.md) | 227 skills, 60 prompts, three rounds per arm, aggregate loads | Original individual trials unavailable. Compare common eligibility separately. |
 | [V1 usage](../outcomes/codex-quality.md) | Frozen Codex inputs and costs | The 1536-token skill budget changed visibility. Two rounds cannot establish a speed win. |
+| [V2 Jev routing](../jev-router/parity.mjs) | 60 exact targets and 21 abstentions scored on recorded responses with the current decision code | No new model call, host delivery or live latency. |
 | [V2 pre-roll](preroll.mjs) | Local lookup on simulated partial text, speech corrections and cancellations | No live keystrokes, microphone, remote model or measured host overlap. |
 | [Live OpenClaw smoke](openclaw-smoke-v1.json) | Fresh prompt hash, harness and session matched to completed run and preload receipt | No native control, independent read, application marker or speed claim. |
 | [Paired evaluation](evidence.mjs) | Two configurations on the same host and panel | Requires independently collected observations. The evaluator cannot authenticate supplied records. |
 
-The 137 historical files are pinned in [anchors.json](anchors.json) at
+The 138 historical files are pinned in [anchors.json](anchors.json) at
 `ec2fb4775bf32716f42176ae2618034ff5ea69db`. The three-case smoke panel is pinned separately at d88d980. Add a new version when changing
 tasks, skills or criteria. Preserve existing rows and their denominators.
 Retain timeouts and failed runs. Never silently rerun only a losing cell.
