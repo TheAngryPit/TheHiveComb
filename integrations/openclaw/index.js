@@ -1,7 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { chooseSkill, hintText, rubricVersion } from "./hint.js";
+import { chooseSkill, hintText, rubricVersion, safeSkillName } from "./hint.js";
 
 const id = "theangry-skills";
 // The source OpenClaw's plugin SDK accepts for a skill that is not bundled. A vault skill is told apart by its file path.
@@ -479,7 +479,7 @@ async function skillHint(api, event, ctx) {
   }
 }
 
-const validName = (name, skills) => typeof name === "string" && name.length <= 200 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) && skills.some((skill) => skill.name === name);
+const validName = (name, skills) => safeSkillName(name) && skills.some((skill) => skill.name === name);
 
 function validatedDecision(answer, skills) {
   if (answer.action === "quiet") return { action: "quiet" };
