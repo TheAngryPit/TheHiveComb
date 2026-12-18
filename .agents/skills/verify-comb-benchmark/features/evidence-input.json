@@ -1,0 +1,242 @@
+{
+  "panel": [
+    {
+      "id": "synthetic",
+      "kind": "target",
+      "expectedSkill": "example"
+    }
+  ],
+  "runs": [
+    {
+      "caseId": "synthetic",
+      "side": "openclaw",
+      "repetition": 1,
+      "order": 1,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "control",
+      "repetition": 1,
+      "order": 2,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "control",
+      "repetition": 2,
+      "order": 3,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "openclaw",
+      "repetition": 2,
+      "order": 4,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "openclaw",
+      "repetition": 3,
+      "order": 5,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "control",
+      "repetition": 3,
+      "order": 6,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "control",
+      "repetition": 4,
+      "order": 7,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "openclaw",
+      "repetition": 4,
+      "order": 8,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "openclaw",
+      "repetition": 5,
+      "order": 9,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    },
+    {
+      "caseId": "synthetic",
+      "side": "control",
+      "repetition": 5,
+      "order": 10,
+      "environment": {
+        "digest": "232737b74822c114909beb659c4df97c382e2ad10b7dc0935a1471047a4d9695",
+        "version": "fixture",
+        "runtime": "fixture",
+        "apps": "fixture",
+        "plugins": "fixture",
+        "catalog": "fixture",
+        "permissions": "fixture"
+      },
+      "selectedSkill": "example",
+      "deliveredSkill": "example",
+      "loadedSkill": "example",
+      "applicationMarker": true,
+      "failed": false,
+      "eligible": true,
+      "workMeasured": true,
+      "durationMs": 1
+    }
+  ],
+  "performance": {}
+}

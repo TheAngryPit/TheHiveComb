@@ -96,3 +96,7 @@ Use `node --test bench/evolution/jev-reference.test.mjs` after building. Keep le
 The public V2 repeat used all 80 descriptions and one hosted call per request. Jev 1.14.0 returned 60/60 targets and 21/21 abstentions. All decisions agreed with December 10. Median elapsed time was 284 ms versus 227 ms historically. This repeat used the same test split, so it provides no new generalization evidence. Historical logs allow replay of the winning score and fit gate only. The new response fixture retains both distributions for full decision replay.
 
 Next compare identical public tasks through the actual host hooks, measuring delivery, completion, latency and tokens separately. Check a larger library for shortlist misses before suggesting rollout. Preserve native shortcuts and the operator's data boundaries. The public repeat grants no permission to forward private prompts.
+
+## OpenClaw benchmark continuity
+
+Follow the [benchmark protocol](protocol.md) for frozen baselines, live delivery, evidence checks and performance claims.
