@@ -833,6 +833,23 @@ test('with preload on, a router that is not sure leaves the turn to the decision
   } finally { await model.close(); }
 });
 
+test('neutral new turn does not preload or inject a skill', async (t) => {
+  const model = await fakeSystemOne({ anyFits: 0.01, pick: 'alpha-design' });
+  try {
+    await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir, uses }) => {
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      pluginConfig.preload = true;
+      decide.set(answering({ isTask: 0.05 }));
+      const out = await hooks.before_prompt_build!.handler(turn('thanks!'), { agentId: 'agent-gamma', runId: 'neutral-run', sessionId: 'neutral-session' });
+      assert.equal(model.seen.length, 1, 'one Jev request and no duplicate preload');
+      assert.equal(out, undefined, 'no skill context is injected');
+      assert.deepEqual(await readActivations(gatewayDir, 0), [], 'no preload activation');
+      assert.deepEqual(uses, [], 'no skill use is recorded');
+      t.diagnostic(`Native decision calls after Jev: ${decide.calls.length}`);
+    });
+  } finally { await model.close(); }
+});
+
 test('with preload on and the gateway hint as the judge, one turn asks the router once', async () => {
   const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.5 });
   try {
