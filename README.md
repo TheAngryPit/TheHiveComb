@@ -47,6 +47,14 @@ To connect only one host or choose an existing vault, see [setup options](docs/i
 
 [See what loaded](docs/install.md#check-what-loaded) · [Control OpenClaw agent access](integrations/openclaw/README.md#which-skills-each-agent-sees) · [Import skills](docs/library.md) · [Review benchmark evidence](docs/README.md#what-the-tests-measure)
 
+## How soon does the right skill reach the agent?
+
+[![OpenClaw with 227 skills. Comb delivered the target within five seconds in 46 of 73 eligible trials. Native and the Executor bridge had zero by then.](docs/eval/openclaw-227/highlights.png)](docs/eval/openclaw-227/README.md)
+
+In our read-only test, Comb with Jev delivered the expected skill more often, but took longer to finish a turn and used **11.4% more uncached Luna tokens** than native OpenClaw. We measured delivery only. The five-second cutoff was chosen after the run. The Executor result is specific to our bridge.
+
+[How we scored the 540 sessions](docs/eval/openclaw-227/README.md) · [Anonymized CSV](docs/eval/openclaw-227/trials.csv) · [Check the numbers](docs/eval/openclaw-227/check.mjs)
+
 ## Privacy and optional costs
 
 Search and load work without a TypeSafe key. New OpenClaw installs following our guides start with hints off. If you configure the plugin yourself, [set the hint option explicitly](integrations/openclaw/README.md#hint-configuration). Leaving it unset enables hints. Granting conversation access lets the plugin read messages for shortcuts even with hints off.
