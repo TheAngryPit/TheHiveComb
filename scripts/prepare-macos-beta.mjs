@@ -49,6 +49,24 @@ function built(dir) {
 built("dist/src");
 copy("dist/src/native/comb_engine.wasm");
 copy(`dist/src/native/comb-hook-darwin-${process.arch}`);
+const seen = new Set();
+for (const [crate, target] of [["hook", process.arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin"], ["engine", "wasm32-unknown-unknown"]]) {
+  const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", target], { cwd: path.join(root, "rust", crate), encoding: "utf8" }));
+  for (const pkg of metadata.packages) {
+    if (!pkg.source || seen.has(pkg.id)) continue;
+    seen.add(pkg.id);
+    const dir = path.dirname(pkg.manifest_path);
+    const files = readdirSync(dir).filter((name) => /^(license|licence|copying|notice|copyright)/i.test(name) && lstatSync(path.join(dir, name)).isFile());
+    if (pkg.license_file && !files.includes(pkg.license_file)) files.push(pkg.license_file);
+    if (!files.length) throw new Error(`Missing license notice for ${pkg.name}@${pkg.version}`);
+    const dest = path.join(stage, "third-party", `${pkg.name}-${pkg.version}`);
+    mkdirSync(dest, { recursive: true });
+    for (const name of files) {
+      if (path.basename(name) !== name || !lstatSync(path.join(dir, name)).isFile()) throw new Error(`Invalid license file for ${pkg.name}`);
+      copyFileSync(path.join(dir, name), path.join(dest, name));
+    }
+  }
+}
 const identity = process.env.COMB_SIGN_IDENTITY;
 if (identity) {
   if (!/^[0-9a-f]{40}$/i.test(identity)) throw new Error("Expected a signing identity fingerprint");
@@ -59,7 +77,7 @@ if (identity) {
 }
 const filename = `thehivecomb-${version}-darwin-${process.arch}.tar.gz`;
 const archive = path.join(output, filename);
-execFileSync("tar", ["-czf", archive, "-C", path.dirname(stage), "thehivecomb"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+execFileSync("tar", ["--format", "ustar", "--no-xattrs", "--no-acls", "--no-fflags", "--uid", "0", "--gid", "0", "--uname", "root", "--gname", "wheel", "-czf", archive, "-C", path.dirname(stage), "thehivecomb"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
 const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
 writeFileSync(`${archive}.sha256`, `${digest}  ${filename}\n`);
 const url = pathToFileURL(archive).href;
@@ -71,15 +89,15 @@ writeFileSync(path.join(output, "thehivecomb.rb"), `class Thehivecomb < Formula
   sha256 "${digest}"
   license "MIT"
 
+  depends_on arch: :${process.arch === "arm64" ? "arm64" : "x86_64"}
   depends_on :macos
   depends_on "node@26"
-  depends_on arch: :${process.arch === "arm64" ? "arm64" : "x86_64"}
 
   def install
     libexec.install Dir["*"]
     (bin/"thehivecomb").write <<~EOS
       #!/bin/sh
-      export PATH="#{Formula["node@26"].opt_bin}:$PATH"
+      export PATH="#{formula_opt_bin("node@26")}:$PATH"
       exec node "#{opt_libexec}/dist/src/cli.js" "$@"
     EOS
     chmod 0755, bin/"thehivecomb"
