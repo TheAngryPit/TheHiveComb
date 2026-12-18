@@ -180,3 +180,41 @@ test('hard-linked artifacts are rejected as reused evidence', async () => {
     await assert.rejects(() => analyze(input, { manifestDir: dir }), /duplicate_artifact/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('pair repeat trials by prompt and round, keeping fresh input separate from total usage', async () => {
+  const { compare } = await import('./paired.mjs');
+  const panel = [{ id: 'a', target: null }, { id: 'b', target: 'draft' }];
+  const rows = ['native', 'comb'].flatMap((arm, i) => panel.flatMap(({ id, target }, j) =>
+    [1, 2].map(rep => ({ arm, id, target, rep, valid: true, complete: true, input: 100, cached: 30,
+      output: 4, tokens: 104, ms: (i ? [80, 90, 150, 500] : [100, 200, 300, 400])[2 * j + rep - 1] }))));
+  const run = data => compare(panel, data, 'native', 'comb');
+  const result = run([...rows.slice(4).reverse(), ...rows.slice(0, 4)]);
+  assert.equal(result.all.pairedMs, -65);
+  assert.equal(result.neutral.pairedMs, -65);
+  assert.equal(result.skill.pairedMs, -25);
+  assert.equal(result.all.faster, 3);
+  assert.equal(result.all.control.fresh, 280);
+  assert.equal(result.all.treatment.total, 416);
+  assert.throws(() => run(rows.slice(1)), /Incomplete/);
+  assert.throws(() => run(rows.concat(rows[0])), /Invalid trial/);
+  for (const change of [{ valid: false }, { target: 'draft' }, { cached: 101 }, { tokens: 74 }, { ms: NaN }]) {
+    assert.throws(() => run([{ ...rows[0], ...change }, ...rows.slice(1)]), /Invalid/);
+  }
+});
+
+test('the published Codex replay covers both budgets and all three delivery paths', async () => {
+  const { compare } = await import('./paired.mjs');
+  const panel = JSON.parse(await readFile(new URL('./codex-v1-repeat.json', import.meta.url), 'utf8'));
+  const usage = await readFile(new URL('./codex-v1-usage.jsonl', import.meta.url), 'utf8');
+  const rows = usage.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  assert.equal(rows.length, 160);
+  for (const task of panel) {
+    assert.equal(task.criteria.length, 5);
+    if (task.target !== null) await readFile(new URL('../suite/v1/skills/' + task.target + '/SKILL.md', import.meta.url));
+  }
+  for (const arm of ['limited', 'compact', 'automatic', 'executor']) {
+    const { skill, neutral } = compare(panel, rows, 'native', arm);
+    assert.equal(skill.pairs, 20);
+    assert.equal(neutral.pairs, 12);
+  }
+});
