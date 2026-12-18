@@ -99,6 +99,11 @@ function readConfig(raw) {
   if (missing.length) {
     throw new VaultError(`The ${id} plugin is not configured: set ${missing.map((key) => `plugins.entries.${id}.config.${key}`).join(", ")}.`);
   }
+  let url;
+  try { url = new URL(config.gatewayUrl); } catch { throw new VaultError("Invalid gatewayUrl."); }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) {
+    throw new VaultError("gatewayUrl must use HTTPS or loopback HTTP.");
+  }
   const vaultRoot = typeof config.vaultRoot === "string" && config.vaultRoot.trim() ? config.vaultRoot : standInVaultRoot;
   // The skill hint is on unless turned off: it only runs where the agent has a decision model.
   const hintLog = typeof config.hintLog === "string" && config.hintLog.trim() ? config.hintLog : null;
@@ -215,8 +220,8 @@ function currentConfig(api, ctx) {
 let requestId = 0;
 
 /** One JSON-RPC `tools/call` to the gateway; returns its structuredContent. */
-async function callGateway(config, tool, args, view, ctx, toolCallId, signal) {
-  const body = await rpcCall(config, "tools/call", { name: tool, arguments: args }, signal, view, hostIds(ctx, toolCallId));
+async function callGateway(config, tool, args, view, ctx, toolCallId, signal, preload = false) {
+  const body = await rpcCall(config, "tools/call", { name: tool, arguments: args }, signal, view, { ...hostIds(ctx, toolCallId), ...(preload ? { preload: true } : {}) });
   const result = body?.result?.structuredContent;
   if (!result || typeof result !== "object") throw new VaultError(`The gateway at ${config.gatewayUrl} returned no result for ${tool}.`);
   return result;
@@ -229,6 +234,7 @@ async function rpcCall(config, method, params, signal = AbortSignal.timeout(requ
   try {
     response = await fetch(config.gatewayUrl, {
       method: "POST",
+      redirect: "error",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -258,17 +264,22 @@ async function rpcCall(config, method, params, signal = AbortSignal.timeout(requ
 
 /** The library the hint chooses from: every skill this agent may see, cached for a minute per view (the gateway applies both). */
 const libraries = new Map();
-async function readLibrary(config, signal, view) {
-  const key = `${config.gatewayUrl}\0${JSON.stringify(view ?? null)}`;
+async function librarySnapshot(config, signal, view, fresh = false) {
+  const key = `${config.gatewayUrl}\0${config.tokenFile}\0${JSON.stringify(view ?? null)}`;
   const held = libraries.get(key);
-  if (held && Date.now() - held.at < libraryMaxAgeMs) return held.skills;
+  if (!fresh && held && Date.now() - held.at < libraryMaxAgeMs) return held;
   const result = (await rpcCall(config, libraryMethod, {}, signal, view))?.result;
   if (result?.status !== "ok" || !Array.isArray(result.skills)) throw new VaultError("The gateway returned no skill library.");
-  const skills = result.skills.filter((s) => typeof s?.name === "string" && typeof s?.description === "string");
+  const skills = result.skills.filter((s) => typeof s?.name === "string" && typeof s?.description === "string" && (!view?.only || view.only.includes(s.name)) && !view?.except?.includes(s.name));
+  const snapshot = { at: Date.now(), skills, selectionOnly: result.openclaw_selection_only === true };
   libraries.delete(key);
-  libraries.set(key, { at: Date.now(), skills });
+  libraries.set(key, snapshot);
   while (libraries.size > 32) libraries.delete(libraries.keys().next().value);
-  return skills;
+  return snapshot;
+}
+
+async function readLibrary(config, signal, view) {
+  return (await librarySnapshot(config, signal, view)).skills;
 }
 
 /**
@@ -382,7 +393,7 @@ async function skillHint(api, event, ctx) {
   }
   const runId = typeof ctx?.runId === "string" && ctx.runId ? ctx.runId : null;
   const fingerprint = runId && session
-    ? createHash("sha256").update(JSON.stringify([ctx.agentId, view, message, previous, explicit, origin.trigger])).digest("hex")
+    ? createHash("sha256").update(JSON.stringify([config.gatewayUrl, config.tokenFile, config.hintSource, ctx.agentId, view, message, previous, explicit, origin.trigger])).digest("hex")
     : null;
   const priorHint = runId && session?.runHints.get(runId);
   const rebuild = priorHint && priorHint.fingerprint === fingerprint && !session.loaded.has(priorHint.skill) ? priorHint : null;
@@ -392,14 +403,26 @@ async function skillHint(api, event, ctx) {
     let decision = null;
     let text = null;
     let via = null;
-    const preloadAsked = config.preload && config.hintSource !== "native";
-    if (preloadAsked) {
+    const selection = config.preload && config.hintSource !== "native" ? await librarySnapshot(config, signal, view, true) : null;
+    if (selection?.selectionOnly) {
       try {
-        const preloaded = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
-        if (preloaded?.status === "ok" && preloaded.why === "preload" && typeof preloaded.text === "string" && preloaded.text) {
-          decision = { action: preloaded.action, skill: preloaded.skill, why: preloaded.why };
-          text = preloaded.text;
-          via = "gateway_preload";
+        const replay = priorHint?.preload && priorHint.fingerprint === fingerprint;
+        const preloaded = replay
+          ? { status: "ok", action: "hint", why: "preload", skill: priorHint.skill, selection_only: true }
+          : (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", selection_only: true, ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
+        if (preloaded?.status === "ok" && preloaded.selection_only === true && preloaded.action === "hint" && preloaded.why === "preload") {
+          if (validName(preloaded.skill, selection.skills) && (replay || (!seen?.loaded.includes(preloaded.skill) && !seen?.hinted.includes(preloaded.skill)))) {
+            const loaded = await callGateway(config, "load", { name: preloaded.skill }, view, ctx, undefined, signal, true);
+            if (loaded.status === "ok" && loaded.name === preloaded.skill && typeof loaded.body === "string" && loaded.body) {
+              decision = { action: "hint", skill: preloaded.skill, why: "preload" };
+              const cap = 8_000;
+              const end = loaded.body.length > cap && /[\uD800-\uDBFF]/u.test(loaded.body.charAt(cap - 1)) ? cap - 1 : cap;
+              const body = loaded.body.length > cap ? `${loaded.body.slice(0, end)}\n\n[Preload cut at ${end} of ${loaded.body.length} characters: load the skill from the vault for the rest.]` : loaded.body;
+              text = `Preloaded skill: ${preloaded.skill}. Its SKILL.md follows: use it as if you had loaded it from the skill vault, with no search or load needed.\n\n${body}`;
+              session?.loaded.add(preloaded.skill);
+              via = "gateway_preload";
+            }
+          }
         }
       } catch (error) {
         failures.push(`preload: ${error?.name === "TimeoutError" ? "timed_out" : "unavailable"}`);
@@ -421,11 +444,12 @@ async function skillHint(api, event, ctx) {
     }
     if (!decision && viaGateway) {
       // The gateway's own hint (theangry-skills v2 gateway hint): the same rubric, asked by the gateway with the operator's key.
-      const answer = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...hostIds(ctx), ...(preloadAsked ? { preload: "skip" } : {}), ...origin }, signal, view))?.result;
+      const answer = (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...hostIds(ctx), preload: "skip", ...origin }, signal, view))?.result;
       if (answer?.status === "ok") {
-        decision = { action: answer.action, ...(answer.skill ? { skill: answer.skill } : {}), ...(answer.leads ? { leads: answer.leads } : {}), ...(answer.why ? { why: answer.why } : {}) };
-        text = typeof answer.text === "string" && answer.text ? answer.text : null;
-        via = "gateway";
+        const skills = answer.action === "quiet" ? [] : (selection ?? await librarySnapshot(config, signal, view, true)).skills;
+        decision = validatedDecision(answer, skills);
+        if (decision) { text = hintText(decision); via = "gateway"; }
+        else failures.push("gateway: invalid_decision");
       } else {
         failures.push(`gateway: ${answer?.reason ?? "no_answer"}${answer?.detail ? ` (${answer.detail})` : ""}`);
       }
@@ -437,9 +461,9 @@ async function skillHint(api, event, ctx) {
       return undefined;
     }
     if (session && decision.action === "hint") {
-      session.hinted.add(decision.skill);
+      if (via !== "gateway_preload") session.hinted.add(decision.skill);
       if (fingerprint && text && typeof decision.skill === "string") {
-        session.runHints.set(runId, { fingerprint, skill: decision.skill, singleNative: via === "native" && !decision.rival });
+        session.runHints.set(runId, { fingerprint, skill: decision.skill, preload: via === "gateway_preload", singleNative: via === "native" && !decision.rival });
         while (session.runHints.size > 20) session.runHints.delete(session.runHints.keys().next().value);
       }
     }
@@ -453,6 +477,18 @@ async function skillHint(api, event, ctx) {
     reportSkip([...failures, error?.name === "TimeoutError" ? "timed_out" : "threw"]);
     return undefined;
   }
+}
+
+const validName = (name, skills) => typeof name === "string" && name.length <= 200 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) && skills.some((skill) => skill.name === name);
+
+function validatedDecision(answer, skills) {
+  if (answer.action === "quiet") return { action: "quiet" };
+  if (answer.action === "hint" && validName(answer.skill, skills)) {
+    if (answer.rival !== undefined && (!validName(answer.rival, skills) || answer.rival === answer.skill)) return null;
+    return { action: "hint", skill: answer.skill, ...(answer.rival ? { rival: answer.rival } : {}) };
+  }
+  if (answer.action === "search" && Array.isArray(answer.leads) && answer.leads.length > 0 && answer.leads.length <= 3 && new Set(answer.leads).size === answer.leads.length && answer.leads.every((name) => validName(name, skills))) return { action: "search", leads: answer.leads };
+  return null;
 }
 
 /**

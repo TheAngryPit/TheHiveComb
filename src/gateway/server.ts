@@ -289,12 +289,17 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const hot = listing ? [...new Set([...await readLedger(options.gatewayDir, current.host).then((ledger) => [...ledger?.links.keys() ?? []].sort(), () => []), ...ranking.order.slice(0, listCap)])] : [];
       const onUse = (use: VaultUse) => {
         const shortcut = current.host === "openclaw" && use.op === "load" && view && view !== "invalid" && view.userInvocable;
-        if (!shortcut) usage.record({ host: current.host, harness: current.id, agent, ...use });
+        const preloadLoad = current.host === "openclaw" && use.op === "load" && plain(plain(carriedParams)._meta).preload === true;
+        if (!shortcut && !preloadLoad) usage.record({ host: current.host, harness: current.id, agent, ...use });
         if (use.op !== "load") return;
         const found = vault.byName(use.folder);
-        if ("skill" in found) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : "vault_load", ...correlation(plain(plain(carriedParams)._meta)) });
+        if ("skill" in found) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : preloadLoad ? "preload" : "vault_load", ...correlation(plain(plain(carriedParams)._meta)) });
       };
-      return handleVaultMcp(message, vault, onUse, { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
+      const vaultReply = await handleVaultMcp(message, vault, onUse, { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
+      if (method === "theangryskills/library" && current.host === "openclaw" && vaultReply && typeof vaultReply === "object" && "result" in vaultReply) {
+        return { ...vaultReply, result: { ...plain(vaultReply.result), openclaw_selection_only: true } };
+      }
+      return vaultReply;
     });
     if (reply === revoked) return denied(response, 401, "token_required");
     if (reply && typeof reply === "object" && hintWork in reply) {
@@ -351,8 +356,10 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         if (preloaded?.status === "preload" && skill) {
           if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
           remember?.();
-          result = preloadAnswer(preloaded);
-          receipts.push({ evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
+          result = work.host === "openclaw" && request.selectionOnly
+            ? { ...preloadAnswer(preloaded), text: null, selection_only: true }
+            : preloadAnswer(preloaded);
+          if (work.host !== "openclaw" || !request.selectionOnly) receipts.push({ evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
         } else if (request.preloadOnly) {
           result = { status: "unavailable" as const, reason: preloaded === null ? "preload_not_configured" : "no_preload" };
         } else {
