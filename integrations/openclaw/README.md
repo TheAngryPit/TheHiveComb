@@ -1,5 +1,9 @@
 # TheHiveComb for OpenClaw
 
+**Public beta · macOS · requires the local [TheHiveComb gateway](https://github.com/TheAngryPit/TheHiveComb).** Anyone can join. The free MIT core also supports Codex and Claude Code. Paid hosted or enterprise options are undecided.
+
+[Share your test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) even if setup failed. Did the right agent load the right skill? Did it help? [Issues](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) and [pull requests](https://github.com/TheAngryPit/TheHiveComb/blob/main/CONTRIBUTING.md) are welcome. Keep prompts, paths, keys, logs and vault contents private. [Report vulnerabilities privately](https://github.com/TheAngryPit/TheHiveComb/blob/main/SECURITY.md).
+
 An OpenClaw plugin that gives agents four native tools over the operator's skill vault, served by the local TheHiveComb gateway:
 
 | Tool | Does |
@@ -9,7 +13,7 @@ An OpenClaw plugin that gives agents four native tools over the operator's skill
 | `vault_read` | reads a file a loaded skill lists, by resource handle |
 | `vault_usage` | which vault skills are used most, from OpenClaw's own skill memory |
 
-Direct delivery requires [conversation access](../../docs/install.md#openclaw) and permission to modify prompts. When OpenClaw passes a current request starting with `/name`, `/skill name` or `$name`, the plugin loads the named skill directly from the local gateway. This works with hints off. The complete instructions and resource handles enter the host prompt, so the host model can see them and large skills consume context. Manual-only skills require an explicit user or manual trigger and an authoritative current message. If the host omits that field, only a single-line shortcut from a user or manual trigger with empty history can load a model-visible skill. An explicit empty message never falls back to history. Agent restrictions and disabled skills still apply.
+Direct delivery requires [conversation access](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw) and permission to modify prompts. When OpenClaw passes a current request starting with `/name`, `/skill name` or `$name`, the plugin loads the named skill directly from the local gateway. This works with hints off. The complete instructions and resource handles enter the host prompt, so the host model can see them and large skills consume context. Manual-only skills require an explicit user or manual trigger and an authoritative current message. If the host omits that field, only a single-line shortcut from a user or manual trigger with empty history can load a model-visible skill. An explicit empty message never falls back to history. Agent restrictions and disabled skills still apply.
 
 The vault holds far more skills than fit in an agent's skill list. Instead of listing them, the plugin ships one entry skill,
 `skill-vault` (`skills/skill-vault/SKILL.md`, loaded through the manifest's `skills` field while the plugin is enabled). Its
@@ -22,7 +26,57 @@ in it.
 
 ## Install
 
-Use the [OpenClaw section of the macOS install guide](../../docs/install.md#openclaw), after completing its earlier gateway and vault steps. The guide covers the default OpenClaw profile and checks both gateways. It starts TheHiveComb on loopback; the installer writes the plugin’s `gatewayUrl` as `http://127.0.0.1:4791/mcp` by default, or uses the port you set in the guide.
+Choose one route. If you already use the source installer, skip to [Local installation](#local-installation). The plugin ID remains `theangry-skills` for compatibility. Installing both copies causes an ID conflict.
+
+### ClawHub beta
+
+Use a fresh default OpenClaw profile on your Mac. First [build the gateway, start it and create the sample vault](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#1-get-the-code-and-build) using steps 1, 2 and 4. Skip the optional provider key and the local plugin installer. Keep the same terminal in the checkout. Set `OPENCLAW_BIN=$(command -v openclaw)` and check that the OpenClaw Gateway is reachable before continuing.
+
+Review the plugin before accepting its declared conversation-read capability. The hook can read messages and change the prompt if granted access. The commands keep hints off. Loaded content can still reach your host model. Use non-sensitive examples.
+
+Once the beta is listed, install it disabled on a fresh profile. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
+
+```sh
+openclaw plugins install clawhub:thehivecomb@0.1.0-beta.1 --no-enable --accept-capabilities
+```
+
+Run once. This grants access to the selected vault and saves the token in a private file. Save the enrollment ID for removal. If setup stops, check the existing enrollment with `./bin/thehivecomb v2 gateway list --gateway-dir "$GATEWAY_DIR" --json` before retrying.
+
+```sh
+(
+  set -eu
+  : "${GATEWAY_DIR:?}" "${VAULT_ROOT:?}" "${PORT:?}"
+  token_file="$GATEWAY_DIR/openclaw-beta.token"
+  test ! -e "$token_file"
+  ./bin/thehivecomb v2 gateway enroll --host openclaw --vault-root "$VAULT_ROOT" --gateway-dir "$GATEWAY_DIR" --json |
+    node -e '
+      const fs = require("node:fs");
+      const result = JSON.parse(fs.readFileSync(0, "utf8"));
+      if (result.status !== "ok" || !result.token) process.exit(1);
+      console.log("Save this enrollment ID for removal:", result.harness_id);
+      fs.writeFileSync(process.argv[1], result.token + "\n", {flag:"wx",mode:0o600});
+    ' "$token_file"
+  config=plugins.entries.theangry-skills.config
+  openclaw config set "$config.hint" false --strict-json
+  openclaw config set "$config.gatewayUrl" "http://127.0.0.1:$PORT/mcp"
+  openclaw config set "$config.tokenFile" "$token_file"
+  openclaw config set "$config.vaultRoot" "$VAULT_ROOT"
+  openclaw plugins enable theangry-skills
+  openclaw config get "$config.hint"
+)
+```
+
+Confirm the last line is `false`. Restart OpenClaw when idle following [the gateway checks](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), skipping the local install commands. In a fresh session ask “Load meeting-checklist from the vault.” Look for a successful `vault_load`. Then try a meeting summary in your usual words. Tell us if the checklist improved the result.
+
+To disconnect this route, run `openclaw plugins uninstall theangry-skills` and confirm removal. Replace `ENROLLMENT_ID` below with the saved ID. Revoke only this enrollment and move the corresponding `openclaw-beta.token` in your gateway folder to Trash. Restart OpenClaw when idle. [Stop the service](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#stop-the-local-service) only if no other host uses it.
+
+```sh
+./bin/thehivecomb v2 gateway revoke --harness-id ENROLLMENT_ID --gateway-dir "$GATEWAY_DIR" --json
+```
+
+### Local installation
+
+Use the [OpenClaw section of the macOS install guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), after completing its earlier gateway and vault steps. The guide covers the default OpenClaw profile and checks both gateways. It starts TheHiveComb on loopback; the installer writes the plugin’s `gatewayUrl` as `http://127.0.0.1:4791/mcp` by default, or uses the port you set in the guide.
 
 The installer links a local copy of this plugin and accepts its declared conversation-read capability. Review the plugin before installing it: that capability lets its `before_prompt_build` hook read your message when hints are enabled. The installer configures the MCP endpoint (`gatewayUrl`), the path to the harness token file (`tokenFile`), and the vault folder (`vaultRoot`). The token file is private (mode `0600`); the token itself is not put in the plugin config. The plugin rereads the file on each call.
 
@@ -44,7 +98,7 @@ Only a turn a person started is judged. A turn whose input came from another ses
 
 The hint can name one skill, suggest up to three to check, or stay quiet. A hint is not a load. An optional OpenAI-compatible prediction model on the gateway can check Jev’s shortlist; when it participates, a single-skill hint requires agreement. The gateway limits a harness to four gateway hints at once and 60 starts per minute; `hint_busy` leaves the turn running without a gateway hint.
 
-For troubleshooting, you can set `plugins.entries.theangry-skills.config.hintLog` to an absolute path for a JSON-lines log of outcomes such as `hint`, `search`, `quiet`, `skipped`, or `off`, without the message text. Keep that file private: it can include skill names. The gateway records decisions and observed follow-through per agent without storing the message in its usage store. The [prompt check in the install guide](../../docs/install.md#check-the-prompt-path) shows the stats command for the gateway-hint setup.
+For troubleshooting, you can set `plugins.entries.theangry-skills.config.hintLog` to an absolute path for a JSON-lines log of outcomes such as `hint`, `search`, `quiet`, `skipped`, or `off`, without the message text. Keep that file private: it can include skill names. The gateway records decisions and observed follow-through per agent without storing the message in its usage store. The [prompt check in the install guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#check-the-prompt-path) shows the stats command for the gateway-hint setup.
 
 ## Which skills each agent sees
 
@@ -125,6 +179,6 @@ keeps its lock, its updates and its checks. The manager does not move the skill 
 
 ## When something is wrong
 
-- **Token file missing, unreadable, or refused:** The tool error tells you which check failed. Don’t print or share the token. Check that the installer’s `tokenFile` still points at the private file it created. Use the [guide](../../docs/install.md#openclaw) to uninstall and reconnect if the enrollment needs replacing.
-- **TheHiveComb gateway unreachable:** Return to [step 2 of the guide](../../docs/install.md#2-start-the-local-thehivecomb-gateway) and use the same gateway folder and port as the install. Check `"listening":true`.
+- **Token file missing, unreadable, or refused:** The tool error tells you which check failed. Don’t print or share the token. Check that the installer’s `tokenFile` still points at the private file it created. Follow the removal instructions for your installation route before reconnecting.
+- **TheHiveComb gateway unreachable:** Return to [step 2 of the guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#2-start-the-local-thehivecomb-gateway) and use the same gateway folder and port as the install. Check `"listening":true`.
 - **OpenClaw Gateway reachable but vault tools unavailable:** Check that the plugin is enabled and follow the guide’s fresh-session `vault_search` check. For `not_found`, check the vault path and the agent’s allowlist.

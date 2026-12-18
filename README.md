@@ -1,10 +1,16 @@
 # TheHiveComb
 
-Keep skills in one folder. Claude Code, Codex, OpenClaw and Hermes can search it and load instructions when needed.
+**Public beta for OpenClaw, Codex and Claude Code on macOS.** Keep skills in one folder and let your agents find and load them as needed. Keep using your usual shortcuts. In OpenClaw you can also choose which agents see each skill.
+
+Anyone can try the beta. No signup or participant limit. [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml), [open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) or [send a pull request](CONTRIBUTING.md). Even a failed setup helps. Please [report security problems privately](SECURITY.md).
+
+The core will stay free and open source under MIT. We may offer paid hosting or enterprise features later. No plans or pricing have been decided. Your own model providers may charge for use.
 
 ## Install on macOS
 
-This alpha runs from source. You need Git, Node.js 26 with npm, and one of the hosts below. [Clone and build](docs/install.md), then keep the checkout in place for the login service.
+Coming from ClawHub? Follow the [OpenClaw plugin setup](integrations/openclaw/README.md#install) to connect the local gateway without installing a second copy.
+
+The gateway runs from source. You need Git, Node.js 26 with npm, Rust with Cargo and a C compiler. [Clone and build](docs/install.md), then keep the checkout in place for the login service.
 
 For Claude Code or Codex, preview the setup first. If the preview looks right, run the second command.
 
@@ -20,7 +26,7 @@ This starts a local gateway, connects detected Claude Code and Codex installatio
 | [Claude Code](docs/install.md#claude-code) | HTTP MCP connection, router skill, and prompt hook |
 | [Codex](docs/install.md#codex) | HTTP MCP connection, router skill, and prompt hook that you review and trust separately for hints |
 | [OpenClaw](docs/install.md#openclaw) | Local plugin with vault tools and an optional prompt hint |
-| [Hermes](docs/install.md#hermes-vault-only) | HTTP MCP connection and router skill, no automatic hint |
+| [Hermes (additional, vault only)](docs/install.md#hermes-vault-only) | HTTP MCP connection and router skill, no automatic hint |
 
 ## Quick start: watch a skill load
 
@@ -50,7 +56,7 @@ The vault is not uploaded as a folder. A loaded skill, its resources, or a searc
 
 ## Uninstall
 
-Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the local service](docs/install.md#stop-the-local-service) with `./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json`. It does not delete your vault, gateway data, or key file; [what stays on disk](docs/install.md#what-stays-on-disk) lists each one and how to remove it.
+Use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes (additional, vault only)](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the local service](docs/install.md#stop-the-local-service) with `./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json`. It does not delete your vault, gateway data, or key file; [what stays on disk](docs/install.md#what-stays-on-disk) lists each one and how to remove it.
 
 ## Status
 
@@ -58,7 +64,7 @@ Formerly TheAngrySkills. The old `theangry-skills` command still works.
 
 In a live OpenClaw rollout through 1 December 2026, 27.7% of single-skill hints were followed by a recorded load. The [live results and their limits](bench/skill-trigger-openclaw/README.md#live-vs-bench) explain what changed in December and how to measure your own install.
 
-Tried the alpha? A short [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) helps us see where setup was slow or confusing. Please leave out prompts, keys, configuration files and personal paths.
+Tried the beta? A short [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) helps us see whether the right skill loaded and whether it improved the result. Try the same task as usual and tell us if you had to correct the agent. Please leave out prompts, keys, configuration files and personal paths.
 
 ## Check what helped
 

@@ -165,6 +165,8 @@ Uninstall removes the hook entry it added only if it is unchanged and unambiguou
 
 ### OpenClaw
 
+**Choose one installation path.** For ClawHub, complete steps 1, 2 and 4, then use the [plugin setup](../integrations/openclaw/README.md#install) instead of the local installer below. Keep an existing local installation on its current path.
+
 Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). To get a local Gateway running without signing in to a model provider, run one command; add a provider later:
 
 ```sh
@@ -329,7 +331,7 @@ The usage store moves to schema 7 the first time this build opens it. A build fr
 
 ## Send feedback
 
-If you tried the alpha, fill in a [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include where you stopped, how many minutes it took and whether you saw a skill load. The form is public. Leave out personal paths, prompts, keys and config files.
+If you tried the beta, fill in a [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include where you stopped, how many minutes it took and whether you saw a skill load. The form is public. Leave out personal paths, prompts, keys and config files.
 
 ## Troubleshooting
 
