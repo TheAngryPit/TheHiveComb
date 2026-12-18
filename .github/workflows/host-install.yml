@@ -51,7 +51,7 @@ jobs:
             hermes)
               python3 -m venv uv-env
               uv-env/bin/pip install --only-binary=:all: uv==0.13.14
-              curl -fsSL --retry 2 -o hermes.tar.gz https://codeload.github.com/NousResearch/hermes-agent/tar.gz/bf0203a794a07aac3ff764972ab9087baa4e4f4e
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 15 --retry-max-time 120 -o hermes.tar.gz https://codeload.github.com/NousResearch/hermes-agent/tar.gz/bf0203a794a07aac3ff764972ab9087baa4e4f4e
               echo '0dc2cca54657d162845a77f634e107c61c3fb0bd6c8505212aa2e200591b7cc9  hermes.tar.gz' | shasum -a 256 -c -
               mkdir hermes
               tar -xzf hermes.tar.gz -C hermes --strip-components=1

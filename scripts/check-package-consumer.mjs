@@ -22,6 +22,9 @@ if (["darwin", "linux"].includes(process.platform)) {
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));
 }
-const readme = readFileSync(path.join(installed, "README.md"), "utf8");
-for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(installed, target));
+for (const page of ["README.md", "docs/README.md"]) {
+  const file = path.join(installed, page);
+  const readme = readFileSync(file, "utf8");
+  for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(path.dirname(file), target));
+}
 process.stdout.write(`installed ${packed.filename} offline: both CLI names, both benchmark suites, plugin files and README links OK\n`);

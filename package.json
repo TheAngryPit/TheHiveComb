@@ -24,8 +24,14 @@
     "scripts/set-typesafe-key.sh",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    "docs/README.md",
+    "docs/brand/banner.png",
+    "docs/brand/icon.png",
     "docs/install.md",
+    "docs/large-preload.md",
     "docs/library.md",
+    "docs/rust-engine.md",
+    "docs/adr/0001-develop-in-public.md",
     "docs/shadow.md"
   ],
   "scripts": {

@@ -1,6 +1,6 @@
 # TheHiveComb documentation
 
-[Back to the project](../README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
+[Product icon](brand/icon.png) · [Back to the project](../README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
 
 ## Start here
 
