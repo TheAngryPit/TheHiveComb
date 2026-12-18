@@ -39,3 +39,7 @@ Preconditions:
 - The hosted hint path (a model call made with a configured key) is not driven: it is a paid call. `gw hint --action set` is refused unless the base URL is loopback, and this skill has no loopback stand-in for the hosted model, so hint decisions that carry a model verdict are unverified here.
 - Stats are written by an async recorder. The step polls for up to five seconds. A count that is still short after that means the recorder failed, not that the call was lost.
 - `hint_record` takes a skill name, not a handle.
+
+## OpenClaw plugin and local Jev fixture
+
+Run `node --test dist/tests/openclaw-plugin.test.js dist/tests/gateway-preload.test.js dist/tests/gateway-hint.test.js` after the build with loopback sockets available. These tests run the plugin hook against a disposable gateway. They use synthetic decision responses. Check local rendering of hints and menus, silence on invalid results, authorized preload, the 8,000-character limit, same-run reconstruction with one decision and one receipt, and fallback after a gateway downgrade. The hosted provider and a live conversation remain separate checks.

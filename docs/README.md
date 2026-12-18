@@ -4,6 +4,8 @@
 
 ## Start here
 
+[Install it yourself](install.md) · [Instructions for an agent](install-agent.md)
+
 | I want to… | Guide |
 | --- | --- |
 | Connect Codex or Claude Code | [Build](install.md#1-get-the-code-and-build) and [preview setup](install.md#fast-path-one-command) |
@@ -23,6 +25,9 @@ A hint suggests a skill. Preload can put its instructions directly into the prom
 - [Measure follow-through](install.md#measure-what-happened-after-a-hint) and [compare rankings locally](shadow.md) without changing live suggestions.
 
 ## What the tests measure
+
+[Check OpenClaw delivery with Jev](../bench/evolution/openclaw-jev.md). The offline run uses synthetic decisions. The optional live run reports model calls, timing and delivery. A correct selection alone cannot tell you whether the skill improved the answer.
+
 
 Selection, loading and a better answer are different outcomes. Historical trials below used different setups. They cannot establish a speed, cost or accuracy advantage for this beta.
 

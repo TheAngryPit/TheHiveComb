@@ -1,10 +1,12 @@
 # TheHiveComb for OpenClaw
 
-**Public beta · macOS · requires the local [TheHiveComb gateway](https://github.com/TheAngryPit/TheHiveComb).** Anyone can join. The free MIT core also supports Codex and Claude Code. Paid hosted or enterprise options are undecided.
+**Your agent can know where to find a skill without carrying the entire catalogue into every conversation.** TheHiveComb gives OpenClaw a searchable local vault. Keep your usual shortcuts and choose which agents can see each skill.
 
-[Share your test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) even if setup failed. Did the right agent load the right skill? Did it help? [Issues](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) and [pull requests](https://github.com/TheAngryPit/TheHiveComb/blob/main/CONTRIBUTING.md) are welcome. Keep prompts, paths, keys, logs and vault contents private. [Report vulnerabilities privately](https://github.com/TheAngryPit/TheHiveComb/blob/main/SECURITY.md).
+Try asking, “Turn these meeting notes into actions.” With the sample vault connected, look for a load of `meeting-checklist`. Then check the answer. Did the agent keep the named owners and leave unassigned work unassigned?
 
-An OpenClaw plugin that gives agents four native tools over the operator's skill vault, served by the local TheHiveComb gateway:
+**Public beta for macOS.** ClawHub installs the plugin. You also need the [local gateway](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md). The MIT core is free and also works with Codex and Claude Code. [Install the plugin](#clawhub-beta) · [Send feedback](#help-test-the-beta)
+
+## What your agent can do
 
 | Tool | Does |
 |---|---|
@@ -28,16 +30,18 @@ in it.
 
 Choose one route. If you already use the source installer, skip to [Local installation](#local-installation). Both routes register the plugin as `theangry-skills`. Installing both copies causes an ID conflict.
 
+[Install it yourself](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md) · [Give these steps to an agent](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install-agent.md)
+
 ### ClawHub beta
 
 Use a fresh default OpenClaw profile on your Mac. First [build the gateway, start it and create the sample vault](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#1-get-the-code-and-build) using steps 1, 2 and 4. Skip the optional provider key and the local plugin installer. Keep the same terminal in the checkout. Set `OPENCLAW_BIN=$(command -v openclaw)` and check that the OpenClaw Gateway is reachable before continuing.
 
 Review the plugin before accepting its declared conversation-read capability. The hook can read messages and change the prompt if granted access. The commands keep hints off. Loaded content can still reach your host model. Use non-sensitive examples.
 
-Once the beta is listed, install it disabled on a fresh profile. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
+Check the [published versions](https://clawhub.ai/theangrypit/plugins/theangry-skills) first. Install the matching version disabled on a fresh profile. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
 
 ```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.1 --no-enable --accept-capabilities
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.2 --no-enable --accept-capabilities
 ```
 
 Run once. This grants access to the selected vault and saves the token in a private file. Save the enrollment ID for removal. If setup stops, check the existing enrollment with `./bin/thehivecomb v2 gateway list --gateway-dir "$GATEWAY_DIR" --json` before retrying.
@@ -92,6 +96,14 @@ To disconnect this route, run `openclaw plugins uninstall theangry-skills` and c
 Use the [OpenClaw section of the macOS install guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), after completing its earlier gateway and vault steps. The guide covers the default OpenClaw profile and checks both gateways. It starts TheHiveComb on loopback; the installer writes the plugin’s `gatewayUrl` as `http://127.0.0.1:4791/mcp` by default, or uses the port you set in the guide.
 
 The local installer links a copy of this plugin and accepts its declared conversation-read capability. Review the plugin before installing it: that capability lets its `before_prompt_build` hook read your message for shortcuts and optional hints. The installer configures the MCP endpoint (`gatewayUrl`), the path to the harness token file (`tokenFile`), and the vault folder (`vaultRoot`). The token file is private (mode `0600`); the token itself is not put in the plugin config. The plugin rereads the file on each call.
+
+## Upgrade to beta.2
+
+Upgrade the local Comb gateway first, then the plugin. Keep the same enrollment and vault. Review the [permissions and provider settings](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#choose-vault-only-or-add-hints) before enabling automatic selection. Use the same installation channel as before. Restart only when the affected services are idle.
+
+With suggestions enabled, Jev can recommend a skill or a short list. The plugin checks names against the agent’s visible library and writes the suggestion locally. A quiet decision adds nothing. Use HTTPS for a remote gateway. Plain HTTP is restricted to loopback, and redirects are refused.
+
+[Preload](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#optional-skill-preload-off-by-default) is optional. It requires hints, a gateway that supports selection without delivery and a hint source of `auto` or `gateway`. The plugin loads a selected skill through the authorized vault tool and includes up to 8,000 characters. With an older gateway it falls back to suggestions. Only connect a trusted gateway and review skills before putting them in the vault. Their instructions can reach the model.
 
 ## Hint configuration
 
@@ -195,3 +207,7 @@ keeps its lock, its updates and its checks. The manager does not move the skill 
 - **Token file missing, unreadable, or refused:** The tool error tells you which check failed. Don’t print or share the token. Check that the installer’s `tokenFile` still points at the private file it created. Follow the removal instructions for your installation route before reconnecting.
 - **TheHiveComb gateway unreachable:** Return to [step 2 of the guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#2-start-the-local-thehivecomb-gateway) and use the same gateway folder and port as the install. Check `"listening":true`.
 - **OpenClaw Gateway reachable but vault tools unavailable:** Check that the plugin is enabled and follow the guide’s fresh-session `vault_search` check. For `not_found`, check the vault path and the agent’s allowlist.
+
+## Help test the beta
+
+Anyone can join. [Share your test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) even if setup failed. Did the right agent load the right skill? Did it help? [Issues](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) and [pull requests](https://github.com/TheAngryPit/TheHiveComb/blob/main/CONTRIBUTING.md) are welcome. Keep prompts, paths, keys, logs and vault contents private. [Report vulnerabilities privately](https://github.com/TheAngryPit/TheHiveComb/blob/main/SECURITY.md).

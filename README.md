@@ -4,19 +4,29 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/TheAngryPit/TheHiveComb/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/TheAngryPit/TheHiveComb/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/TheAngryPit/TheHiveComb?style=flat-square)](LICENSE)
 
-**One local skill vault for OpenClaw, Codex and Claude Code.** Keep your skills in one folder. Agents can search it and load the instructions they need without putting the entire library in every prompt.
+## Your agent shouldn’t need a reminder that you wrote a skill for this.
 
-For example, you can give a project agent access to a meeting checklist while keeping it out of a second OpenClaw agent’s search results. You can also keep using the skills already installed in each host.
+You wrote a release checklist after a deploy went sideways. Three weeks later, you ask a different agent to ship a fix. It makes up a new checklist. The one you wrote was sitting in another agent’s folder.
+
+**TheHiveComb gives OpenClaw, Codex and Claude Code one local library of skills.** Keep using your usual shortcuts. When you forget the name, your agent can search the vault and load the instructions it needs. You decide which skills each host can see, and can narrow access further for individual OpenClaw agents.
+
+Our bet is simple. **Your library should grow without every conversation getting longer.** Keep your everyday skills in the host, put the long tail in the vault, and check what actually loaded.
 
 **Public beta on macOS** · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) · [Open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose)
 
+**Before you install**, try a non-sensitive task and grant access only to skills you trust. Check [what can reach a model provider](#privacy-and-optional-costs). This beta comes without warranty to the extent allowed by law. Your mandatory rights remain unchanged. See the [MIT license](LICENSE) and [security reporting instructions](SECURITY.md).
+
 ## Get started
+
+**Installing it yourself?** Use the [macOS walkthrough](docs/install.md). **Asking an agent?** Give it the [agent installation guide](docs/install-agent.md) and name the host you want to connect.
+
+> Set up TheHiveComb for OpenClaw on this Mac with the sample vault. Keep automatic hints off. Show me which skill loaded and how to undo setup.
 
 [Build the local gateway](docs/install.md#1-get-the-code-and-build) with Git, Node.js 26, npm, Rust with Cargo and a C compiler. Keep the checkout in place for the login service. Start with the sample vault and a non-sensitive task.
 
 | Host | How to connect |
 | --- | --- |
-| OpenClaw | Use the [ClawHub plugin guide](integrations/openclaw/README.md#clawhub-beta) once listed, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
+| OpenClaw | Use the [ClawHub plugin guide](integrations/openclaw/README.md#clawhub-beta) for a listed version, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
 | Codex | [Connect Codex](docs/install.md#codex) for vault tools and a router skill. Review and trust the prompt hook separately for hints. |
 | Claude Code | [Connect Claude Code](docs/install.md#claude-code) for vault tools, a router skill and a prompt hook. |
 
