@@ -34,14 +34,16 @@ Choose one route. If you already use the source installer, skip to [Local instal
 
 ### ClawHub beta
 
-Use a fresh default OpenClaw profile on your Mac. First [build the gateway, start it and create the sample vault](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#1-get-the-code-and-build) using steps 1, 2 and 4. Skip the optional provider key and the local plugin installer. Keep the same terminal in the checkout. Set `OPENCLAW_BIN=$(command -v openclaw)` and check that the OpenClaw Gateway is reachable before continuing.
+Use a fresh default OpenClaw profile on your Mac. First [build the gateway, start it and create the sample vault](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#1-get-the-code-and-build) using steps 1, 2 and 4. Skip the optional provider key and the local plugin installer. Keep the same terminal in the checkout. Set `OPENCLAW_BIN=$(command -v openclaw)` and keep the test profile’s OpenClaw Gateway stopped until configuration is complete. Leave the Comb gateway running.
 
 Review the plugin before accepting its declared conversation-read capability. The hook can read messages and change the prompt if granted access. The commands keep hints off. Loaded content can still reach your host model. Use non-sensitive examples.
 
-Check the [published versions](https://clawhub.ai/theangrypit/plugins/theangry-skills) first. Install the matching version disabled on a fresh profile. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
+Check the [published versions](https://clawhub.ai/theangrypit/plugins/thehivecomb) first. Use a fresh profile. On OpenClaw 2026.12.18-beta.1, `--no-enable` preserves existing defaults and the plugin can still load. Disable it explicitly and confirm its status before enrollment. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
 
 ```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.2 --no-enable --accept-capabilities
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.3 --no-enable --accept-capabilities
+openclaw plugins disable theangry-skills
+openclaw plugins inspect theangry-skills
 ```
 
 Run once. This grants access to the selected vault and saves the token in a private file. Save the enrollment ID for removal. If setup stops, check the existing enrollment with `./bin/thehivecomb v2 gateway list --gateway-dir "$GATEWAY_DIR" --json` before retrying.
@@ -81,7 +83,7 @@ If enrollment succeeded, run the configuration below. If interrupted after savin
 )
 ```
 
-Confirm the last line is `false`. Restart OpenClaw when idle following [the gateway checks](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), skipping the local install commands. In a fresh session ask “Load meeting-checklist from the vault.” Look for a successful `vault_load`. Then try a meeting summary in your usual words. Tell us if the checklist improved the result.
+Confirm the last line is `false`. Start the test profile’s OpenClaw Gateway following [the gateway checks](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), skipping the local install commands. In a fresh session ask “Load meeting-checklist from the vault.” Look for a successful `vault_load`. Then try a meeting summary in your usual words. Tell us if the checklist improved the result.
 
 ### Remove the ClawHub plugin
 

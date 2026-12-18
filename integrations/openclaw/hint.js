@@ -66,7 +66,7 @@ function rerankQuestions(candidates) {
 const p = (answer) => (typeof answer?.probabilityTrue === "number" ? answer.probabilityTrue : null);
 
 /**
- * @typedef {{ action: "hint", skill: string, rival?: string, about?: Record<string, string>, why: string } | { action: "search", leads: string[], why: string } | { action: "quiet", why: string }} Decision
+ * @typedef {{ action: "hint", skill: string, rival?: string, why: string } | { action: "search", leads: string[], why: string } | { action: "quiet", why: string }} Decision
  * @typedef {{ name: string, p: number, rerank_p: number, fits: number }} Candidate
  * @typedef {{ skill: string | null, menu: string[] }} Predicted
  */
@@ -97,7 +97,6 @@ export function decide(gates, candidates, pick, predicted) {
   const strong = Boolean(chosen && chosen.rerank_p >= thresholds.hintP && chosen.fits >= thresholds.hintFits);
   const jevMenu = [...candidates].filter((c) => c.fits >= thresholds.menuFits).sort((a, b) => b.fits - a.fits).map((c) => c.name);
   if (strong && (!predicted || predicted.skill === pick)) {
-    // A sibling that fits as well and ranks close is a choice Jev cannot settle: the agent gets both, with what each is for.
     const rival = candidates.find((c) => c.name !== pick && c.fits >= thresholds.rivalFits && chosen.rerank_p - c.rerank_p < thresholds.rivalMargin);
     if (rival) return { action: "hint", skill: pick, rival: rival.name, why: "close_rival" };
     return { action: "hint", skill: pick, why: predicted ? "both_judges_agree" : "strong_fit" };
@@ -139,8 +138,7 @@ export const vaultCalls = {
 /** @param {Decision} decision @param {typeof vaultCalls} calls */
 export function hintText(decision, calls = vaultCalls) {
   if (decision.action === "hint" && decision.rival) {
-    const about = (name) => (decision.about?.[name] ? ` (${decision.about[name]})` : "");
-    return `${calls.label}: \`${decision.skill}\`${about(decision.skill)} or \`${decision.rival}\`${about(decision.rival)} is made for this request. Load the one that fits what was asked with ${calls.loadAny}.`;
+    return `${calls.label}: \`${decision.skill}\` or \`${decision.rival}\` is made for this request. Load the one that fits what was asked with ${calls.loadAny}.`;
   }
   if (decision.action === "hint") {
     return `${calls.label}: \`${decision.skill}\` looks made for this request. Load it with ${calls.load(decision.skill)} and follow it, unless it does not fit what was asked.`;
@@ -157,8 +155,10 @@ const failure = (outcome) => {
   return `${outcome?.status ?? "no_outcome"}${why ? `: ${String(typeof why === "object" ? JSON.stringify(why) : why).slice(0, 300)}` : ""}`;
 };
 
+export const safeSkillName = (name) => typeof name === "string" && name.length <= 200 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name);
+
 export async function chooseSkill({ message, previous, skills, evaluate, predict, seen }) {
-  const unique = [...new Map(skills.map((s) => [labelFor(s.name), s])).values()];
+  const unique = [...new Map(skills.filter((s) => safeSkillName(s.name)).map((s) => [labelFor(s.name), s])).values()];
   const byLabel = new Map(unique.map((s) => [labelFor(s.name), s]));
   const nameOf = (label) => byLabel.get(label)?.name ?? label;
   if (unique.length < 2) return { decision: { action: "quiet", why: "library_too_small" }, calls: 0 };
@@ -215,10 +215,6 @@ export async function chooseSkill({ message, previous, skills, evaluate, predict
   const fresh = decide(gateAnswers, candidates, pick, predicted);
   const decision = withoutRepeats(fresh, seen);
   if (decision.action === "quiet" && fresh.action === "hint") signals.repeat = fresh.skill;
-  if (decision.action === "hint" && decision.rival) {
-    const short = (name) => (unique.find((s) => s.name === name)?.description ?? "").split(/(?<=\.)\s/)[0].slice(0, 200);
-    decision.about = { [decision.skill]: short(decision.skill), [decision.rival]: short(decision.rival) };
-  }
   return { decision, calls, model: reranked.result.model ?? gates.result.model ?? null, signals };
 }
 
