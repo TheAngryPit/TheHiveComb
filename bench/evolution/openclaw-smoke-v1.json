@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"humanizer","expected":"humanizer","prompt":"Remove os sinais de escrita por IA e torna esta frase natural em português de Portugal, sem mudar os factos. Devolve só a frase. “No panorama em constante evolução, é crucial destacar que a equipa lançou o relatório na terça-feira.”"},
+    {"id":"arithmetic","expected":null,"prompt":"Quanto é 41 vezes 3? Responde só com o número."},
+    {"id":"readme","expected":"openclaw-readme-standard","prompt":"Outline the README structure and badge row for a public steipete/openclaw repository following its house README standard. Answer in text only without modifying any files."}
+  ]
+}
