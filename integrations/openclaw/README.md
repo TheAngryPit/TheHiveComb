@@ -41,7 +41,7 @@ Review the plugin before accepting its declared conversation-read capability. Th
 Check the [published versions](https://clawhub.ai/theangrypit/plugins/theangry-skills) first. Install the matching version disabled on a fresh profile. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
 
 ```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.2 --no-enable --accept-capabilities
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.3 --no-enable --accept-capabilities
 ```
 
 Run once. This grants access to the selected vault and saves the token in a private file. Save the enrollment ID for removal. If setup stops, check the existing enrollment with `./bin/thehivecomb v2 gateway list --gateway-dir "$GATEWAY_DIR" --json` before retrying.
