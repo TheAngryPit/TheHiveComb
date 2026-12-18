@@ -26,7 +26,7 @@ in it.
 
 ## Install
 
-Choose one route. If you already use the source installer, skip to [Local installation](#local-installation). The plugin ID remains `theangry-skills` for compatibility. Installing both copies causes an ID conflict.
+Choose one route. If you already use the source installer, skip to [Local installation](#local-installation). Both routes register the plugin as `theangry-skills`. Installing both copies causes an ID conflict.
 
 ### ClawHub beta
 
@@ -91,7 +91,7 @@ To disconnect this route, run `openclaw plugins uninstall theangry-skills` and c
 
 Use the [OpenClaw section of the macOS install guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw), after completing its earlier gateway and vault steps. The guide covers the default OpenClaw profile and checks both gateways. It starts TheHiveComb on loopback; the installer writes the plugin’s `gatewayUrl` as `http://127.0.0.1:4791/mcp` by default, or uses the port you set in the guide.
 
-The installer links a local copy of this plugin and accepts its declared conversation-read capability. Review the plugin before installing it: that capability lets its `before_prompt_build` hook read your message when hints are enabled. The installer configures the MCP endpoint (`gatewayUrl`), the path to the harness token file (`tokenFile`), and the vault folder (`vaultRoot`). The token file is private (mode `0600`); the token itself is not put in the plugin config. The plugin rereads the file on each call.
+The local installer links a copy of this plugin and accepts its declared conversation-read capability. Review the plugin before installing it: that capability lets its `before_prompt_build` hook read your message for shortcuts and optional hints. The installer configures the MCP endpoint (`gatewayUrl`), the path to the harness token file (`tokenFile`), and the vault folder (`vaultRoot`). The token file is private (mode `0600`); the token itself is not put in the plugin config. The plugin rereads the file on each call.
 
 ## Hint configuration
 

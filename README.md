@@ -1,83 +1,60 @@
 # TheHiveComb
 
-**Public beta for OpenClaw, Codex and Claude Code on macOS.** Keep skills in one folder and let your agents find and load them as needed. Keep using your usual shortcuts. In OpenClaw you can also choose which agents see each skill.
+[![CI](https://img.shields.io/github/actions/workflow/status/TheAngryPit/TheHiveComb/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/TheAngryPit/TheHiveComb/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/TheAngryPit/TheHiveComb?style=flat-square)](LICENSE)
 
-Anyone can try the beta. No signup or participant limit. [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml), [open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) or [send a pull request](CONTRIBUTING.md). Even a failed setup helps. Please [report security problems privately](SECURITY.md).
+**One local skill vault for OpenClaw, Codex and Claude Code.** Keep your skills in one folder. Agents can search it and load the instructions they need without putting the entire library in every prompt.
 
-The core will stay free and open source under MIT. We may offer paid hosting or enterprise features later. No plans or pricing have been decided. Your own model providers may charge for use.
+For example, you can give a project agent access to a meeting checklist while keeping it out of a second OpenClaw agent’s search results. You can also keep using the skills already installed in each host.
 
-## Install on macOS
+**Public beta on macOS** · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) · [Open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose)
 
-Coming from ClawHub? Follow the [OpenClaw plugin setup](integrations/openclaw/README.md#install) to connect the local gateway without installing a second copy.
+## Get started
 
-The gateway runs from source. You need Git, Node.js 26 with npm, Rust with Cargo and a C compiler. [Clone and build](docs/install.md), then keep the checkout in place for the login service.
+[Build the local gateway](docs/install.md#1-get-the-code-and-build) with Git, Node.js 26, npm, Rust with Cargo and a C compiler. Keep the checkout in place for the login service. Start with the sample vault and a non-sensitive task.
 
-For Claude Code or Codex, preview the setup first. If the preview looks right, run the second command.
+| Host | How to connect |
+| --- | --- |
+| OpenClaw | Use the [ClawHub plugin guide](integrations/openclaw/README.md#clawhub-beta) once listed, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
+| Codex | [Connect Codex](docs/install.md#codex) for vault tools and a router skill. Review and trust the prompt hook separately for hints. |
+| Claude Code | [Connect Claude Code](docs/install.md#claude-code) for vault tools, a router skill and a prompt hook. |
+
+For Codex and Claude Code, you can preview setup from the built checkout. Check which hosts it found before applying.
 
 ```sh
 ./bin/thehivecomb init --dry-run
 ./bin/thehivecomb init
 ```
 
-This starts a local gateway, connects detected Claude Code and Codex installations and checks that a skill loads. It creates a sample library (vault) if needed. [Use your own vault](docs/install.md#fast-path-one-command) or [share one with Git](docs/install.md#share-a-vault-with-git).
+To connect only one host or choose an existing vault, see [setup options](docs/install.md#fast-path-one-command). [Hermes](docs/install.md#hermes-vault-only) also supports vault access without automatic hints.
 
-| Host | What the install adds |
-| --- | --- |
-| [Claude Code](docs/install.md#claude-code) | HTTP MCP connection, router skill, and prompt hook |
-| [Codex](docs/install.md#codex) | HTTP MCP connection, router skill, and prompt hook that you review and trust separately for hints |
-| [OpenClaw](docs/install.md#openclaw) | Local plugin with vault tools and an optional prompt hint |
-| [Hermes (additional, vault only)](docs/install.md#hermes-vault-only) | HTTP MCP connection and router skill, no automatic hint |
+## Try it in a real conversation
 
-## Quick start: watch a skill load
+1. In a fresh session, ask “Find and load `meeting-checklist` from TheHiveComb.” Look for a successful `load` or `vault_load` returning the skill.
+2. In another fresh session, ask “Turn these meeting notes into actions. Sam will book the room. Someone needs to send the agenda.”
+3. Check whether the agent found the skill on its own and produced a checklist with Sam assigned to the room and the agenda left unassigned. Compare with your usual result. An agent can answer correctly without loading the skill.
 
-Open a fresh session with the sample vault. Ask “Find and load `meeting-checklist` from TheHiveComb.” Look for `load` or OpenClaw’s `vault_load` returning that skill. A checklist alone proves nothing about access.
+[See what loaded](docs/install.md#check-what-loaded) · [Control OpenClaw agent access](integrations/openclaw/README.md#which-skills-each-agent-sees) · [Import skills](docs/library.md) · [Review benchmark evidence](docs/README.md#what-the-tests-measure)
 
-Search and load need no TypeSafe key. If you want automatic suggestions, [review what leaves your machine](#privacy-what-leaves-your-machine) before enabling hints. TypeSafe calls can cost money even when no suggestion appears. New OpenClaw installs through TheHiveComb start with hints off. [Check older or manually linked plugins](docs/install.md#openclaw) because an unset option allows OpenClaw’s own model to decide.
+## Privacy and optional costs
 
-To test automatic discovery, [ask without naming the skill](docs/install.md#check-the-prompt-path).
-
-## Why a hint?
-
-In a [Claude Code benchmark](bench/skill-trigger/README.md#claude-code-results), the agent loaded the right skill on **2 of 77 requests without a hint** and **51 of 77 with one**. All 77 had a matching skill, but none mentioned skills. The benchmark used the OpenClaw plugin’s hint code; it did not test the gateway hint code used by the installed Claude Code and Codex hooks.
-
-In [controlled OpenClaw trials](bench/skill-trigger-openclaw/README.md#controlled-openclaw-results), the agent loaded the labelled skill in **70 of 120** target trials without the hint and **103 of 120** with it. With hints, it also loaded a skill in **9 of 60** trials where none matched. These tests measured skill selection. They did not score task completion.
-
-## How it works
-
-- **One vault, no copies.** Point the installers at one folder, separate from the hosts’ own skills directories. Each skill lives in a subfolder with a `SKILL.md`. Agents can look up a skill without listing the entire vault in every prompt.
-- **Local access.** The gateway listens on loopback. Agents read skill instructions and resources on demand over [MCP](https://modelcontextprotocol.io/) or through the OpenClaw plugin’s vault tools.
-- **A hint is not a load.** If enabled, a hint can name one skill, suggest a short list to check, or stay quiet. The agent still decides whether to load and use a skill.
-
-## Privacy: what leaves your machine
+Search and load work without a TypeSafe key. New OpenClaw installs following our guides start with hints off. If you configure the plugin yourself, [set the hint option explicitly](integrations/openclaw/README.md#hint-configuration). Leaving it unset enables hints. Granting conversation access lets the plugin read messages for shortcuts even with hints off.
 
 **Local vault does not mean local inference.** With the gateway hint configured, the host hook sends up to the first **4,000 characters** of your prompt to the local gateway. On a model call the gateway sends prompt text, skill names and descriptions, and sometimes excerpts from shortlisted skills to TypeSafe’s Jev. OpenClaw can also pass part of the previous assistant reply. If you choose OpenClaw’s own decision model for hints instead, its configured provider handles the hint data.
 
 The vault is not uploaded as a folder. A loaded skill, its resources, or a search result can enter the agent’s context and reach the host’s configured model provider even with hints off. Start with the sample vault and non-sensitive prompts.
 
+Model calls can cost money even when no suggestion appears. [Review the options](docs/install.md#choose-vault-only-or-add-hints) before enabling hints or [preload](docs/large-preload.md).
+
+## Help test the beta
+
+Anyone can join. There is no signup or participant limit. [Tell us what happened](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml), even if setup failed. Did the intended skill load? Did it help you finish the task with fewer corrections?
+
+[Issues](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) and [pull requests](CONTRIBUTING.md) are welcome. Leave out personal paths, prompts, keys, logs and vault content. [Report vulnerabilities privately](SECURITY.md).
+
 ## Uninstall
 
-Installed from ClawHub? Use the [ClawHub removal steps](integrations/openclaw/README.md#remove-the-clawhub-plugin). For source installs, use the uninstall step for [Claude Code](docs/install.md#claude-code), [Codex](docs/install.md#codex), [OpenClaw](docs/install.md#openclaw), or [Hermes (additional, vault only)](docs/install.md#hermes-vault-only). Review anything the uninstaller reports as kept. Once your hosts are disconnected, [stop the local service](docs/install.md#stop-the-local-service) with `./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json`. It does not delete your vault, gateway data, or key file; [what stays on disk](docs/install.md#what-stays-on-disk) lists each one and how to remove it.
-
-## Status
-
-Formerly TheAngrySkills. The old `theangry-skills` command still works.
-
-In a live OpenClaw rollout through 1 December 2026, 27.7% of single-skill hints were followed by a recorded load. The [live results and their limits](bench/skill-trigger-openclaw/README.md#live-vs-bench) explain what changed in December and how to measure your own install.
-
-Tried the beta? A short [tester report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) helps us see whether the right skill loaded and whether it improved the result. Try the same task as usual and tell us if you had to correct the agent. Please leave out prompts, keys, configuration files and personal paths.
-
-## Check what helped
-
-[Compare rankings locally](docs/shadow.md) to see how individual skill revisions would rank if each skill in a completed run received credit. The report leaves live suggestions unchanged.
-
-[Check paired task outputs](bench/outcomes/README.md) against expected files or JSON fields. A completed run can still fail the check. When repeated failures suggest a missing procedure, you can review a private draft before asking your harness to create or update a skill.
-
-## Development and contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting an issue, running the npm checks, or sending a patch. For install problems, include the host, the failed step, and redacted output. Don’t include real prompts, vault content, keys, or host config files.
+Follow the removal steps for [ClawHub](integrations/openclaw/README.md#remove-the-clawhub-plugin), [OpenClaw from source](docs/install.md#openclaw), [Codex](docs/install.md#codex), [Claude Code](docs/install.md#claude-code) or [Hermes](docs/install.md#hermes-vault-only). After disconnecting the last host, [stop the service](docs/install.md#stop-the-local-service) and [review what stays on disk](docs/install.md#what-stays-on-disk). Your vault stays in place.
 
 ## License
 
-[MIT](LICENSE)
-
-[Search, audit and import skill libraries from the CLI](docs/library.md)
+The core will always be free and open source under [MIT](LICENSE). We may offer paid hosting or enterprise features later. No plans or pricing have been decided.
