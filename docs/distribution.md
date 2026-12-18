@@ -2,6 +2,12 @@
 
 The ClawHub archive supplies the OpenClaw plugin. The macOS archive supplies the local CLI, gateway, WebAssembly engine, native hook, OpenClaw integration and pinned YAML runtime. This is a maintainer procedure. The [manual install](install.md) and [agent checklist](install-agent.md) describe the available installation routes.
 
+## What testers should know
+
+A Developer ID signature identifies the signer of the native hook. The JavaScript and WebAssembly need separate verification through the archive digest and provenance. Apple notarization is an automated check. It cannot certify the behaviour of a skill you add or the actions your agent takes.
+
+Include the version, architecture, source commit, verification steps and [data flows](../README.md#privacy-and-optional-costs) in each release. Keep the MIT license and dependency notices in the archive. Link to [private vulnerability reporting](../SECURITY.md). Review privacy and support obligations again before offering paid services or collecting usage data.
+
 ## Test a local candidate
 
 Use a clean checkout of the exact reviewed revision on a Mac matching the target architecture. Use Node 26 and the [build prerequisites](install.md#1-get-the-code-and-build).

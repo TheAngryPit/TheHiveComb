@@ -74,3 +74,17 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
       - name: Start the login service, verify the host and uninstall
         run: node scripts/check-host-install.mjs "$HOST" "$HOST_BINARY"
+      - name: Install and test the local Homebrew candidate
+        if: matrix.host == 'codex'
+        env:
+          COMB_BUILD_DIR: ${{ runner.temp }}/comb-packaging
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          node scripts/prepare-macos-beta.mjs
+          tap=theangrypit/comb-test
+          brew tap-new --no-git "$tap"
+          cp "$COMB_BUILD_DIR"/macos-beta-*/thehivecomb.rb "$(brew --repository "$tap")/Formula/"
+          brew install "$tap/thehivecomb"
+          brew test "$tap/thehivecomb"
+          brew uninstall "$tap/thehivecomb"

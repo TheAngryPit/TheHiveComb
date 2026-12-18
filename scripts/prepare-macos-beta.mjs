@@ -28,7 +28,15 @@ function copy(relative) {
     copyFileSync(source, path.join(stage, relative));
   } else throw new Error(`Unexpected file: ${relative}`);
 }
-for (const file of ["LICENSE", "package.json", "scripts/set-typesafe-key.sh", "bin/thehivecomb", "bin/theangry-skills", "integrations/openclaw/package.json", "integrations/openclaw/openclaw.plugin.json", "integrations/openclaw/index.js", "integrations/openclaw/hint.js", "integrations/openclaw/README.md", "integrations/openclaw/skills/skill-vault/SKILL.md", "node_modules/yaml/package.json", "node_modules/yaml/LICENSE", "node_modules/yaml/dist", "node_modules/yaml/util.js"]) copy(file);
+for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-typesafe-key.sh", "bin/thehivecomb", "bin/theangry-skills", "integrations/openclaw/package.json", "integrations/openclaw/openclaw.plugin.json", "integrations/openclaw/index.js", "integrations/openclaw/hint.js", "integrations/openclaw/README.md", "integrations/openclaw/skills/skill-vault/SKILL.md", "node_modules/yaml/package.json", "node_modules/yaml/LICENSE", "node_modules/yaml/dist", "node_modules/yaml/util.js"]) copy(file);
+writeFileSync(path.join(stage, "README.txt"), `TheHiveComb ${version} for macOS
+Start with a sample vault and grant access only to trusted skills.
+Your agent may send loaded content to its model provider. Optional Jev hints can send prompt text, conversation excerpts and skill information to TypeSafe.
+The Developer ID signature on signed builds covers the native hook only.
+Provided without warranty to the extent allowed by law. Mandatory rights remain unchanged.
+See LICENSE, node_modules/yaml/LICENSE and SECURITY.md.
+https://github.com/TheAngryPit/TheHiveComb#privacy-and-optional-costs
+`);
 function built(dir) {
   for (const entry of readdirSync(path.join(root, dir)).sort()) {
     const relative = path.join(dir, entry);

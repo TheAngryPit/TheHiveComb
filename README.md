@@ -14,6 +14,8 @@ Our bet is simple. **Your library should grow without every conversation getting
 
 **Public beta on macOS** · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) · [Open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose)
 
+**Before you install**, try a non-sensitive task and grant access only to skills you trust. Check [what can reach a model provider](#privacy-and-optional-costs). This beta comes without warranty to the extent allowed by law. Your mandatory rights remain unchanged. See the [MIT license](LICENSE) and [security reporting instructions](SECURITY.md).
+
 ## Get started
 
 **Installing it yourself?** Use the [macOS walkthrough](docs/install.md). **Asking an agent?** Give it the [agent installation guide](docs/install-agent.md) and name the host you want to connect.
