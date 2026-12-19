@@ -4,6 +4,8 @@
 
 ## Start here
 
+[Ubuntu 24.04 x86_64 preview](linux.md) · Prebuilt gateway and bundled OpenClaw plugin. No companion app required.
+
 [Install it yourself](install.md) · [Instructions for an agent](install-agent.md)
 
 | I want to… | Guide |
