@@ -1,0 +1,60 @@
+name: Linux beta
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/linux-beta.yml
+      - scripts/prepare-beta.mjs
+      - docs/linux.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.14.0'
+          package-manager-cache: false
+      - name: Build Linux x86_64 archive
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(id -u)" != 0
+          npm ci --ignore-scripts
+          rustup target add wasm32-unknown-unknown
+          npm run build
+          export COMB_BUILD_DIR="$RUNNER_TEMP/build"
+          node scripts/prepare-beta.mjs
+          mkdir "$RUNNER_TEMP/download"
+          cp "$COMB_BUILD_DIR"/linux-beta-*/*.tar.gz* "$RUNNER_TEMP/download/"
+      - name: Check the extracted archive with OpenClaw 2026.12.12
+        run: |
+          npm install --prefix "$RUNNER_TEMP/host" --ignore-scripts --no-audit --no-fund openclaw@2026.12.12
+          host="$RUNNER_TEMP/host/node_modules/.bin/openclaw"
+          "$host" --version
+          cd "$RUNNER_TEMP/download"
+          sha256sum -c *.sha256
+          tar -xzf *.tar.gz
+          cd thehivecomb
+          grep -F "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" README.txt
+          test -s node_modules/yaml/LICENSE
+          test -d third-party
+          test -x dist/src/native/comb-hook-linux-x64
+          ./bin/thehivecomb --help > /dev/null
+          cp "$GITHUB_WORKSPACE/scripts/check-host-install.mjs" scripts/
+          node scripts/check-host-install.mjs openclaw "$host"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: thehivecomb-linux-x64
+          path: ${{ runner.temp }}/download/*.tar.gz*
+          if-no-files-found: error
+          retention-days: 14

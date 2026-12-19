@@ -23,13 +23,14 @@ body:
       label: Where did you start?
       options:
         - ClawHub plugin
+        - GitHub Linux x86_64 archive
         - GitHub source
         - Other or unsure
   - type: input
     id: environment
     attributes:
       label: Which versions did you use?
-      description: Include the host, macOS and Node versions, plus the plugin version and TheHiveComb tag or short commit if you have it.
+      description: Include the host, OS, CPU architecture and Node versions, plus the plugin version and TheHiveComb tag or short commit if you have it.
     validations:
       required: true
   - type: input
