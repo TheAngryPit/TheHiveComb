@@ -9,7 +9,7 @@ function build(name, target, binary, filename) {
   const cwd = path.join(root, "rust", name);
   const out = path.join(cwd, "target");
   const env = { ...process.env };
-  if (process.platform === "darwin") {
+  if (["darwin", "linux"].includes(process.platform)) {
     const prefixes = [root, env.CARGO_HOME || path.join(env.HOME, ".cargo"), env.HOME];
     const flags = prefixes.filter(Boolean).map((prefix, index) => `--remap-path-prefix=${prefix}=/build/path${index}`);
     env.CARGO_ENCODED_RUSTFLAGS = [env.CARGO_ENCODED_RUSTFLAGS || (env.RUSTFLAGS || "").trim().split(/\s+/).filter(Boolean).join("\x1f"), ...flags].filter(Boolean).join("\x1f");

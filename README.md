@@ -12,7 +12,7 @@ You wrote a release checklist after a deploy went sideways. Three weeks later, y
 
 Our bet is simple. **Your library should grow without every conversation getting longer.** Keep your everyday skills in the host, put the long tail in the vault, and check what actually loaded.
 
-**Public beta on macOS** · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) · [Open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose)
+**Public beta on macOS · [Linux x86_64 preview](docs/linux.md)** · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml) · [Open an issue](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose)
 
 **Before you install**, try a non-sensitive task and grant access only to skills you trust. Check [what can reach a model provider](#privacy-and-optional-costs). This beta comes without warranty to the extent allowed by law. Your mandatory rights remain unchanged. See the [MIT license](LICENSE) and [security reporting instructions](SECURITY.md).
 
