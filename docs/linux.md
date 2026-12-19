@@ -2,7 +2,7 @@
 
 Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.4**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
 
-The first test target is Ubuntu 24.04 on x86_64 with Node 26.14.0 and OpenClaw 2026.12.12. Use a disposable OpenClaw profile and an unprivileged user on the same machine. Keep your production gateway and its configuration separate. This preview does not install a system service.
+The first test target is Ubuntu 24.04 on x86_64 with Node 26.14.0 and OpenClaw 2026.12.12. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
 
 ## Verify the download
 
@@ -54,6 +54,8 @@ Confirm `"hint": false`. Use the same state and config environment variables for
 
 In a fresh test session ask **“Use vault_load to load meeting-checklist and tell me its first step.”** Check the tool result for the name and successful status. Then try **“Turn these meeting notes into actions. Sam will send the draft on Friday. The review has no owner yet.”** Record whether the skill loaded and whether the answer kept the review unassigned. With hints off the agent chooses whether to look it up. A plausible answer alone does not establish a load.
 
+For a separate shortcut check, start a fresh turn with `/meeting-checklist` followed by the same notes. Record the OpenClaw version, runtime and whether you used the API or Control UI. On beta.4 the API may prefix the request with a timestamp and miss the shortcut. A later tool call by the model is different from automatic shortcut delivery. The explicit `vault_load` test above works independently.
+
 ## Remove and report
 
 Stop the isolated OpenClaw process first. Keep the test directory until removal succeeds.
@@ -65,6 +67,6 @@ Stop the isolated OpenClaw process first. Keep the test directory until removal 
 ./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json
 ```
 
-Review any retained files. OpenClaw may leave a disabled marker. The sample vault and test profile remain local. Close this test shell before returning to your normal profile.
+Review any retained files. OpenClaw may leave a disabled marker and a broken `plugin-skills/skill-vault` link in the test profile after it has loaded the entry skill. Even an empty `kept` list in beta.4 does not rule this out. Inspect it with `readlink "$OPENCLAW_STATE_DIR/plugin-skills/skill-vault"`. Comb leaves host-managed links alone. Do not remove a link used by another installation. The sample vault and test profile remain local. Close this test shell before returning to your normal profile.
 
 [Send a voluntary beta report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include OS, architecture, Node and OpenClaw versions, build commit, hints setting, both outcomes and uninstall result. Small libraries are welcome. Omit prompts, paths, tokens, logs and configuration. [Report vulnerabilities privately](https://github.com/TheAngryPit/TheHiveComb/security/advisories/new).
