@@ -54,7 +54,7 @@ Confirm `"hint": false`. Use the same state and config environment variables for
 
 In a fresh test session ask **“Use vault_load to load meeting-checklist and tell me its first step.”** Check the tool result for the name and successful status. Then try **“Turn these meeting notes into actions. Sam will send the draft on Friday. The review has no owner yet.”** Record whether the skill loaded and whether the answer kept the review unassigned. With hints off the agent chooses whether to look it up. A plausible answer alone does not establish a load.
 
-For a separate shortcut check, start a fresh turn with `/meeting-checklist` followed by the same notes. Record the OpenClaw version, runtime and whether you used the API or Control UI. On beta.4 the API may prefix the request with a timestamp and miss the shortcut. A later tool call by the model is different from automatic shortcut delivery. The explicit `vault_load` test above works independently.
+For a separate shortcut check, start a fresh turn with `/meeting-checklist` followed by the same notes. Record the OpenClaw version, runtime and whether you used the API or Control UI. Check the gateway’s load record as well as the reply. The model can produce a checklist on its own even when the shortcut fails. On beta.4 the API may prefix the request with a timestamp and miss the shortcut. A later tool call by the model is different from automatic shortcut delivery. The explicit `vault_load` test above works independently.
 
 ## Remove and report
 
