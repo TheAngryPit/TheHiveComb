@@ -345,7 +345,7 @@ async function skillHint(api, event, ctx) {
     && !/[\r\n]/.test(event.prompt)
     ? event.prompt
     : undefined;
-  const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt;
+  const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt?.replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2} GMT[+-]\d{1,2}(?::\d{2})?\]\s+/i, "");
   const toolRequest = hasCurrentUserMessage ? current : event?.prompt;
   if (typeof toolRequest === "string" && startedByPerson(trigger)) {
     const request = toolRequest.trim().replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2} GMT[+-]\d{1,2}(?::\d{2})?\]\s+/i, "");
