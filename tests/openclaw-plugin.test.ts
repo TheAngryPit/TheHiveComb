@@ -1220,6 +1220,9 @@ test('a direct request to call vault_load leaves the tool call to the agent', as
       for (const prompt of ['Use vault_load to load alpha-design and tell me its first step.', 'Please call mcp__openclaw__vault_load for alpha-design', 'Usa vault_load para carregar alpha-design', 'Use `vault_load` to load `alpha-design`']) {
         assert.equal(await hooks.before_prompt_build!.handler(turn(prompt), { agentId: 'agent-gamma' }), undefined);
       }
+      for (const messages of [[], [{ role: 'assistant', content: 'previous' }]]) {
+        assert.equal(await hooks.before_prompt_build!.handler({ prompt: '[Sat 2026-12-19 16:34 GMT+0] Use vault_load to load alpha-design and tell me its first step.', messages }, { agentId: 'agent-gamma', trigger: 'user' }), undefined);
+      }
       assert.deepEqual(calls, []);
       for (const prompt of ['Explain how vault_load works', 'Use vault_load to load a skill for me']) {
         calls.length = 0;

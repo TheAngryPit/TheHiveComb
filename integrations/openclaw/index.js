@@ -346,8 +346,12 @@ async function skillHint(api, event, ctx) {
     ? event.prompt
     : undefined;
   const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt;
+  const toolRequest = hasCurrentUserMessage ? current : event?.prompt;
+  if (typeof toolRequest === "string" && startedByPerson(trigger)) {
+    const request = toolRequest.trim().replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2} GMT[+-]\d{1,2}(?::\d{2})?\]\s+/i, "");
+    if (/^(?:(?:please|por favor)\s+)?(?:use|call|invoke|run|usa|utiliza|utilize|chama|chame|executa|execute)\s+(?:(?:the|a|o)\s+)?[`'"]?(?:mcp__openclaw__)?vault_load[`'"]?\s+(?:to\s+load|for|para\s+carregar|para)\s+[`'"]?(?!(?:a|an|the|uma?|o)\b)[a-z0-9][a-z0-9._-]*[`'"]?(?:\s|[.,!?]|$)/i.test(request)) return undefined;
+  }
   if (typeof shortcutRequest === "string" && startedByPerson(trigger)) {
-    if (/^(?:(?:please|por favor)\s+)?(?:use|call|invoke|run|usa|utiliza|utilize|chama|chame|executa|execute)\s+(?:(?:the|a|o)\s+)?[`'"]?(?:mcp__openclaw__)?vault_load[`'"]?\s+(?:to\s+load|for|para\s+carregar|para)\s+[`'"]?(?!(?:a|an|the|uma?|o)\b)[a-z0-9][a-z0-9._-]*[`'"]?(?:\s|[.,!?]|$)/i.test(shortcutRequest.trim())) return undefined;
     const shortcut = /^(?:\/skill\s+|[$/])([a-z0-9][a-z0-9._-]*)(?:\s|$)/i.exec(shortcutRequest.trim())?.[1];
     if (shortcut) {
       const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
