@@ -4,7 +4,7 @@
 
 Try asking, “Turn these meeting notes into actions.” With the sample vault connected, look for a load of `meeting-checklist`. Then check the answer. Did the agent keep the named owners and leave unassigned work unassigned?
 
-**Public beta for macOS.** ClawHub installs the plugin. You also need the [local gateway](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md). The MIT core is free and also works with Codex and Claude Code. [Install the plugin](#clawhub-beta) · [Send feedback](#help-test-the-beta)
+**Public beta for Apple silicon and [Linux x86_64 preview](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/linux.md).** ClawHub installs the plugin. You also need the [local gateway](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md). The MIT core is free and also works with Codex and Claude Code. [Install the plugin](#clawhub-beta) · [Send feedback](#help-test-the-beta)
 
 ## What your agent can do
 
@@ -41,7 +41,7 @@ Review the plugin before accepting its declared conversation-read capability. Th
 Check the [published versions](https://clawhub.ai/theangrypit/plugins/thehivecomb) first. Use a fresh profile. On OpenClaw 2026.12.18-beta.1, `--no-enable` preserves existing defaults and the plugin can still load. Disable it explicitly and confirm its status before enrollment. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
 
 ```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.3 --no-enable --accept-capabilities
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.4 --no-enable --accept-capabilities
 openclaw plugins disable theangry-skills
 openclaw plugins inspect theangry-skills
 ```
@@ -99,7 +99,9 @@ Use the [OpenClaw section of the macOS install guide](https://github.com/TheAngr
 
 The local installer links a copy of this plugin and accepts its declared conversation-read capability. Review the plugin before installing it: that capability lets its `before_prompt_build` hook read your message for shortcuts and optional hints. The installer configures the MCP endpoint (`gatewayUrl`), the path to the harness token file (`tokenFile`), and the vault folder (`vaultRoot`). The token file is private (mode `0600`); the token itself is not put in the plugin config. The plugin rereads the file on each call.
 
-## Upgrade to beta.2
+## Upgrade to beta.4
+
+For a ClawHub installation, run `openclaw plugins update theangry-skills --dry-run` and check the proposed version. If it offers beta.4, repeat without `--dry-run`. If your installation is pinned, review the pinned source before changing it. For a bundled plugin, use the matching gateway installer with the original profile instead. Do not mix the two channels.
 
 Upgrade the local Comb gateway first, then the plugin. Keep the same enrollment and vault. Review the [permissions and provider settings](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#choose-vault-only-or-add-hints) before enabling automatic selection. Use the same installation channel as before. Restart only when the affected services are idle.
 

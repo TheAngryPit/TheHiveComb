@@ -18,6 +18,8 @@ Our bet is simple. **Your library should grow without every conversation getting
 
 ## Get started
 
+On Apple silicon or Linux x86_64, check the [release downloads](https://github.com/TheAngryPit/TheHiveComb/releases) for your platform. If you already installed the gateway from our tap, run `brew update` and `brew upgrade theangrypit/tap/thehivecomb`. [Update the OpenClaw plugin](integrations/openclaw/README.md#upgrade-to-beta4) separately. Keep your existing vault and profile.
+
 **Installing it yourself?** Use the [macOS walkthrough](docs/install.md). **Asking an agent?** Give it the [agent installation guide](docs/install-agent.md) and name the host you want to connect.
 
 > Set up TheHiveComb for OpenClaw on this Mac with the sample vault. Keep automatic hints off. Show me which skill loaded and how to undo setup.
