@@ -1217,12 +1217,15 @@ test('a direct request to call vault_load leaves the tool call to the agent', as
       return original(input, init);
     };
     try {
-      for (const prompt of ['Use vault_load to load alpha-design and tell me its first step.', 'Please call mcp__openclaw__vault_load for alpha-design', 'Usa vault_load para carregar alpha-design']) {
+      for (const prompt of ['Use vault_load to load alpha-design and tell me its first step.', 'Please call mcp__openclaw__vault_load for alpha-design', 'Usa vault_load para carregar alpha-design', 'Use `vault_load` to load `alpha-design`']) {
         assert.equal(await hooks.before_prompt_build!.handler(turn(prompt), { agentId: 'agent-gamma' }), undefined);
       }
       assert.deepEqual(calls, []);
-      await hooks.before_prompt_build!.handler(turn('Explain how vault_load works'), { agentId: 'agent-gamma' });
-      assert.ok(calls.length > 0);
+      for (const prompt of ['Explain how vault_load works', 'Use vault_load to load a skill for me']) {
+        calls.length = 0;
+        await hooks.before_prompt_build!.handler(turn(prompt), { agentId: 'agent-gamma' });
+        assert.ok(calls.length > 0);
+      }
     } finally { globalThis.fetch = original; }
   });
 });
