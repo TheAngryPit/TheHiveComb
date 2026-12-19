@@ -26,6 +26,8 @@ A hint suggests a skill. Preload can put its instructions directly into the prom
 
 ## What the tests measure
 
+[OpenClaw with 227 skills](eval/openclaw-227/README.md) compares native discovery, an Executor bridge and beta.3 with Jev. See the [540 anonymized session rows](eval/openclaw-227/trials.csv) and [recalculate the results](eval/openclaw-227/check.mjs).
+
 [Check OpenClaw delivery with Jev](../bench/evolution/openclaw-jev.md). The offline run uses synthetic decisions. The optional live run reports model calls, timing and delivery. A correct selection alone cannot tell you whether the skill improved the answer.
 
 
