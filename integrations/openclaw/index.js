@@ -346,6 +346,10 @@ async function skillHint(api, event, ctx) {
     ? event.prompt
     : undefined;
   const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt;
+  if (typeof shortcutRequest === "string" && startedByPerson(trigger)
+    && /^(?:(?:please|por favor)\s+)?(?:use|call|invoke|run|usa|utiliza|utilize|chama|chame|executa|execute)\s+(?:(?:the|a|o)\s+)?(?:mcp__openclaw__)?vault_load\s+(?:to\s+load|for|para\s+carregar|para)\s+[a-z0-9][a-z0-9._-]*(?:\s|[.,!?]|$)/i.test(shortcutRequest.trim())) {
+    return undefined;
+  }
   if (typeof shortcutRequest === "string" && startedByPerson(trigger)) {
     const shortcut = /^(?:\/skill\s+|[$/])([a-z0-9][a-z0-9._-]*)(?:\s|$)/i.exec(shortcutRequest.trim())?.[1];
     if (shortcut) {
