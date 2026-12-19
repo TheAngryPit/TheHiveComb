@@ -1252,6 +1252,19 @@ test('the legacy OpenClaw shortcut needs an empty history and no authoritative c
   });
 });
 
+test('timestamped legacy user shortcut loads only on an unambiguous user turn', async () => {
+  await withPlugin(async ({ hooks, pluginConfig }) => {
+    pluginConfig.hint = false;
+    const prompt = '[Sat 2026-12-19 16:34 GMT+0] /alpha-design now';
+    const ask = (event: Record<string, unknown>, trigger = 'user') =>
+      hooks.before_prompt_build!.handler(event, { agentId: 'agent-gamma', trigger });
+    assert.match((await ask({ prompt, messages: [] })).prependContext, /alphabodycanary/);
+    assert.equal(await ask({ prompt, messages: [{ role: 'user', content: '/alpha-design' }] }), undefined);
+    assert.equal(await ask({ prompt, messages: [], currentUserMessage: '' }), undefined);
+    assert.equal(await ask({ prompt, messages: [] }, 'agent'), undefined);
+  });
+});
+
 test('explicit OpenClaw loads work with hints off and respect the current agent and turn', async () => {
   await withPlugin(async ({ hooks, pluginConfig, setConfig, decide, vault, stopGateway }) => {
     pluginConfig.hint = false;
