@@ -295,6 +295,22 @@ test('if the gateway is not running the install still completes (the plugin read
   });
 });
 
+test('uninstall reports an OpenClaw-created skill link that still points to the removed plugin', async () => {
+  await withEnv(async (env) => {
+    assert.equal(apply(env).exit, 0);
+    const dir = path.join(env.state, 'plugin-skills');
+    const link = path.join(dir, 'skill-vault');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.symlink(path.join(pluginDir(env), 'skills', 'skill-vault'), link);
+    const result = run('uninstall', env);
+    assert.equal(result.body.reason, 'uninstalled_with_leftovers');
+    assert.ok(result.body.kept.includes('openclaw_skill_link_kept'));
+    assert.equal(await exists(link), true);
+    assert.equal(await exists(pluginDir(env)), false);
+    assert.equal(await exists(receiptFile(env)), false);
+  });
+});
+
 test('an unlink that fails is reported, keeps the receipt, the token file and the copy, and the uninstall can be finished', async () => {
   await withEnv(async (env) => {
     assert.equal(apply(env).exit, 0);
