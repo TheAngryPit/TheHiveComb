@@ -312,6 +312,15 @@ With gateway hints on, you can let the gateway put a skill's SKILL.md in the pro
 ./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action off
 ```
 
+Gateway hints and preload are configured separately. Setting preload does not enable the gateway hint used when preload abstains or is unavailable. Follow [step 3](#3-set-and-test-the-typesafe-key) to opt in to gateway hints as well, then check both settings:
+
+```sh
+./bin/thehivecomb v2 gateway hint --gateway-dir "$GATEWAY_DIR" --json --action show
+./bin/thehivecomb v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action show
+```
+
+Look for `hint_configured` and `preload_configured` respectively. A configuration check does not prove that the provider answered or that a skill reached the agent. The key setup test and a fresh host session check those separately.
+
 For Codex, add `--codex` to the set command and install the updated Comb prompt hook. Review that hook in `/hooks` and check that it is enabled. Codex can retain a trusted hash for a disabled hook. This opts Codex clients on this gateway into sending up to 4,000 characters of each request and visible skill descriptions to the provider. Existing hooks do not request preload. To roll back, repeat the set command with your other flags and omit `--codex`. Native skill links bypass the hook. A confident rejection or an already delivered skill leaves the prompt alone.
 
 Each turn it sends the request and the descriptions of the skills the host may see to TypeSafe, one extra call, before the usual hint. A TypeSafe error, a timeout or an unsure answer leaves the hint exactly as it is without preload. SKILL.md is cut at 8,000 characters. For OpenClaw, use the beta.2 gateway and plugin together. Enable hints first and keep `hintSource` on `auto` or `gateway`. Then run `openclaw config set plugins.entries.theangry-skills.config.preload true --strict-json` and restart the host when idle. Repeat with `false` to turn off preloading. The plugin checks visibility and asks the vault to authorize the load. Older gateways fall back to suggestions.
