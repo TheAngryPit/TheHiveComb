@@ -456,7 +456,6 @@ export async function uninstallOpenclaw(options: OpenclawInstallOptions): Promis
   const linked = kept.includes("plugin_not_removed");
   await step("token_file_not_removed", async () => { if (linked) throw new Error("plugin_still_linked"); outcome("token_file", await removeTokenFile(receipt.token_file, receipt.token_sha256)); });
   await step("plugin_copy_not_removed", async () => { if (linked) throw new Error("plugin_still_linked"); outcome("plugin_copy", await removePluginCopy(receipt.plugin_dir, receipt.plugin_sha256)); });
-  // OpenClaw can leave its own skill link behind after removing the plugin. Report it without deleting host-owned files.
   if (!linked && receipt.state_dir && await plainDirectory(receipt.state_dir)) {
     const skills = path.join(receipt.state_dir, "plugin-skills");
     if (await plainDirectory(skills)) {
