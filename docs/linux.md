@@ -1,19 +1,19 @@
 # Linux preview for OpenClaw
 
-Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.3**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
+Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.4**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
 
 The first test target is Ubuntu 24.04 on x86_64 with Node 26.14.0 and OpenClaw 2026.12.12. Use a disposable OpenClaw profile and an unprivileged user on the same machine. Keep your production gateway and its configuration separate. This preview does not install a system service.
 
 ## Verify the download
 
-Download the Linux archive and its adjacent checksum from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.3-linux.1) into a new directory. Compare the digest with the GitHub release before extraction. Node 26.14.0 or a newer 26.x must be on PATH.
+Download the Linux archive and its adjacent checksum from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.4) into a new directory. Compare the digest with the GitHub release before extraction. Node 26.14.0 or a newer 26.x must be on PATH.
 
 ```sh
 uname -m
 node --version
 openclaw --version
-sha256sum -c thehivecomb-0.1.0-beta.3-linux-x64.tar.gz.sha256 &&
-tar -xzf thehivecomb-0.1.0-beta.3-linux-x64.tar.gz &&
+sha256sum -c thehivecomb-0.1.0-beta.4-linux-x64.tar.gz.sha256 &&
+tar -xzf thehivecomb-0.1.0-beta.4-linux-x64.tar.gz &&
 cd thehivecomb &&
 cat README.txt
 ```
