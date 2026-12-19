@@ -301,6 +301,7 @@ function triggerOf(ctx) {
   return named;
 }
 
+const openClawTimestamp = /^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2} GMT[+-]\d{1,2}(?::\d{2})?\]\s+/i;
 const startedByPerson = (trigger) => trigger === undefined || trigger === "user" || trigger === "manual";
 
 function sessionOf(ctx) {
@@ -345,10 +346,10 @@ async function skillHint(api, event, ctx) {
     && !/[\r\n]/.test(event.prompt)
     ? event.prompt
     : undefined;
-  const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt;
+  const shortcutRequest = hasCurrentUserMessage ? current : legacyShortcutPrompt?.replace(openClawTimestamp, "");
   const toolRequest = hasCurrentUserMessage ? current : event?.prompt;
   if (typeof toolRequest === "string" && startedByPerson(trigger)) {
-    const request = toolRequest.trim().replace(/^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2} GMT[+-]\d{1,2}(?::\d{2})?\]\s+/i, "");
+    const request = toolRequest.trim().replace(openClawTimestamp, "");
     const direct = /^(?:(?:please|por favor)\s+)?(?:use|call|invoke|run|usa|utiliza|utilize|chama|chame|executa|execute)\s+(?:(?:the|a|o)\s+)?[`'"]?(?:mcp__openclaw__)?vault_load[`'"]?\s+(to\s+load|for|para\s+carregar|para)\s+[`'"]?([a-z0-9][a-z0-9._-]*)[`'"]?(.*)$/i.exec(request);
     if (direct && !/^(?:a|an|the|um|uma|o)$/i.test(direct[2])
       && (/^(?:to\s+load|para\s+carregar)$/i.test(direct[1]) || /^[.!?\s]*$/.test(direct[3]))) return undefined;

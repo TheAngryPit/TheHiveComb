@@ -456,6 +456,14 @@ export async function uninstallOpenclaw(options: OpenclawInstallOptions): Promis
   const linked = kept.includes("plugin_not_removed");
   await step("token_file_not_removed", async () => { if (linked) throw new Error("plugin_still_linked"); outcome("token_file", await removeTokenFile(receipt.token_file, receipt.token_sha256)); });
   await step("plugin_copy_not_removed", async () => { if (linked) throw new Error("plugin_still_linked"); outcome("plugin_copy", await removePluginCopy(receipt.plugin_dir, receipt.plugin_sha256)); });
+  if (!linked && receipt.state_dir && await plainDirectory(receipt.state_dir)) {
+    const skills = path.join(receipt.state_dir, "plugin-skills");
+    if (await plainDirectory(skills)) {
+      const link = path.join(skills, "skill-vault");
+      const target = await fs.readlink(link).catch(() => null);
+      if (target && path.resolve(skills, target) === path.join(receipt.plugin_dir, "skills", "skill-vault")) kept.push("openclaw_skill_link_kept");
+    }
+  }
   // The receipt stays while the token or the plugin may still be out there: it is the only record of them.
   if (!kept.some((label) => label.endsWith("_not_removed") || label === "harness_not_revoked")) await fs.rm(receiptPath(gatewayDir, "openclaw"), { force: true });
   return uninstalled(receipt, removed, kept);

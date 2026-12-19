@@ -101,7 +101,16 @@ The local installer links a copy of this plugin and accepts its declared convers
 
 ## Upgrade to beta.4
 
-For a ClawHub installation, run `openclaw plugins update theangry-skills --dry-run` and check the proposed version. If it offers beta.4, repeat without `--dry-run`. If your installation is pinned, review the pinned source before changing it. For a bundled plugin, use the matching gateway installer with the original profile instead. Do not mix the two channels.
+For a ClawHub installation, run `openclaw plugins update theangry-skills --dry-run` and check the proposed version. If it offers beta.4, repeat without `--dry-run`. A pinned beta.3 installation may say it is up to date. In that case, verify the publisher and the installed source with `openclaw plugins inspect theangry-skills`. Only for a ClawHub copy from this publisher, stop the test gateway when idle, back up your profile and replace the pinned version:
+
+```sh
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.4 --force
+openclaw plugins inspect theangry-skills
+```
+
+Check the version, enabled state, vault and hint settings before restarting. The command overwrites the plugin files. On OpenClaw 2026.12.18-beta.2 we verified the upgrade and rollback in an isolated profile. To roll back, substitute the previous trusted version and check the same settings again.
+
+For a bundled plugin, use the matching gateway installer with the original profile instead. Do not mix the two channels.
 
 Upgrade the local Comb gateway first, then the plugin. Keep the same enrollment and vault. Review the [permissions and provider settings](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#choose-vault-only-or-add-hints) before enabling automatic selection. Use the same installation channel as before. Restart only when the affected services are idle.
 
