@@ -16,7 +16,7 @@ The packaged CLI runs the embedded WebAssembly module with Node. Users of the bu
 
 ## Build and test
 
-Use Node.js 26 (CI uses 26.14.0). Run these commands from the repository root:
+Use Node.js 26 (CI uses 26.15.1). Run these commands from the repository root:
 
 ```sh
 node --version

@@ -5,7 +5,7 @@ Use this procedure when a person asks you to connect a host. For a guided manual
 ## Establish the target
 
 1. Confirm the selected Mac, logged-in account, host, profile, vault and intended agents from the request and current settings. If any target is ambiguous, ask only for the missing choice. Use the sample vault for a trial.
-2. Check [prerequisites](install.md#before-you-start) and existing services. Inspect only the relevant plugin status and enrollment IDs. Keep keys, tokens and prompts out of reports. Preserve existing enrollments and custom profiles. If this is an upgrade, identify the installed source and previous version before changing it.
+2. Check [prerequisites](install.md#before-you-start) and existing services. Inspect only the relevant plugin status and enrollment IDs. Keep keys, tokens and prompts out of reports. Preserve existing enrollments and custom profiles. For upgrades, identify the installation source and check the Node executable used by the running Comb service. Use Node 26.15.1 or a newer 26.x release. After a runtime update, restart the idle service and verify its executable again. The terminal and OpenClaw may use different runtimes.
 3. Use a reviewed revision from [TheHiveComb](https://github.com/TheAngryPit/TheHiveComb). Follow [build instructions](install.md#1-get-the-code-and-build) in a persistent folder. Record the commit. A ClawHub plugin still needs a running local Comb gateway.
 
 ## Connect only the requested host

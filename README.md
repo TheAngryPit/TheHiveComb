@@ -18,13 +18,13 @@ Our bet is simple. **Your library should grow without every conversation getting
 
 ## Get started
 
-On Apple silicon or Linux x86_64, check the [release downloads](https://github.com/TheAngryPit/TheHiveComb/releases) for your platform. If you already installed the gateway from our tap, run `brew update` and `brew upgrade theangrypit/tap/thehivecomb`. [Update the OpenClaw plugin](integrations/openclaw/README.md#upgrade-to-beta4) separately. Keep your existing vault and profile.
+On Apple silicon or Linux x86_64, check the [release downloads](https://github.com/TheAngryPit/TheHiveComb/releases) for your platform. If you already installed the gateway from our tap, run `brew update` and `brew upgrade theangrypit/tap/thehivecomb`. Update Node as well with `brew upgrade node@26`. Restart the Comb gateway when idle so the running process picks up the patch. [Update the OpenClaw plugin](integrations/openclaw/README.md#upgrade-to-beta4) separately. Keep your existing vault and profile.
 
 **Installing it yourself?** Use the [macOS walkthrough](docs/install.md). **Asking an agent?** Give it the [agent installation guide](docs/install-agent.md) and name the host you want to connect.
 
 > Set up TheHiveComb for OpenClaw on this Mac with the sample vault. Keep automatic hints off. Show me which skill loaded and how to undo setup.
 
-[Build the local gateway](docs/install.md#1-get-the-code-and-build) with Git, Node.js 26, npm, Rust with Cargo and a C compiler. Keep the checkout in place for the login service. Start with the sample vault and a non-sensitive task.
+[Build the local gateway](docs/install.md#1-get-the-code-and-build) with Git, Node.js 26.15.1 or later in the 26.x line, npm, Rust with Cargo and a C compiler. Keep the checkout in place for the login service. Start with the sample vault and a non-sensitive task.
 
 | Host | How to connect |
 | --- | --- |

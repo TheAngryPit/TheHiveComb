@@ -2,11 +2,11 @@
 
 Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.4**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
 
-The first test target is Ubuntu 24.04 on x86_64 with Node 26.14.0 and OpenClaw 2026.12.12. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
+The initial test used Ubuntu 24.04 on x86_64 and OpenClaw 2026.12.12. Use Node 26.15.1 or a newer 26.x patch even if the archive lists an older minimum. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
 
 ## Verify the download
 
-Download the Linux archive and its adjacent checksum from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.4) into a new directory. Compare the digest with the GitHub release before extraction. Node 26.14.0 or a newer 26.x must be on PATH.
+Download the Linux archive and its adjacent checksum from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.4) into a new directory. Compare the digest with the GitHub release before extraction. Node 26.15.1 or a newer 26.x must be on PATH.
 
 ```sh
 uname -m
