@@ -15,6 +15,13 @@ import { startGateway } from "./server.js";
 const schema = "theangryskills.gateway.v1";
 const defaultPort = 4791;
 
+export function supportedGatewayNode(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  return major === 26 && (minor > 15 || (minor === 15 && patch >= 1));
+}
+
 const causeOf = (error: unknown) => (error instanceof Error && /^[a-z][a-z0-9_]{2,63}$/.test(error.message) ? error.message : "unexpected_error");
 
 function out(status: string, reason: string, extra: object = {}): number {
@@ -368,7 +375,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       return out(status, reason, rest);
     }
     if (operation === "serve") {
-      if (!process.versions.node.startsWith("26.")) return out("blocked", "node_26_required");
+      if (!supportedGatewayNode(process.versions.node)) return out("blocked", "node_26_required", { note: "Install Node.js 26.15.1 or a newer 26.x release, then restart the gateway." });
       const port = flags.has("--port") ? Number(flags.get("--port")) : defaultPort;
       if (!Number.isInteger(port) || port < 0 || port > 65535) return out("invalid_request", "invalid_port");
       const gateway = await startGateway({ gatewayDir, port });

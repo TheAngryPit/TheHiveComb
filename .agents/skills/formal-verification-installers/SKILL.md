@@ -20,7 +20,7 @@ The check runs the real compiled installers (`dist/src/gateway/install.js` and `
 
 After each run a clean `uninstall` is run too. Nothing is mocked inside the installers: what is exercised is the shipped code, the way a person's machine meets it.
 
-Tool: Node 26 (CI pins 26.14.0). Run in a disposable box. This is bounded fault-injection coverage of real code and temporary files, not a TLA+ model, a proof, or a claim about all schedules. The unrelated Claude fixture registration points at loopback so the fallback listing never depends on an external server.
+Tool: Node 26 (CI pins 26.15.1). Run in a disposable box. This is bounded fault-injection coverage of real code and temporary files, not a TLA+ model, a proof, or a claim about all schedules. The unrelated Claude fixture registration points at loopback so the fallback listing never depends on an external server.
 
 ### Properties
 

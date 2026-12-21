@@ -16,7 +16,7 @@ For a first test, skip the optional provider setup. Try the sample vault before 
 
 ## Before you start
 
-- Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (CI uses 26.14.0), npm and access to the npm registry. In the terminal you’ll install from, run:
+- Use a Mac with Git, [Node.js 26](https://nodejs.org/en/download) (CI uses 26.15.1), npm and access to the npm registry. In the terminal you’ll install from, run:
 
   ```sh
   git --version
@@ -25,16 +25,18 @@ For a first test, skip the optional provider setup. Try the sample vault before 
   npm -v
   ```
 
-  Check that Git and npm print a version, Node prints `v26.x.x` and the path points to the Node you intend to use. If macOS prompts for Apple’s Command Line Tools when you run Git, finish installing them before continuing. After switching Node versions, open a fresh terminal and recheck.
+  Check that Git and npm print a version, Node prints `v26.15.1` or a newer 26.x version and the path points to the Node you intend to use. If macOS prompts for Apple’s Command Line Tools when you run Git, finish installing them before continuing. After switching Node versions, open a fresh terminal and recheck.
+
+  For an existing service, check the Node path in its launch agent. After updating that runtime, restart the gateway when idle. A new terminal alone leaves the old process running.
 
   The installer package from nodejs.org asks for an administrator password. Without one, unpack the official tarball into `~/.local` instead (use `darwin-x64` on an Intel Mac) and put `~/.local/bin` on your PATH. The block below checks the download against `SHASUMS256.txt` from the same nodejs.org folder before it unpacks anything:
 
   ```sh
   cd "$(mktemp -d)" &&
-  curl -fsSLO https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz &&
-  curl -fsSL https://nodejs.org/dist/v26.14.0/SHASUMS256.txt | grep ' node-v26.14.0-darwin-arm64.tar.gz$' | shasum -a 256 -c - &&
+  curl -fsSLO https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz &&
+  curl -fsSL https://nodejs.org/dist/v26.15.1/SHASUMS256.txt | grep ' node-v26.15.1-darwin-arm64.tar.gz$' | shasum -a 256 -c - &&
   mkdir -p "$HOME/.local" &&
-  tar -xz -C "$HOME/.local" --strip-components=1 -f node-v26.14.0-darwin-arm64.tar.gz &&
+  tar -xz -C "$HOME/.local" --strip-components=1 -f node-v26.15.1-darwin-arm64.tar.gz &&
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
   ```
 

@@ -9,7 +9,7 @@ A caller may load only a skill in its current scope, even with a handle acquired
 
 ## Run
 
-From the repository root with Node 26.15.0 and locked dependencies installed, run `npm run build && .agents/skills/formal-verification-shortcuts/check.mjs`. No gateway, credentials or model are needed. Expect baseline 256, one caught unauthorized load and restored 256. The script runs the compiled handler in memory, then a separate module with the scope guard removed, then the original again. It never writes the mutant to disk.
+From the repository root with Node 26.15.1 and locked dependencies installed, run `npm run build && .agents/skills/formal-verification-shortcuts/check.mjs`. No gateway, credentials or model are needed. Expect baseline 256, one caught unauthorized load and restored 256. The script runs the compiled handler in memory, then a separate module with the scope guard removed, then the original again. It never writes the mutant to disk.
 
 ## Bounds and interpretation
 
