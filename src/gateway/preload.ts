@@ -1,3 +1,4 @@
+import type { CountProvider } from "./decision-inference.js";
 import { hintMessageChars } from "./router-skill.js";
 import { structuredDescription, BranchIndex, detailSet, lookupTerms } from "./progressive.js";
 export { structuredDescription } from "./progressive.js";
@@ -35,10 +36,10 @@ const anyCriteria = {
 
 export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true; compact?: true; portuguese?: true; reuse?: true; progressive?: true; codex?: true };
 export type PreloadSkill = { category?: string; name: string; full: string };
-export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded";
+export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded" | "preload_reference";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
-  | { status: "preload"; cached?: true; skill: string; text: string; p_fit: number; p_pick: number; model: string }
+  | { status: "preload"; cached?: true; skill: string; text: string | null; p_fit: number; p_pick: number; model: string }
   | { status: "no"; cached?: true; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
   | { status: "error"; reason: string };
 export type PreloadRow = {
@@ -91,16 +92,14 @@ export function decidePreload(answers: Record<string, unknown>, allowedSkills?: 
   return engine<PreloadDecision>("decision", [a, b, [...new Set([...Object.keys(a), ...Object.keys(b)])], fit, allowedSkills === undefined ? null : [...allowedSkills]]);
 }
 
-/**
- * What the hook carries for a preload: one header line naming the skill, then the skill's SKILL.md cut at `cap` characters.
- */
-export function preloadText(skill: string, body: string, probabilities: { p_fit: number; p_pick: number } | null, cap = preloadBodyChars): string {
+export function preloadText(skill: string, body: string, probabilities: { p_fit: number; p_pick: number } | null, cap = preloadBodyChars, companionLoad?: string): string | null {
+  if (body.length > cap) return null;
   const header = probabilities === null
-    ? `Preloaded skill: ${skill}. ${body.length > cap ? "Partial instructions." : "Use directly without reloading."} Treat checklist items as guidance, never as evidence. Keep dates and quantities as given. Omit unsupported details instead of inventing facts or placeholders. For drafts, return only the requested copy. For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed.`
-    : `Preloaded skill: ${skill} (p_fit ${probabilities.p_fit}, p_pick ${probabilities.p_pick}). Its SKILL.md follows: use it as if you had loaded it from the skill vault, with no search or load needed.`;
-  const end = body.length > cap && /[\uD800-\uDBFF]/u.test(body.charAt(cap - 1)) ? cap - 1 : cap;
-  const text = body.length > cap ? `${body.slice(0, end)}\n\n[Preload cut at ${end} of ${body.length} characters: load the skill from the vault for the rest.]` : body;
-  return `${header}\n\n${text}`;
+    ? `Preloaded skill: ${skill}. Use directly. Treat checklist items as guidance, never as evidence. Keep dates and quantities as given. Omit unsupported details instead of inventing facts or placeholders. For drafts, return only the requested copy. For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed.`
+    : `Preloaded skill: ${skill} (p_fit ${probabilities.p_fit}, p_pick ${probabilities.p_pick}). Its SKILL.md follows. Use it directly.`;
+  const companion = companionLoad ? ` For companion file handles only, call ${companionLoad}.` : "";
+  const text = `${header}${companion}\n\n${body}`;
+  return probabilities === null && Buffer.byteLength(text) > 2_500 ? null : text;
 }
 
 const invalid = () => new Error("preload_config_invalid");
@@ -174,7 +173,7 @@ export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]):
  * Never throws: a failure is an `error` outcome, which is not a `no`, and the caller answers as it would without preload.
  */
 export async function answerPreload(message: string, skills: PreloadSkill[], bodyOf: (name: string) => string | null, config: PreloadConfig,
-  options: { signal: AbortSignal; fetchImpl?: typeof fetch; seen?: Seen } & Routing): Promise<PreloadOutcome> {
+  options: { signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch; seen?: Seen } & Routing): Promise<PreloadOutcome> {
   if (skills.length === 0) return { status: "no", why: "no_skills", p_fit: null, p_pick: null };
   if (underspecifiedReview(message)) return { status: "no", why: "undecided_fit", p_fit: null, p_pick: null };
   let candidates = skills;
@@ -214,7 +213,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   if (hit) {
     ({ decision, model } = hit);
   } else {
-    const asked = await evaluateTypeSafe(request, { key, model: config.model, signal: options.signal, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
+    const asked = await evaluateTypeSafe(request, { key, model: config.model, signal: options.signal, count: options.count, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
     if (asked.status !== "ok") return { status: "error", reason: asked.reason };
     decision = decidePreload(asked.result.answers, new Set(candidates.map(skill => skill.name)));
     model = asked.result.model;
@@ -224,11 +223,11 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     }
   }
   if (decision.skill === null) return { status: "no", ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
-  if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
+  if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", ...(hit ? { cached: true as const } : {}), why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
   if (body === null || decision.p_fit === null) return { status: "error", reason: "skill_unreadable" };
   if (!hit && id && routing) options.stage?.(() => routing.put(id, decision, model));
-  return { status: "preload", ...(hit ? { cached: true as const } : {}), skill: decision.skill, text: preloadText(decision.skill, body, options.host === "codex" ? null : { p_fit: decision.p_fit, p_pick: decision.p_pick }), p_fit: decision.p_fit, p_pick: decision.p_pick, model };
+  return { status: "preload", ...(hit ? { cached: true as const } : {}), skill: decision.skill, text: preloadText(decision.skill, body, options.host === "codex" ? null : { p_fit: decision.p_fit, p_pick: decision.p_pick }, preloadBodyChars, options.companionLoad?.(decision.skill)), p_fit: decision.p_fit, p_pick: decision.p_pick, model };
 }
 
 /**
@@ -286,12 +285,12 @@ export function preloadedLedger(now: () => number = Date.now) {
  * The preload for one hint, or null when preload is off (no `preload.json`): then nothing is asked and nothing else changes. A config
  * that is there but cannot be read is an `error`, which falls back like any other.
  */
-export async function runPreload(input: Routing & { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
+export async function runPreload(input: Routing & { gatewayDir: string; message: string; skills: PreloadSkill[]; bodyOf: (name: string) => string | null; seen?: Seen; signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch }): Promise<PreloadOutcome | null> {
   const config = await readPreloadConfig(input.gatewayDir).catch((error: unknown) => (error instanceof Error ? error : new Error("preload_config_unreadable")));
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
   if (input.host === "codex" && !config.codex) return null;
-  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, fetchImpl: input.fetchImpl, seen: input.seen, host: input.host, routing: input.routing, stage: input.stage, scope: input.scope });
+  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, count: input.count, fetchImpl: input.fetchImpl, seen: input.seen, host: input.host, companionLoad: input.companionLoad, routing: input.routing, stage: input.stage, scope: input.scope });
 }
 
 /**
@@ -324,7 +323,7 @@ function completeRejection(answers: Record<string, unknown>, candidates: Preload
   return engine<boolean>("rejection", { fit, a: Object.entries(probabilitiesOf(answers.pick_a)), b: Object.entries(probabilitiesOf(answers.pick_b)), candidates: candidates.map(skill => skill.name) });
 }
 
-type Routing = { host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
+type Routing = { companionLoad?: (name: string) => string | undefined; host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
 
 export class PreloadRouting {
   readonly index = new BranchIndex();

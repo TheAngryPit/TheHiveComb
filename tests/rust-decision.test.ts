@@ -58,11 +58,9 @@ test('prototype names are ordinary candidate names and absent votes cannot win',
   }
 });
 
-test('preload truncation keeps a UTF-16 pair intact for the native hook', async () => {
+test('an oversized body never returns a partial instruction', async () => {
   const { preloadText } = await import('../src/gateway/preload.js');
-  const cut = preloadText('alpha', 'a'.repeat(7999) + '🐝extra', null);
-  assert.equal(Buffer.from(cut).toString('utf8'), cut);
-  assert.match(cut, /cut at 7999/);
+  assert.equal(preloadText('alpha', 'a'.repeat(7999) + '🐝extra', null), null);
 });
 
 test('cache preserves the exact expiry timestamp and isolates routing instances', async () => {

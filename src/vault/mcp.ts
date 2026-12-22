@@ -240,9 +240,12 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
     const handle = typeof args.handle === "string" && handlePattern.test(args.handle) ? args.handle : null;
     if (!handle) return answer(row.id, "not_found", { reason: "unknown_handle", next: "load the skill again for its file handles" });
     const owner = vault.skillOf(handle);
-    const found = owner && allow(owner) ? await vault.readResource(handle) : null;
-    if (found) used("read_resource", handle);
-    return found ? answer(row.id, "ok", found) : missing(row.id, handle);
+    const found = owner && allow(owner) && await vault.stillCurrent(owner) ? await vault.readResource(handle) : null;
+    if (found && owner && allow(owner) && await vault.stillCurrent(owner) && allow(owner)) {
+      used("read_resource", handle);
+      return answer(row.id, "ok", found);
+    }
+    return missing(row.id, handle);
   }
 
   // describe and load: by handle, or by name when the skill is already known
@@ -273,6 +276,15 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
     used("describe", skill.handle);
     return answer(row.id, "ok", { candidate: vault.describe(skill.handle) });
   }
+  if (!await vault.stillCurrent(skill)) {
+    await vault.refresh(true);
+    if (handle) return missing(row.id, handle);
+    const exact = vault.byName(typed, allow);
+    const found = shortcut && "closest" in exact ? vault.byName(shortcut, allow) : exact;
+    if (!("skill" in found) || !await vault.stillCurrent(found.skill)) return answer(row.id, "not_found", { reason: "unknown_name", next: "search again for the current skill" });
+    skill = found.skill;
+  }
+  if (!allow(skill)) return missing(row.id, skill.handle);
   used("load", skill.handle);
   return answer(row.id, "ok", vault.load(skill.handle)!);
 

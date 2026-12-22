@@ -58,16 +58,16 @@ Rules:
 /** How a hint names the vault tools to Claude Code: its MCP tool names; search and load are marked to load upfront, so no ToolSearch step. */
 export function claudeHintCalls(mcpName: string): HintCalls {
   const load = tool(mcpName, "load");
-  return { label: "Skill vault", load: (name) => `${load} {"name": "${name}"}`, loadAny: `${load} {"name": "<name>"}`, search: tool(mcpName, "search") };
+  return { label: "Skill vault", loadHandle: (handle) => `${load} ${JSON.stringify({ handle })}`, load: (name) => `${load} {"name": "${name}"}`, loadAny: `${load} {"name": "<name>"}`, search: tool(mcpName, "search") };
 }
 
 export function codexHintCalls(mcpName: string): HintCalls {
   const namespace = `mcp__${mcpName.replace(/-/g, "_")}`;
   const load = `\`${namespace}\` child \`load\``;
-  return { label: "Skill vault", load: (name) => `${load} {"name": "${name}"}`, loadAny: `${load} {"name": "<name>"}`, search: `\`${namespace}\` child \`search\`` };
+  return { label: "Skill vault", loadHandle: (handle) => `${load} ${JSON.stringify({ handle })}`, load: (name) => `${load} {"name": "${name}"}`, loadAny: `${load} {"name": "<name>"}`, search: `\`${namespace}\` child \`search\`` };
 }
 
-export type HintCalls = { label: string; load: (name: string) => string; loadAny: string; search: string };
+export type HintCalls = { label: string; loadHandle: (handle: string) => string; load: (name: string) => string; loadAny: string; search: string };
 
 const reminderOutput = (text: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
 
@@ -115,7 +115,8 @@ function readToken() {
   return reminder;` : `  const result = (await response.json()).result;
   if (result?.status !== "ok") return reminder;
   return typeof result.text === "string" ? result.text : "";`;
-  return `${codex ? 'import { createHmac } from "node:crypto";\n' : ""}import { ${imports} } from "node:fs";
+  return `import { createHmac } from "node:crypto";
+import { ${imports} } from "node:fs";
 
 const url = ${JSON.stringify(hook.url)};
 const tokenFile = ${JSON.stringify(hook.tokenFile)};
@@ -124,6 +125,8 @@ const budgetMs = ${hintBudgetMs};
 const maxMessageChars = ${hintMessageChars};
 let finished = false;
 let session = "";
+let delegate = "";
+let context = "";
 
 function finish(text) {
   if (finished) return;
@@ -136,7 +139,14 @@ async function readPrompt() {
   const chunks = [];
 ${promptReader}
   const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  if (typeof input?.session_id === "string") session = input.session_id.slice(0, 128);
+  if (typeof input?.session_id === "string" && input.session_id.length <= 128) session = input.session_id;
+  const ids = [input?.agent_id, input?.delegate_id, input?.context_id];
+  if (ids.some(id => id !== undefined && (typeof id !== "string" || !id.trim() || id.length > 128))) session = "";
+  const epoch = input?.context_epoch;
+  if (epoch !== undefined && (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0)) session = "";
+  if (session && (ids[0] || ids[1])) delegate = JSON.stringify(ids.slice(0, 2));
+  if (session && epoch !== undefined) context = JSON.stringify([ids[2] ?? null, epoch]);
+  else if (session && ids[2]) context = ids[2];
   return typeof input${codex ? "?" : ""}.prompt === "string" ? input.prompt.trim() : "";
 }
 ${tokenReader}
@@ -145,10 +155,15 @@ async function hint() {
   if (/\[\$[a-z0-9._:-]+\]\([^\r\n)]*\/SKILL\.md\)/i.test(prompt)) return "";` : ""}
   const token = ${codex ? "readToken()" : 'readFileSync(tokenFile, "utf8").trim()'};
   if (!prompt || !token) return reminder;
+  const digest = (domain, value) => createHmac("sha256", token).update(JSON.stringify([domain, value])).digest("hex");
+  const scope = {
+    ...(delegate ? { delegate_id: digest("delegate", delegate) } : {}),
+    ...(context ? { context_id: digest("context", context) } : {}),
+  };
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: "Bearer " + token },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? ', preload: "auto", ...(session ? { session_id: createHmac("sha256", token).update(session).digest("hex") } : {})' : ", ...(session ? { session_id: session } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "theangryskills/hint", params: { ...scope, message: prompt.slice(0, maxMessageChars), trigger: "user"${codex ? ', preload: "auto", ...(session ? { session_id: createHmac("sha256", token).update(session).digest("hex") } : {})' : ", ...(session ? { session_id: session } : {})"} } }),${codex ? '\n    redirect: "error",' : ""}
     signal: AbortSignal.timeout(budgetMs),
   });
   if (!response.ok) return reminder;

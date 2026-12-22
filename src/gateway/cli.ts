@@ -378,7 +378,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       if (!supportedGatewayNode(process.versions.node)) return out("blocked", "node_26_required", { note: "Install Node.js 26.15.1 or a newer 26.x release, then restart the gateway." });
       const port = flags.has("--port") ? Number(flags.get("--port")) : defaultPort;
       if (!Number.isInteger(port) || port < 0 || port > 65535) return out("invalid_request", "invalid_port");
-      const gateway = await startGateway({ gatewayDir, port });
+      const gateway = await startGateway({ gatewayDir, port, decisionOrigin: process.env.THEHIVECOMB_DECISION_RECEIPTS === "1" ? "unknown" : undefined });
       out("listening", "gateway_started", { url: `http://127.0.0.1:${gateway.port}/mcp`, port: gateway.port });
       await new Promise<void>((resolve) => {
         const stop = () => { gateway.close().then(resolve); };

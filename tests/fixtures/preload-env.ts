@@ -70,7 +70,7 @@ export async function readActivations(gatewayDir: string, expected: number): Pro
   return rows;
 }
 
-export async function withGateway(options: { answer: Answering & { status?: number; hold?: Promise<void> }; preload: boolean; before?: (env: { vault: string; gatewayDir: string }) => Promise<void> }, run: (env: Env) => Promise<void>): Promise<void> {
+export async function withGateway(options: { decisionOrigin?: "test" | "unknown"; observe?: import("../../src/gateway/decision-inference.js").DecisionObserver; answer: Answering & { status?: number; hold?: Promise<void> }; preload: boolean; before?: (env: { vault: string; gatewayDir: string }) => Promise<void> }, run: (env: Env) => Promise<void>): Promise<void> {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'preload-'));
   const vault = path.join(base, 'vault');
   const gatewayDir = path.join(base, 'gateway');
@@ -91,7 +91,7 @@ export async function withGateway(options: { answer: Answering & { status?: numb
     const preloadSet = cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', keyFile, '--base-url', model.url]);
     if (preloadSet.exit !== 0) throw new Error(JSON.stringify(preloadSet.body));
   }
-  const gateway = await startGateway({ gatewayDir, port: 0 });
+  const gateway = await startGateway({ gatewayDir, port: 0, observe: options.observe, decisionOrigin: options.decisionOrigin });
   const call: Env['call'] = async (method, params, host = 'claude') => post(gateway.port, rpc(method, params), { token: tokens[host] });
   try {
     await run({

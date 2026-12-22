@@ -1,5 +1,5 @@
 import { appendFile, readFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { chooseSkill, hintText, rubricVersion, safeSkillName } from "./hint.js";
 
@@ -187,6 +187,7 @@ function hostIds(ctx, toolCallId) {
   return {
     ...(typeof ctx?.runId === "string" && ctx.runId ? { run: ctx.runId } : {}),
     ...(typeof ctx?.sessionId === "string" && ctx.sessionId ? { session_id: ctx.sessionId } : {}),
+    ...(typeof (ctx?.delegateId ?? ctx?.delegate_id) === "string" && (ctx.delegateId ?? ctx.delegate_id) ? { delegate_id: ctx.delegateId ?? ctx.delegate_id } : {}),
     ...(typeof toolCallId === "string" && toolCallId ? { tool_call_id: toolCallId } : {}),
   };
 }
@@ -194,17 +195,17 @@ function hostIds(ctx, toolCallId) {
 function reportSkillRead(api, event, ctx) {
   const name = event?.params?.name;
   const companion = event?.params?.relativePath ?? event?.params?.relative_path;
-  if (event?.toolName !== "skills_read" || event.error || typeof name !== "string" || companion !== undefined) return;
+  if (event?.toolName !== "skills_read" || event.error || event.result?.isError === true || event.result?.details?.error || typeof name !== "string" || companion !== undefined) return;
   try {
     const config = readConfig(api.pluginConfig);
-    rpcCall(config, skillReadMethod, { name, ...hostIds(ctx, event?.toolCallId) }, AbortSignal.timeout(2_000), viewFor(currentConfig(api), ctx?.agentId)).catch(() => {});
+    rpcCall(config, skillReadMethod, { name, ...hostIds(ctx, event?.toolCallId) }, AbortSignal.timeout(2_000), viewFor(resolvedConfig(api, ctx), ctx?.agentId)).catch(() => {});
   } catch {}
 }
 
 async function reportRunFinished(api, _event, ctx) {
   const correlation = hostIds(ctx);
   if (!correlation.run) return;
-  sessions.get(ctx.sessionId ?? ctx.sessionKey)?.runHints.delete(ctx.runId);
+  sessions.get(sessionKey(ctx))?.runHints.delete(ctx.runId);
   try {
     const config = readConfig(api.pluginConfig);
     const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
@@ -213,15 +214,19 @@ async function reportRunFinished(api, _event, ctx) {
 }
 
 /** The config OpenClaw runs with now: a tool call's own, else the process's current one, else the one the plugin was loaded with. */
+function resolvedConfig(api, ctx) {
+  return ctx?.getRuntimeConfig?.() ?? ctx?.runtimeConfig ?? ctx?.config ?? api.runtime?.config?.current?.() ?? api.config;
+}
+
 function currentConfig(api, ctx) {
-  try { return ctx?.getRuntimeConfig?.() ?? ctx?.runtimeConfig ?? ctx?.config ?? api.runtime?.config?.current?.() ?? api.config; } catch { return api.config; }
+  try { return resolvedConfig(api, ctx); } catch { return ctx ? { agents: { defaults: { skills: [] } } } : api.config; }
 }
 
 let requestId = 0;
 
 /** One JSON-RPC `tools/call` to the gateway; returns its structuredContent. */
 async function callGateway(config, tool, args, view, ctx, toolCallId, signal, preload = false) {
-  const body = await rpcCall(config, "tools/call", { name: tool, arguments: args }, signal, view, { ...hostIds(ctx, toolCallId), ...(preload ? { preload: true } : {}) });
+  const body = await rpcCall(config, "tools/call", { name: tool, arguments: args }, signal, view, { ...hostIds(ctx, toolCallId), ...(tool === "load" ? { context_id: sessionOf(ctx)?.context } : {}), ...(preload ? { preload: true } : {}) });
   const result = body?.result?.structuredContent;
   if (!result || typeof result !== "object") throw new VaultError(`The gateway at ${config.gatewayUrl} returned no result for ${tool}.`);
   return result;
@@ -304,14 +309,19 @@ function triggerOf(ctx) {
 const openClawTimestamp = /^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{4}-\d{2}-\d{2} \d{2}:\d{2} GMT[+-]\d{1,2}(?::\d{2})?\]\s+/i;
 const startedByPerson = (trigger) => trigger === undefined || trigger === "user" || trigger === "manual";
 
+function sessionKey(ctx) {
+  const id = ctx?.sessionId ?? ctx?.sessionKey;
+  return typeof id === "string" && id ? JSON.stringify([ctx.agentId, ctx.sessionId, ctx.sessionKey, ctx.delegateId ?? ctx.delegate_id]) : null;
+}
+
 function sessionOf(ctx) {
-  const key = ctx?.sessionId ?? ctx?.sessionKey;
-  if (typeof key !== "string" || !key) return null;
+  const key = sessionKey(ctx);
+  if (!key) return null;
   const now = Date.now();
   let session = sessions.get(key);
   if (session && now - session.at > sessionMemoryTtlMs) session = undefined;
   sessions.delete(key);
-  session ??= { hinted: new Set(), loaded: new Set(), runHints: new Map(), at: now };
+  session ??= { context: randomUUID(), id: ctx.sessionId, key: ctx.sessionKey, hinted: new Set(), loaded: new Set(), runHints: new Map(), inFlight: new Set(), at: now };
   session.at = now;
   sessions.set(key, session);
   if (sessions.size > maxSessions) sessions.delete(sessions.keys().next().value);
@@ -357,14 +367,17 @@ async function skillHint(api, event, ctx) {
   if (typeof shortcutRequest === "string" && startedByPerson(trigger)) {
     const shortcut = /^(?:\/skill\s+|[$/])([a-z0-9][a-z0-9._-]*)(?:\s|$)/i.exec(shortcutRequest.trim())?.[1];
     if (shortcut) {
-      const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
+      const baseView = viewFor(currentConfig(api, ctx), ctx?.agentId);
+      const view = { ...baseView };
+      const session = sessionOf(ctx);
       if (!legacyShortcutPrompt && (trigger === "user" || trigger === "manual")) view.model_invocable = false;
       view.user_invocable = true;
       try {
         const skill = await callGateway(config, "load", { name: shortcut }, view, ctx, undefined, AbortSignal.timeout(hintTimeoutMs));
+        if ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(baseView) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId))) return undefined;
         if (skill.status !== "ok" || typeof skill.body !== "string") return undefined;
         if (typeof event.prompt === "string" && event.prompt.includes(skill.body)) return undefined;
-        sessionOf(ctx)?.loaded.add(skill.name);
+        session?.loaded.add(skill.name);
         const resources = skill.resources?.length ? "\nFiles for vault_read: " + JSON.stringify(skill.resources) : "";
         return { prependContext: `The user selected ${shortcut}. Follow this SKILL.md directly.\n\n${skill.body}${resources}` };
       } catch {
@@ -390,6 +403,8 @@ async function skillHint(api, event, ctx) {
   const signal = AbortSignal.timeout(hintTimeoutMs);
   const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
   const session = sessionOf(ctx);
+  const contextIsCurrent = () => !signal.aborted && (!session || sessions.get(sessionKey(ctx)) === session)
+    && JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)) === JSON.stringify(view);
   const seen = seenOf(session);
   const origin = triggerOf(ctx) ? { trigger: triggerOf(ctx) } : {};
   const failures = [];
@@ -407,27 +422,47 @@ async function skillHint(api, event, ctx) {
   const rebuild = priorHint && priorHint.fingerprint === fingerprint && !session.loaded.has(priorHint.skill) ? priorHint : null;
   if (rebuild) seen.hinted = seen.hinted.filter((name) => name !== rebuild.skill);
   const reportSkip = (reasons) => { rpcCall(config, hintRecordMethod, { action: "skipped", why: skipReason(reasons), rubric_version: rubricVersion, model: null, calls: 0, ms: Date.now() - started, ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {}); };
+  const flight = config.preload && session ? fingerprint : null;
+  if (flight && session.inFlight.has(flight)) return undefined;
+  if (flight) session.inFlight.add(flight);
   try {
     let decision = null;
     let text = null;
     let via = null;
+    let chosenHandle;
     const selection = config.preload && config.hintSource !== "native" ? await librarySnapshot(config, signal, view, true) : null;
+    if (selection && !contextIsCurrent()) return undefined;
     if (selection?.selectionOnly) {
       try {
         const replay = priorHint?.preload && priorHint.fingerprint === fingerprint;
         const preloaded = replay
-          ? { status: "ok", action: "hint", why: "preload", skill: priorHint.skill, selection_only: true }
-          : (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", selection_only: true, ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
+          ? { status: "ok", action: "hint", why: "preload", skill: priorHint.skill, handle: priorHint.handle, selection_only: true }
+          : (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", selection_only: true, context_id: session?.context, ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
+        if (!contextIsCurrent()) return undefined;
+        if (preloaded?.status === "ok" && preloaded.action === "quiet" && preloaded.why === "already_preloaded") return undefined;
+        if (preloaded?.status === "ok" && preloaded.selection_only === true && preloaded.action === "hint" && preloaded.why === "preload_reference") {
+          if (!validName(preloaded.skill, selection.skills) || !validHandle(preloaded.handle)) return undefined;
+          return reference(preloaded.handle);
+        }
         if (preloaded?.status === "ok" && preloaded.selection_only === true && preloaded.action === "hint" && preloaded.why === "preload") {
-          if (validName(preloaded.skill, selection.skills) && (replay || (!seen?.loaded.includes(preloaded.skill) && !seen?.hinted.includes(preloaded.skill)))) {
-            const loaded = await callGateway(config, "load", { name: preloaded.skill }, view, ctx, undefined, signal, true);
+          if (validName(preloaded.skill, selection.skills)) {
+            if (preloaded.handle !== undefined && !validHandle(preloaded.handle)) return undefined;
+            chosenHandle = preloaded.handle;
+            const currentView = viewFor(currentConfig(api, ctx), ctx?.agentId);
+            if (JSON.stringify(currentView) !== JSON.stringify(view)) return undefined;
+            const target = chosenHandle ? { handle: chosenHandle } : { name: preloaded.skill };
+            const loaded = await callGateway(config, "load", target, currentView, ctx, undefined, signal, true);
+            if (!contextIsCurrent()) return undefined;
+            if (chosenHandle && (loaded.status !== "ok" || loaded.handle !== chosenHandle)) return undefined;
             if (loaded.status === "ok" && loaded.name === preloaded.skill && typeof loaded.body === "string" && loaded.body) {
               decision = { action: "hint", skill: preloaded.skill, why: "preload" };
-              const cap = 8_000;
-              const end = loaded.body.length > cap && /[\uD800-\uDBFF]/u.test(loaded.body.charAt(cap - 1)) ? cap - 1 : cap;
-              const body = loaded.body.length > cap ? `${loaded.body.slice(0, end)}\n\n[Preload cut at ${end} of ${loaded.body.length} characters: load the skill from the vault for the rest.]` : loaded.body;
-              text = `Preloaded skill: ${preloaded.skill}. Its SKILL.md follows: use it as if you had loaded it from the skill vault, with no search or load needed.\n\n${body}`;
-              session?.loaded.add(preloaded.skill);
+              if (loaded.body.length > 8_000) return validHandle(loaded.handle) ? reference(loaded.handle) : undefined;
+              const hasResources = loaded.resources_total > 0 || (Array.isArray(loaded.resources) && loaded.resources.length > 0);
+              const resourceHandle = validHandle(loaded.handle) ? loaded.handle : chosenHandle;
+              if (hasResources && !validHandle(resourceHandle)) return undefined;
+              const guidance = hasResources ? `For companion file handles call vault_load with ${JSON.stringify({ handle: resourceHandle })}.` : "No search or load is needed.";
+              text = `Preloaded skill: ${preloaded.skill}. Its SKILL.md follows: use it as if you had loaded it from the skill vault. ${guidance}\n\n${loaded.body}`;
+
               via = "gateway_preload";
             }
           }
@@ -471,12 +506,16 @@ async function skillHint(api, event, ctx) {
     if (session && decision.action === "hint") {
       if (via !== "gateway_preload") session.hinted.add(decision.skill);
       if (fingerprint && text && typeof decision.skill === "string") {
-        session.runHints.set(runId, { fingerprint, skill: decision.skill, preload: via === "gateway_preload", singleNative: via === "native" && !decision.rival });
+        session.runHints.set(runId, { fingerprint, skill: decision.skill, handle: chosenHandle, preload: via === "gateway_preload", singleNative: via === "native" && !decision.rival });
         while (session.runHints.size > 20) session.runHints.delete(session.runHints.keys().next().value);
       }
     }
     api.logger?.info?.(`${id}: skill hint ${decision.action}${decision.skill ? ` ${decision.skill}` : ""}${decision.why ? ` (${decision.why})` : ""} via ${via} [${source}]`);
     await record({ outcome: decision.action, via, decision, source, added: Boolean(text), ...(failures.length ? { fell_back_from: failures } : {}) });
+    if (via === "gateway_preload") {
+      if (!contextIsCurrent()) return undefined;
+      session?.loaded.add(decision.skill);
+    }
     return text ? { prependContext: text } : undefined;
   } catch (error) {
     const why = error?.name === "TimeoutError" ? "timed out" : error?.message ?? String(error);
@@ -484,8 +523,13 @@ async function skillHint(api, event, ctx) {
     await record({ outcome: "skipped", error: [...failures, why].join("; "), source });
     reportSkip([...failures, error?.name === "TimeoutError" ? "timed_out" : "threw"]);
     return undefined;
+  } finally {
+    if (flight) session.inFlight.delete(flight);
   }
 }
+
+const validHandle = (handle) => typeof handle === "string" && /^v:[0-9a-f]{24}$/.test(handle);
+const reference = (handle) => ({ prependContext: `Call vault_load ${JSON.stringify({ handle })} to read the full procedure before acting. If unavailable, stop and report it.` });
 
 const validName = (name, skills) => safeSkillName(name) && skills.some((skill) => skill.name === name);
 
@@ -570,10 +614,13 @@ export default {
         async execute(_callId, params) {
           const config = readConfig(api.pluginConfig);
           const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
+          const read = definition.gatewayTool === "load" || definition.gatewayTool === "read_resource";
+          const session = read ? sessionOf(ctx) : null;
           const answer = definition.run ? await definition.run(api, config, params ?? {}, view) : await callGateway(config, definition.gatewayTool, params ?? {}, view, ctx, _callId);
+          if (read && ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(view) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)))) throw new VaultError("The session context or permissions changed during the read. Retry in the current session.");
           if (definition.records) {
             recordLoad(api, config, answer);
-            if (answer.status === "ok" && typeof answer.name === "string") sessionOf(ctx)?.loaded.add(answer.name);
+            if (session && sessions.get(sessionKey(ctx)) === session && answer.status === "ok" && typeof answer.name === "string") session.loaded.add(answer.name);
           }
           return { content: [{ type: "text", text: JSON.stringify(answer) }], details: answer };
         },
@@ -581,6 +628,11 @@ export default {
       { names: toolDefinitions.map((definition) => definition.name), promptGuidance: guidance },
     );
     api.on("before_prompt_build", (event, ctx) => skillHint(api, event, ctx), { timeoutMs: hintTimeoutMs + 1_000 });
+    api.on("after_compaction", (event, ctx) => {
+      for (const [key, session] of sessions) {
+        if ((ctx?.sessionId && ctx.sessionId === session.id) || (ctx?.sessionKey && ctx.sessionKey === session.key) || (event?.previousSessionId && event.previousSessionId === session.id)) sessions.delete(key);
+      }
+    });
     api.on("agent_end", (event, ctx) => reportRunFinished(api, event, ctx), { timeoutMs: 3_000 });
     api.on("skill_changed", (event, ctx) => reportSkillChange(api, event, ctx), { timeoutMs: 6_000 });
     api.on("after_tool_call", (event, ctx) => reportSkillRead(api, event, ctx), { timeoutMs: 3_000 });

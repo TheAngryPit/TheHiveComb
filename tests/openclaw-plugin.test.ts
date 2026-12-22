@@ -967,9 +967,10 @@ test('preload bounds the authorized body and never caches it past revocation', a
       Object.assign(pluginConfig, { preload: true, hintSource: 'gateway' });
       const ask = () => hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', runId: 'bounded', sessionId: 'limited' });
       const out = await ask();
-      assert.match(out.prependContext, /alphabodycanary/);
-      assert.match(out.prependContext, /Preload cut at 7999/);
-      assert.doesNotMatch(out.prependContext, /omitted|[\uD800-\uDBFF]|guide.md/u);
+      assert.match(out.prependContext, /vault_load.*v:[0-9a-f]{24}/);
+      assert.doesNotMatch(out.prependContext, /alphabodycanary|Preload cut|omitted|guide.md/);
+      assert.deepEqual(await readActivations(gatewayDir, 0), []);
+      assert.equal((await ask()).prependContext, out.prependContext);
       await fs.writeFile(tokenFile, 'invalid');
       assert.equal(await ask(), undefined);
     });
@@ -1358,5 +1359,112 @@ test('shortcuts survive a 289-entry prompt over a 353-skill vault and repeated b
       assert.equal(await hooks.before_prompt_build!.handler(event, { ...ctx, config: { skills: { entries: { 'zoom-out': { enabled: false } } } } }), undefined);
     }
     assert.equal(decide.calls.length, 0);
+  });
+});
+
+test('preload rechecks the revision, agent and compaction in the same session', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, pluginConfig, gatewayDir, vault }) => {
+      const file = path.join(vault, 'folder-alpha', 'SKILL.md');
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      Object.assign(pluginConfig, { preload: true, hintSource: 'gateway' });
+      const ctx = { agentId: 'agent-gamma', sessionId: 'revision-session', sessionKey: 'shared-key' };
+      const ask = (runId: string, agentId = ctx.agentId) => hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { ...ctx, agentId, runId });
+      assert.match((await ask('r1')).prependContext, /alphabodycanary/);
+      await readActivations(gatewayDir, 1);
+      assert.equal(await ask('r2'), undefined);
+      await fs.appendFile(file, '\nNEW-REVISION');
+      const changed = await ask('refresh');
+      assert.match(changed?.prependContext ?? '', /NEW-REVISION/);
+      assert.match((await ask('r4', 'agent-delta'))?.prependContext ?? '', /NEW-REVISION/);
+      await hooks.after_compaction!.handler({}, ctx);
+      assert.match((await ask('r5'))?.prependContext ?? '', /NEW-REVISION/);
+      assert.equal((await readActivations(gatewayDir, 4)).length, 4);
+    });
+  } finally { await model.close(); }
+});
+
+test('a reference is not a load, and its authorized tool read suppresses just that revision', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, pluginConfig, gatewayDir, vault, toolsFor, uses, setConfig }) => {
+      const file = path.join(vault, 'folder-alpha', 'SKILL.md');
+      await fs.appendFile(file, 'X'.repeat(8000) + 'END-ONE');
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      Object.assign(pluginConfig, { preload: true, hintSource: 'gateway' });
+      const ctx = { agentId: 'agent-gamma', sessionId: 'explicit-load', sessionKey: 'same-key' };
+      const ask = (runId: string) => hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { ...ctx, runId });
+      const ref = (await ask('r1')).prependContext.match(/v:[a-f0-9]{24}/)[0];
+      const load = (handle: string) => toolsFor(ctx.agentId, { ...ctx, runId: 'r1' }).vault_load!.execute('t1', { handle });
+      setConfig({ agents: { defaults: { skills: ['beta-security'] } } });
+      assert.equal((await load(ref)).details.status, 'not_found');
+      assert.equal(uses.length, 0);
+      assert.deepEqual(await readActivations(gatewayDir, 0), []);
+      setConfig({ agents: { defaults: { skills: ['alpha-design'] } } });
+      assert.match((await load(ref)).details.body, /END-ONE$/);
+      assert.equal(uses.length, 1);
+      assert.equal((await readActivations(gatewayDir, 1))[0]?.activation_source, 'vault_load');
+      assert.equal(await ask('r2'), undefined);
+      await fs.appendFile(file, 'END-TWO');
+      assert.notEqual((await load(ref)).details.status, 'ok');
+      const updated = (await ask('r3'))?.prependContext?.match(/v:[a-f0-9]{24}/)?.[0];
+      assert.ok(updated && updated !== ref);
+      assert.match((await load(updated)).details.body, /END-TWO$/);
+      assert.equal(uses.length, 2);
+    });
+  } finally { await model.close(); }
+});
+
+test('concurrent builds in one OpenClaw context do not inject the same preload twice', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, pluginConfig, gatewayDir }) => {
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      Object.assign(pluginConfig, { preload: true, hintSource: 'gateway' });
+      const ask = (runId: string) => hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma', sessionId: 'parallel', runId });
+      const outputs = await Promise.all([ask('p1'), ask('p2')]);
+      assert.equal(outputs.filter(out => out?.prependContext?.includes('alphabodycanary')).length, 1);
+      assert.equal((await readActivations(gatewayDir, 1)).length, 1);
+    });
+  } finally { await model.close(); }
+});
+
+test('a failed native result and a permission change during selection cannot leave a load receipt', async () => {
+  const model = await fakeSystemOne({ pick: 'alpha-design', anyFits: 0.95 });
+  try {
+    await withPlugin(async ({ hooks, pluginConfig, gatewayDir, setConfig }) => {
+      assert.equal(cli(['preload', '--gateway-dir', gatewayDir, '--action', 'set', '--key-file', await privateKey(), '--base-url', model.url]).exit, 0);
+      Object.assign(pluginConfig, { preload: true, hintSource: 'gateway' });
+      const ctx = { agentId: 'agent-gamma', sessionId: 'revocation', runId: 'r1' };
+      hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'alpha-design' }, result: { isError: true }, toolCallId: 'failed' }, ctx);
+      const original = globalThis.fetch;
+      let changed = false;
+      globalThis.fetch = async (input, init) => {
+        const resp = await original(input, init);
+        if (typeof init?.body === 'string' && init.body.includes('"selection_only":true')) {
+          setConfig({ agents: { defaults: { skills: ['beta-security'] } } });
+          changed = true;
+        }
+        return resp;
+      };
+      try {
+        assert.equal(await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), ctx), undefined);
+        assert.ok(changed);
+        assert.deepEqual(await readActivations(gatewayDir, 0), []);
+      } finally { globalThis.fetch = original; }
+    });
+  } finally { await model.close(); }
+});
+
+test('native reads respect the runtime view and discard a failed view lookup', async () => {
+  await withPlugin(async ({ hooks, gatewayDir }) => {
+    const read = (extra: Record<string, unknown>, id: string) => hooks.after_tool_call!.handler(
+      { toolName: 'skills_read', params: { name: 'alpha-design' }, toolCallId: id },
+      { agentId: 'agent-gamma', runId: 'native-view', ...extra },
+    );
+    await read({ runtimeConfig: { agents: { defaults: { skills: ['beta-security'] } } } }, 'excluded');
+    await read({ getRuntimeConfig: () => { throw new Error('unavailable'); } }, 'failed');
+    assert.deepEqual(await readActivations(gatewayDir, 0), []);
   });
 });

@@ -200,3 +200,29 @@ test('OpenClaw retries count once and a finished run can be replayed independent
     } finally { store.close(); }
   });
 });
+
+test('replayed reads count once per correlated session, and failed reads count nothing', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const event = { name: 'alpha-design', run: 'run-7', tool_call_id: 'call-9', session_id: 'session-1' };
+    await env.call('theangryskills/skill_read', event, 'openclaw');
+    await env.call('theangryskills/skill_read', event, 'openclaw');
+    await env.call('theangryskills/skill_read', { ...event, session_id: 'session-2' }, 'openclaw');
+    await env.call('theangryskills/skill_read', { ...event, name: 'missing' }, 'openclaw');
+    const rows = await env.activations(2);
+    assert.equal(rows.length, 2);
+    const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+    try { assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'native_read'").get()!.n, 2); } finally { db.close(); }
+  });
+});
+
+test('replayed vault loads do not duplicate usage across correlated calls', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const meta = { run: 'run-8', session_id: 'session-1', [toolUse]: 'call-8' };
+    await load(env, 'alpha-design', meta);
+    await load(env, 'alpha-design', meta);
+    await load(env, 'missing', meta);
+    await env.activations(1);
+    const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+    try { assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'load'").get()!.n, 1); } finally { db.close(); }
+  });
+});

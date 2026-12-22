@@ -1,3 +1,5 @@
+import { hasDecisions, readDecisions, recordDecision, type DecisionOrigin } from "./decision-export.js";
+import type { DecisionInference } from "./decision-inference.js";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
@@ -235,6 +237,12 @@ export class UsageStore {
     }
   }
 
+  decisionInference(start:number,end:number) { return readDecisions(this.db,start,end); }
+
+  measureDecision(event:DecisionInference, origin:DecisionOrigin, at:number) {
+    try { recordDecision(this.db, event, origin, at); } catch {}
+  }
+
   /** Records one use. Anything that is not exactly what a use looks like is ignored, never stored. */
   record(use: Use, at: number = Date.now()): void {
     if (!hostPattern.test(use.host) || !folderNamePattern.test(use.folder) || !hashPattern.test(use.hash) || !operations.includes(use.op)) return;
@@ -272,7 +280,7 @@ export class UsageStore {
       .run(at, change.host, harness, change.action, change.source, change.name, workspace, agents.length ? JSON.stringify(agents) : null, version, sha);
   }
 
-  recordActivation(activation: Activation, at: number = Date.now()): void {
+  recordActivation(activation: Activation, at: number = Date.now(), use?: Use): void {
     if (this.version < 8 || !hostPattern.test(activation.host) || !folderNamePattern.test(activation.folder) || !activationPattern.test(activation.activation)
       || !activationSources.includes(activation.source) || (activation.revisionStatus !== undefined && !revisionStatuses.includes(activation.revisionStatus))) return;
     const harness = activation.harness && harnessPattern.test(activation.harness) ? activation.harness : null;
@@ -288,12 +296,18 @@ export class UsageStore {
     const insert = () => this.db.prepare(`INSERT INTO skill_activation (at, host, harness, agent, session_id, run_id, skill_id, skill_revision, revision_status, activation_id, activation_source, tool_call_id, delivered)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(at, activation.host, harness, agent, session, run, activation.folder, revision, revisionStatus, activation.activation, activation.source, toolCall, delivered);
-    if (!harness || !run || (!toolCall && !fromPrompt)) { insert(); return; }
+    if (!harness || !run || (!toolCall && !fromPrompt)) {
+      this.db.exec("BEGIN IMMEDIATE");
+      try { insert(); if (use && delivered) this.record(use, at); this.db.exec("COMMIT"); }
+      catch (error) { this.db.exec("ROLLBACK"); throw error; }
+      return;
+    }
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const identity = `host = ? AND harness = ? AND agent IS ? AND session_id IS ? AND run_id = ? AND activation_source = ? AND skill_id = ? AND skill_revision IS ? AND tool_call_id IS ?`;
       const values = [activation.host, harness, agent, session, run, activation.source, activation.folder, revision, toolCall];
-      const existing = this.db.prepare(`SELECT id FROM skill_activation WHERE ${identity} LIMIT 1`).get(...values);
+      const existing = this.db.prepare(`SELECT id, delivered FROM skill_activation WHERE ${identity} LIMIT 1`).get(...values);
+      if (use && delivered && (!existing || existing.delivered === 0)) this.record(use, at);
       if (existing) {
         this.db.prepare(`UPDATE skill_activation SET delivered = MAX(delivered, ?) WHERE ${identity}`).run(delivered, ...values);
       } else {
@@ -462,6 +476,7 @@ export class UsageStore {
   /** Forgets everything. */
   clear(): number {
     const before = this.count();
+    if (hasDecisions(this.db)) this.db.exec("DELETE FROM decision_measurement");
     this.db.exec("DELETE FROM skill_use");
     if (this.version >= 3) this.db.exec("DELETE FROM hint_decision");
     if (this.version >= 4) this.db.exec("DELETE FROM skill_change");
@@ -479,11 +494,15 @@ export class UsageStore {
   maintain(options: { now?: number; batch?: number } = {}): { deleted: number; more: boolean } {
     const batch = options.batch ?? maintenanceBatch;
     const now = options.now ?? Date.now();
-    const expired = Number(this.db.prepare("DELETE FROM skill_use WHERE rowid IN (SELECT rowid FROM skill_use WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes)
+    let expired = Number(this.db.prepare("DELETE FROM skill_use WHERE rowid IN (SELECT rowid FROM skill_use WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes)
       + (this.version >= 3 ? Number(this.db.prepare("DELETE FROM hint_decision WHERE id IN (SELECT id FROM hint_decision WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
       + (this.version >= 4 ? Number(this.db.prepare("DELETE FROM skill_change WHERE id IN (SELECT id FROM skill_change WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
       + (this.version >= 7 ? Number(this.db.prepare("DELETE FROM skill_activation WHERE id IN (SELECT id FROM skill_activation WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0)
       + (this.version >= 8 ? Number(this.db.prepare("DELETE FROM run_finished WHERE id IN (SELECT id FROM run_finished WHERE at < ? LIMIT ?)").run(now - retentionMs, batch).changes) : 0);
+    if (hasDecisions(this.db)) {
+      const removed = this.db.prepare("DELETE FROM decision_measurement WHERE rowid IN (SELECT rowid FROM decision_measurement WHERE at < ? LIMIT ?)").run(now - retentionMs, batch);
+      expired += Number(removed.changes);
+    }
     if (expired >= batch) return { deleted: expired, more: true };
     const over = this.count() - maxRows;
     if (over <= 0) return { deleted: expired, more: false };
@@ -516,7 +535,7 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
   let failedAt = 0;
   let opening: Promise<void> | null = null;
   // Uses that arrive while the store is still opening wait here (the first use after a start must not be lost).
-  const waiting: Array<{ use: Use; at: number } | { hint: HintDecision; at: number } | { change: SkillChangeReport; at: number } | { receipt: Activation; at: number } | { finish: RunFinished; at: number }> = [];
+  const waiting: Array<{ decision: DecisionInference; origin: DecisionOrigin; at: number } | { use: Use; at: number } | { hint: HintDecision; at: number } | { change: SkillChangeReport; at: number } | { receipt: Activation; at: number; pairedUse?: Use } | { finish: RunFinished; at: number }> = [];
   const maxWaiting = 200;
   const stop = () => {
     if (timer) clearTimeout(timer);
@@ -550,9 +569,10 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
       store = opened;
       try {
         for (const entry of waiting.splice(0)) {
-          if ("use" in entry) opened.record(entry.use, entry.at);
+          if ("decision" in entry) opened.measureDecision(entry.decision,entry.origin,entry.at);
+          else if ("use" in entry) opened.record(entry.use, entry.at);
           else if ("hint" in entry) opened.recordHint(entry.hint, entry.at);
-          else if ("receipt" in entry) opened.recordActivation(entry.receipt, entry.at);
+          else if ("receipt" in entry) opened.recordActivation(entry.receipt, entry.at, entry.pairedUse);
           else if ("finish" in entry) opened.recordRunFinished(entry.finish, entry.at);
           else opened.recordSkillChange(entry.change, entry.at);
         }
@@ -591,6 +611,11 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
         return noRanking;
       }
     },
+    measureDecision(decision:DecisionInference, origin:DecisionOrigin): void {
+      ensure();
+      if(store)store.measureDecision(decision,origin,Date.now());
+      else if(opening && waiting.length<maxWaiting)waiting.push({decision,origin,at:Date.now()});
+    },
     recordHint(hint: HintDecision): void {
       ensure();
       if (!store) {
@@ -603,14 +628,14 @@ export function usageRecorder(gatewayDir: string, retryAfterMs = 60_000, mainten
         fail();
       }
     },
-    recordActivation(receipt: Activation): void {
+    recordActivation(receipt: Activation, use?: Use): void {
       ensure();
       if (!store) {
-        if (opening) { waiting.push({ receipt, at: Date.now() }); if (waiting.length > maxWaiting) waiting.shift(); }
+        if (opening) { waiting.push({ receipt, pairedUse: use, at: Date.now() }); if (waiting.length > maxWaiting) waiting.shift(); }
         return;
       }
       try {
-        store.recordActivation(receipt);
+        store.recordActivation(receipt, Date.now(), use);
       } catch {
         fail();
       }

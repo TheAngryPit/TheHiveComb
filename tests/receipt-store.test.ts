@@ -115,3 +115,19 @@ test('receipt writes do not affect usage summaries or skill scores', async () =>
     } finally { store.close(); }
   });
 });
+
+test('failed delivery followed by retries counts usage once on success', async () => {
+  await inGateway(async (dir) => {
+    const store = await UsageStore.openWritable(dir);
+    const use = { host: 'claude', harness, agent: 'agent-a', folder: 'alpha-design', hash: 'a'.repeat(32), op: 'native_read' as const };
+    try {
+      store.recordActivation(activation(), 100, use);
+      assert.equal(store.count(), 0);
+      store.recordActivation(activation({ delivered: true }), 200, use);
+      store.recordActivation(activation({ delivered: true }), 300, use);
+      store.recordActivation(activation(), 400, use);
+      assert.equal(store.count(), 1);
+      assert.equal(store.replayRun(harness, 'run-1').activations[0]!.delivered, 1);
+    } finally { store.close(); }
+  });
+});

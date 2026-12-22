@@ -78,16 +78,7 @@ fn run(port: u16, file: &str, node: &str, script: &str) -> Option<String> {
     let slice =
         |s: &str, n: usize| String::from_utf16_lossy(&s.encode_utf16().take(n).collect::<Vec<_>>());
     let mut params = json!({"message":slice(prompt,4000),"trigger":"user","preload":"auto"});
-    if let Some(session) = input
-        .get("session_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
-        let key = hmac::Key::new(hmac::HMAC_SHA256, token.as_bytes());
-        params["session_id"] = json!(hex::encode(
-            hmac::sign(&key, slice(session, 128).as_bytes()).as_ref()
-        ));
-    }
+    add_scope(&mut params, &input, token);
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -125,6 +116,117 @@ fn run(port: u16, file: &str, node: &str, script: &str) -> Option<String> {
         _ => None,
     }
 }
+fn add_scope(params: &mut Value, input: &Value, token: &str) {
+    let Some(session) = input
+        .get("session_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && s.encode_utf16().count() <= 128)
+    else {
+        return;
+    };
+    let ids = ["agent_id", "delegate_id", "context_id"];
+    if ids.iter().any(|name| {
+        input.get(*name).is_some_and(|v| {
+            !v.is_string()
+                || v.as_str().is_none_or(|s| {
+                    s.trim_matches(js_whitespace).is_empty() || s.encode_utf16().count() > 128
+                })
+        })
+    }) {
+        return;
+    }
+    let epoch = match input.get("context_epoch") {
+        None => None,
+        Some(v) => match v.as_u64().filter(|n| *n <= 9_007_199_254_740_991) {
+            Some(n) => Some(n),
+            None => return,
+        },
+    };
+    let key = hmac::Key::new(hmac::HMAC_SHA256, token.as_bytes());
+    let sign = |s: &str| hex::encode(hmac::sign(&key, s.as_bytes()).as_ref());
+    params["session_id"] = json!(sign(session));
+    let agent = input.get("agent_id").and_then(Value::as_str);
+    let delegate = input.get("delegate_id").and_then(Value::as_str);
+    if agent.is_some() || delegate.is_some() {
+        let pair = json!([agent, delegate]).to_string();
+        params["delegate_id"] = json!(sign(&json!(["delegate", pair]).to_string()));
+    }
+    let context = input.get("context_id").and_then(Value::as_str);
+    let context = match epoch {
+        Some(epoch) => Some(json!([context, epoch]).to_string()),
+        None => context.map(str::to_owned),
+    };
+    if let Some(context) = context {
+        params["context_id"] = json!(sign(&json!(["context", context]).to_string()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scopes_are_separate_and_invalid_context_does_not_deduplicate() {
+        let make = |v: Value| {
+            let mut p = json!({});
+            add_scope(&mut p, &v, "test-token");
+            p
+        };
+        let first =
+            make(json!({"session_id":"s","agent_id":"a","delegate_id":"d","context_id":"c"}));
+        assert_eq!(
+            first["session_id"],
+            "39d30e423505c1ac445471e1be56875174fbe7d985ae512bab21d5525f14d684"
+        );
+        assert_eq!(
+            first["delegate_id"],
+            "a82cb71abe943c86f8db1862f5246d858a6677e4cb28f6d1e22e8ccaab1f1d27"
+        );
+        assert_eq!(
+            first["context_id"],
+            "1d697c112e6146df08d069b665bd2bd1aa3578f9147a8ede6482cadc3d88f518"
+        );
+        assert_ne!(
+            first["delegate_id"],
+            make(json!({"session_id":"s","agent_id":"b","delegate_id":"d","context_id":"c"}))["delegate_id"]
+        );
+        assert_ne!(
+            first["context_id"],
+            make(json!({"session_id":"s","agent_id":"a","delegate_id":"d","context_id":"other"}))["context_id"]
+        );
+        assert_ne!(
+            first["session_id"],
+            make(json!({"session_id":"other","agent_id":"a","delegate_id":"d","context_id":"c"}))["session_id"]
+        );
+        for invalid in [
+            json!({"session_id":"s","context_id":" "}),
+            json!({"session_id":"s","agent_id":null}),
+            json!({"session_id":"s","delegate_id":7}),
+            json!({"session_id":"x".repeat(129)}),
+        ] {
+            assert_eq!(make(invalid), json!({}));
+        }
+        let epoch = make(json!({"session_id":"s","context_epoch":0}));
+        assert!(epoch["context_id"].is_string());
+        assert_ne!(
+            epoch["context_id"],
+            make(json!({"session_id":"s","context_epoch":1}))["context_id"]
+        );
+        assert_ne!(
+            epoch["context_id"],
+            make(json!({"session_id":"s","context_id":"c","context_epoch":0}))["context_id"]
+        );
+        assert_eq!(
+            make(json!({"session_id":"s","context_epoch":-1})),
+            json!({})
+        );
+        assert_eq!(
+            make(json!({"session_id":"s","context_epoch":null})),
+            json!({})
+        );
+        assert_eq!(make(json!({"agent_id":"a"})), json!({}));
+    }
+}
+
 fn js_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
