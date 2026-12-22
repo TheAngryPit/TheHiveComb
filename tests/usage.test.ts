@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
@@ -36,7 +36,7 @@ test('the store is created private, with its schema, and opening it again change
     for (const side of (await fs.readdir(dir)).filter((name) => name.startsWith('usage.sqlite-'))) assert.equal((await fs.stat(path.join(dir, side))).mode & 0o077, 0, side);
     again.close();
     const raw = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
-    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
+    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
     assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal');
     raw.close();
   });
@@ -203,7 +203,7 @@ test('a store that is not ours to trust is refused: a symlink, a directory, read
     await fs.chmod(usagePath(dir), 0o600);
 
     const raw = new DatabaseSync(usagePath(dir));
-    raw.exec('PRAGMA user_version = 9');
+    raw.exec('PRAGMA user_version = 99');
     raw.close();
     await assert.rejects(UsageStore.openWritable(dir), /usage_store_version/);
     await assert.rejects(UsageStore.openReadOnly(dir), /usage_store_version/);
@@ -434,7 +434,7 @@ test('a schema-1 store is migrated in place: old rows keep their counts and belo
     assert.deepEqual(store.summary({ sinceMs: 0, harness: 'claude-0123456789abcdef', limit: 10 }).map((r) => r.folder), ['beta']);
     store.close();
     const check = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
-    assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
+    assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
     check.close();
   });
 });
@@ -450,6 +450,14 @@ async function withDecisions(run: (store: UsageStore, decide: (action: 'hint' | 
 }
 const loadBy = (folder: string, harness = hintHarness, op: Use['op'] = 'load') => ({ ...use(folder, op), harness });
 
+const receipt = { host: 'openclaw', harness: hintHarness, agent: 'agent-gamma', session: 'session-a', revision: 'sha256:' + 'a'.repeat(64) };
+function verifiedLoad(store: UsageStore, folder: string, at: number, agent = receipt.agent) {
+  store.recordActivation({
+    ...receipt, folder, agent, source: 'vault_load', revisionStatus: 'complete', delivered: true,
+    run: 'run', toolCall: randomUUID(), activation: randomUUID(),
+  }, at, { ...loadBy(folder), agent, host: receipt.host });
+}
+
 test('only a load settles a decision, and only one from the same harness', async () => {
   await withDecisions((store, decide, t0) => {
     decide('hint', t0, { folder: 'alpha' });
@@ -461,14 +469,14 @@ test('only a load settles a decision, and only one from the same harness', async
 
 test('a decision takes only its first load as its outcome', async () => {
   await withDecisions((store, decide, t0) => {
-    decide('hint', t0, { folder: 'alpha' });
-    store.record(loadBy('alpha'), t0 + 1_000);
-    store.record(loadBy('gamma'), t0 + 2_000);
+    decide('hint', t0, { ...receipt, folder: 'alpha' });
+    verifiedLoad(store, 'alpha', t0 + 1_000);
+    verifiedLoad(store, 'gamma', t0 + 2_000);
     assert.deepEqual(store.hintStats(0).outcomes, { followed: 1 });
   });
 });
 
-test('outcomes say whether the load was a lead, another skill, or came after a quiet hint', async () => {
+test('a bare load without session or revision never settles a menu, hint or quiet turn', async () => {
   await withDecisions((store, decide, t0) => {
     decide('search', t0, { leads: ['beta', 'gamma'] });
     store.record(loadBy('gamma'), t0 + 1_000);
@@ -476,40 +484,40 @@ test('outcomes say whether the load was a lead, another skill, or came after a q
     store.record(loadBy('delta'), t0 + 11_000);
     decide('quiet', t0 + 20_000);
     store.record(loadBy('alpha'), t0 + 21_000);
-    assert.deepEqual(store.hintStats(0).outcomes, { picked_lead: 1, other: 1, loaded_after_quiet: 1 });
+    assert.deepEqual(store.hintStats(0).outcomes, { none: 3 });
     assert.deepEqual(store.hintStats(0).actions, { hint: 1, search: 1, quiet: 1 });
     assert.equal(store.hintStats(t0 + 15_000).decisions, 1, 'since a time');
   });
 });
 
-test('a hint shown with its close rival records which of the two the agent loaded', async () => {
+test('a matching name or rival alone cannot identify the session', async () => {
   await withDecisions((store, decide, t0) => {
     decide('hint', t0, { folder: 'alpha', leads: ['beta'] });
     store.record(loadBy('beta'), t0 + 1_000);
     decide('hint', t0 + 10_000, { folder: 'alpha', leads: ['beta'] });
     store.record(loadBy('alpha'), t0 + 11_000);
-    assert.deepEqual(store.hintStats(0).outcomes, { picked_rival: 1, followed: 1 });
+    assert.deepEqual(store.hintStats(0).outcomes, { none: 2 });
   });
 });
 
 test('a load credits the decision that named the skill, not a later turn that did not', async () => {
   await withDecisions((store, decide, t0) => {
-    decide('hint', t0, { folder: 'alpha' });
+    decide('hint', t0, { ...receipt, folder: 'alpha' });
     decide('quiet', t0 + 5_000);
     decide('search', t0 + 8_000, { leads: ['beta', 'gamma'] });
-    store.record(loadBy('alpha'), t0 + 10_000);
-    store.record(loadBy('gamma'), t0 + 11_000);
+    verifiedLoad(store, 'alpha', t0 + 10_000);
+    verifiedLoad(store, 'gamma', t0 + 11_000);
     store.record(loadBy('delta'), t0 + 12_000);
-    assert.deepEqual(store.hintStats(0).outcomes, { followed: 1, picked_lead: 1, loaded_after_quiet: 1 });
+    assert.deepEqual(store.hintStats(0).outcomes, { followed: 1, none: 2 });
   });
 });
 
-test('a load no open decision named settles the latest one, not an older hint for another skill', async () => {
+test('a load without a matching decision leaves both outcomes unknown', async () => {
   await withDecisions((store, decide, t0) => {
     decide('hint', t0, { folder: 'alpha' });
     decide('quiet', t0 + 5_000);
     store.record(loadBy('delta'), t0 + 10_000);
-    assert.deepEqual(store.hintStats(0).outcomes, { none: 1, loaded_after_quiet: 1 });
+    assert.deepEqual(store.hintStats(0).outcomes, { none: 2 });
   });
 });
 
@@ -525,7 +533,7 @@ test('a skipped turn is stored, but a load never settles it and the stats do not
   });
 });
 
-test('hint stats distinguish any load after a single hint from menu loads and exact matches', async () => {
+test('hint stats preserve historical menu and quiet outcomes without inferring new ones', async () => {
   await withDecisions((store, decide, t0, dir) => {
     const turn = { trigger: 'user', agent: 'agent-gamma' };
     const load = (name: string, at: number, op: Use['op'] = 'load') =>
@@ -545,6 +553,14 @@ test('hint stats distinguish any load after a single hint from menu loads and ex
     decide('hint', t0 + 11_000, { ...turn, host: 'claude', folder: 'other-host' });
     decide('skipped', t0 + 12_000, turn);
 
+    const db = new DatabaseSync(usagePath(dir));
+    try {
+      const historical = db.prepare('UPDATE hint_decision SET outcome = ?, loaded_at = at + 1000, loaded_folder = ? WHERE at = ?');
+      historical.run('other', 'different', t0);
+      historical.run('other', 'elsewhere', t0 + 2_000);
+      historical.run('followed', 'gamma', t0 + 4_000);
+      historical.run('loaded_after_quiet', 'delta', t0 + 6_000);
+    } finally { db.close(); }
     const stats = cli(['hint', '--gateway-dir', dir, '--action', 'stats', '--days', '3', '--host', 'openclaw', '--trigger', 'user']);
     assert.equal(stats.exit, 0, JSON.stringify(stats.body));
     assert.deepEqual(stats.body.actions, { hint: 3, search: 1, quiet: 1 });
@@ -596,13 +612,13 @@ test('the gate can count one host: Claude Code hints joining mid-window do not m
   });
 });
 
-test('a load settles the real decision, never a skip made after it, and a skip between does not take the credit', async () => {
+test('a load missing its session leaves both the hint and later skips unsettled', async () => {
   await withDecisions((store, decide, t0) => {
     decide('hint', t0, { folder: 'alpha' });
     decide('skipped', t0 + 5_000);
     decide('skipped', t0 + 6_000);
     store.record(loadBy('delta'), t0 + 10_000);
-    assert.deepEqual(store.hintStats(0), { decisions: 1, skipped: 2, actions: { hint: 1 }, outcomes: { other: 1 }, why: { strong_fit: 1 }, triggers: { none: 1 }, loads_by_action: { hint: 1 }, observed_ms: 0, with_agent: 0 });
+    assert.deepEqual(store.hintStats(0), { decisions: 1, skipped: 2, actions: { hint: 1 }, outcomes: { none: 1 }, why: { strong_fit: 1 }, triggers: { none: 1 }, loads_by_action: {}, observed_ms: 0, with_agent: 0 });
     assert.equal(store.hintStats(t0 + 4_000).decisions, 0, 'since a time');
     assert.equal(store.hintStats(t0 + 4_000).skipped, 2);
   });
@@ -610,8 +626,8 @@ test('a load settles the real decision, never a skip made after it, and a skip b
 
 test('a load past the follow window leaves the decision unsettled', async () => {
   await withDecisions((store, decide, t0) => {
-    decide('hint', t0, { folder: 'alpha' });
-    store.record(loadBy('alpha'), t0 + 16 * 60_000);
+    decide('hint', t0, { ...receipt, folder: 'alpha' });
+    verifiedLoad(store, 'alpha', t0 + 16 * 60_000);
     assert.deepEqual(store.hintStats(0).outcomes, { none: 1 });
   });
 });
@@ -665,7 +681,7 @@ test('a schema-3 store gains the skill change table in place; a change that is n
     assert.deepEqual(store.skillChanges({ sinceMs: 0, host: 'openclaw', limit: 10 }), [
       { at: 5, action: 'created', source: 'clawhub', name: 'writing-ticks', workspace: null, agents: ['agent-gamma'], version: null, content_sha256: null },
     ]);
-    assert.equal(store.clear(), 1);
+    assert.equal(store.clear(), 2, 'one use and one skill change');
     assert.deepEqual(store.skillChanges({ sinceMs: 0, host: 'openclaw', limit: 10 }), []);
     store.close();
   });
@@ -673,10 +689,10 @@ test('a schema-3 store gains the skill change table in place; a change that is n
 
 test('agents of one harness settle their own hints: one agent loading a skill does not settle another agent’s hint', async () => {
   await withDecisions((store, decide, t0) => {
-    decide('hint', t0, { folder: 'alpha', agent: 'agent-gamma' });
-    decide('hint', t0 + 1_000, { folder: 'beta', agent: 'agent-beta' });
-    store.record({ ...loadBy('alpha'), agent: 'agent-gamma' }, t0 + 2_000);
-    store.record({ ...loadBy('beta'), agent: 'agent-beta' }, t0 + 3_000);
+    decide('hint', t0, { ...receipt, folder: 'alpha', agent: 'agent-gamma' });
+    decide('hint', t0 + 1_000, { ...receipt, folder: 'beta', agent: 'agent-beta' });
+    verifiedLoad(store, 'alpha', t0 + 2_000, 'agent-gamma');
+    verifiedLoad(store, 'beta', t0 + 3_000, 'agent-beta');
     assert.deepEqual(store.hintStats(0).outcomes, { followed: 2 });
   });
 });
@@ -697,8 +713,8 @@ test('a schema-4 store gains the agent columns in place and keeps its rows', asy
     const store = await UsageStore.openWritable(dir);
     assert.equal(store.count(), 1);
     const t0 = Date.now() - DAY;
-    store.recordHint({ host: 'openclaw', harness: hintHarness, agent: 'agent-gamma', rubric: 'skill-hint-4', model: null, action: 'hint', folder: 'alpha' }, t0);
-    store.record({ ...loadBy('alpha'), agent: 'agent-gamma' }, t0 + 1_000);
+    store.recordHint({ ...receipt, rubric: 'skill-hint-4', model: null, action: 'hint', folder: 'alpha' }, t0);
+    verifiedLoad(store, 'alpha', t0 + 1_000);
     assert.deepEqual(store.hintStats(0).outcomes, { followed: 1 });
     store.close();
   });

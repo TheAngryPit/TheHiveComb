@@ -28,7 +28,7 @@ export type Use = { host: string; harness?: string; agent?: string | null; folde
 export type UsageRow = { folder: string; loads: number; describes: number; reads: number; last_at: number };
 export type HintDecision = {
   host: string; harness?: string; agent?: string | null; rubric: string; model: string | null; predict_model?: string | null; action: "hint" | "search" | "quiet" | "skipped";
-  folder?: string | null; leads?: string[]; why?: string | null; signals?: unknown; calls?: number; ms?: number; trigger?: string | null;
+  folder?: string | null; leads?: string[]; why?: string | null; signals?: unknown; calls?: number; ms?: number; trigger?: string | null; session?: string | null; revision?: string | null; recipientHash?: string | null;
 };
 /** What started a turn: `user` and `manual` are a person; `agent` is another session or subagent and `system` an OpenClaw handoff (from the turn's input provenance); the rest are OpenClaw's own automated triggers. */
 export const hintTriggers = ["user", "cron", "heartbeat", "event", "manual", "memory", "overflow", "agent", "system"] as const;
@@ -65,7 +65,7 @@ export const revisionStatuses = ["complete", "partial", "unknown"] as const;
 export type RevisionStatus = typeof revisionStatuses[number];
 export type Activation = {
   host: string; harness?: string; agent?: string | null; folder: string; revision: string | null; source: ActivationSource; delivered: boolean;
-  run: string | null; toolCall: string | null; activation: string; session?: string | null; revisionStatus?: RevisionStatus;
+  run: string | null; toolCall: string | null; activation: string; session?: string | null; revisionStatus?: RevisionStatus; recipientHash?: string | null;
 };
 export type RunFinished = { host: string; harness: string; agent?: string | null; session: string | null; run: string };
 export type ActivationReceipt = {
@@ -87,19 +87,19 @@ function isRunFinishedReceipt(row: Record<string, SQLOutputValue>): row is Recor
     && nullableString(row.session_id) && typeof row.run_id === "string";
 }
 
-const schemaVersion = 8;
+const schemaVersion = 9;
 export const followWindowMs = 15 * 60 * 1000;
 const maxSignalsChars = 8_000;
 const hintTableSql = `CREATE TABLE IF NOT EXISTS hint_decision (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT,
     rubric TEXT NOT NULL, model TEXT, predict_model TEXT, action TEXT NOT NULL, folder TEXT, leads TEXT, why TEXT, signals TEXT, calls INTEGER,
-    ms INTEGER, loaded_folder TEXT, loaded_at INTEGER, outcome TEXT, agent TEXT, trigger TEXT);
+    ms INTEGER, loaded_folder TEXT, loaded_at INTEGER, outcome TEXT, agent TEXT, trigger TEXT, session_id TEXT, skill_revision TEXT, recipient_hash TEXT);
   CREATE INDEX IF NOT EXISTS hint_decision_harness ON hint_decision (harness, at);
   CREATE INDEX IF NOT EXISTS hint_decision_at ON hint_decision (at);`;
 const changeTableSql = `CREATE TABLE IF NOT EXISTS skill_change (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT,
     action TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, workspace TEXT, agents TEXT, version TEXT, content_sha256 TEXT);
   CREATE INDEX IF NOT EXISTS skill_change_host ON skill_change (host, at);`;
 const activationTableSql = `CREATE TABLE IF NOT EXISTS skill_activation (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, agent TEXT,
-    session_id TEXT, run_id TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, revision_status TEXT NOT NULL DEFAULT 'unknown', activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
+    session_id TEXT, run_id TEXT, recipient_hash TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, revision_status TEXT NOT NULL DEFAULT 'unknown', activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS skill_activation_at ON skill_activation (at);
   CREATE INDEX IF NOT EXISTS skill_activation_skill ON skill_activation (skill_id, at);
   CREATE INDEX IF NOT EXISTS skill_activation_receipt ON skill_activation (harness, run_id, host, agent, session_id, activation_source, skill_id, skill_revision, tool_call_id);
@@ -176,29 +176,24 @@ export class UsageStore {
           ${changeTableSql}
           ${activationTableSql}
           PRAGMA user_version = ${schemaVersion};`);
-      } else if (version >= 1 && version <= 6) {
+      } else if (version >= 1 && version < schemaVersion) {
         const hasColumn = (table: string, column: string) =>
           (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((row) => row.name === column);
         db.exec("BEGIN IMMEDIATE");
         try {
-          if (!hasColumn("skill_use", "harness")) db.exec("ALTER TABLE skill_use ADD COLUMN harness TEXT; CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);");
-          if (!hasColumn("skill_use", "agent")) db.exec("ALTER TABLE skill_use ADD COLUMN agent TEXT");
+          if (version <= 6 && !hasColumn("skill_use", "harness")) db.exec("ALTER TABLE skill_use ADD COLUMN harness TEXT; CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);");
+          if (version <= 6 && !hasColumn("skill_use", "agent")) db.exec("ALTER TABLE skill_use ADD COLUMN agent TEXT");
+          if (version === 7) {
+            db.exec("ALTER TABLE skill_activation ADD COLUMN session_id TEXT; ALTER TABLE skill_activation ADD COLUMN revision_status TEXT NOT NULL DEFAULT 'unknown'");
+          }
           db.exec(`${hintTableSql} ${changeTableSql} ${activationTableSql}`);
           if (!hasColumn("hint_decision", "agent")) db.exec("ALTER TABLE hint_decision ADD COLUMN agent TEXT");
           if (!hasColumn("hint_decision", "trigger")) db.exec("ALTER TABLE hint_decision ADD COLUMN trigger TEXT");
+          if (!hasColumn("hint_decision", "session_id")) db.exec("ALTER TABLE hint_decision ADD COLUMN session_id TEXT");
+          if (!hasColumn("hint_decision", "skill_revision")) db.exec("ALTER TABLE hint_decision ADD COLUMN skill_revision TEXT");
+          if (!hasColumn("hint_decision", "recipient_hash")) db.exec("ALTER TABLE hint_decision ADD COLUMN recipient_hash TEXT");
+          if (!hasColumn("skill_activation", "recipient_hash")) db.exec("ALTER TABLE skill_activation ADD COLUMN recipient_hash TEXT");
           db.exec(`PRAGMA user_version = ${schemaVersion}; COMMIT;`);
-        } catch (error) {
-          db.exec("ROLLBACK");
-          throw error;
-        }
-      } else if (version === 7) {
-        db.exec("BEGIN IMMEDIATE");
-        try {
-          db.exec(`ALTER TABLE skill_activation ADD COLUMN session_id TEXT;
-            ALTER TABLE skill_activation ADD COLUMN revision_status TEXT NOT NULL DEFAULT 'unknown';
-            ${activationTableSql}
-            PRAGMA user_version = ${schemaVersion};
-            COMMIT;`);
         } catch (error) {
           db.exec("ROLLBACK");
           throw error;
@@ -249,7 +244,6 @@ export class UsageStore {
     const harness = use.harness && harnessPattern.test(use.harness) ? use.harness : null;
     const agent = use.agent && agentPattern.test(use.agent) ? use.agent : null;
     this.db.prepare("INSERT INTO skill_use (at, host, folder, hash, op, harness, agent) VALUES (?, ?, ?, ?, ?, ?, ?)").run(at, use.host, use.folder, use.hash, use.op, harness, agent);
-    if ((use.op === "load" || use.op === "native_read") && harness) this.settleHint(harness, agent, use.folder, at);
   }
 
   recordHint(decision: HintDecision, at: number = Date.now()): void {
@@ -263,9 +257,9 @@ export class UsageStore {
     const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null);
     const agent = decision.agent && agentPattern.test(decision.agent) ? decision.agent : null;
     const trigger = isHintTrigger(decision.trigger) ? decision.trigger : null;
-    this.db.prepare(`INSERT INTO hint_decision (at, host, harness, agent, rubric, model, predict_model, action, folder, leads, why, signals, calls, ms, trigger)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(at, decision.host, harness, agent, text(decision.rubric, 40) ?? "unknown", text(decision.model, 100), text(decision.predict_model, 200),
-      decision.action, folder, leads.length ? JSON.stringify(leads) : null, text(decision.why, 60), signals, number(decision.calls), number(decision.ms), trigger);
+    this.db.prepare(`INSERT INTO hint_decision (at, host, harness, agent, rubric, model, predict_model, action, folder, leads, why, signals, calls, ms, trigger, session_id, skill_revision, recipient_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(at, decision.host, harness, agent, text(decision.rubric, 40) ?? "unknown", text(decision.model, 100), text(decision.predict_model, 200),
+      decision.action, folder, leads.length ? JSON.stringify(leads) : null, text(decision.why, 60), signals, number(decision.calls), number(decision.ms), trigger, decision.session && hostIdPattern.test(decision.session) ? decision.session : null, decision.revision && revisionPattern.test(decision.revision) ? decision.revision : null, decision.recipientHash ?? null);
   }
 
   recordSkillChange(change: SkillChangeReport, at: number = Date.now()): void {
@@ -292,10 +286,11 @@ export class UsageStore {
     const toolCall = !fromPrompt && activation.toolCall && hostIdPattern.test(activation.toolCall) ? activation.toolCall : null;
     const session = activation.session && hostIdPattern.test(activation.session) ? activation.session : null;
     const revisionStatus = activation.revisionStatus ?? "unknown";
+    const recipientHash = activation.recipientHash && /^[a-f0-9]{64}$/.test(activation.recipientHash) ? activation.recipientHash : null;
     const delivered = activation.delivered ? 1 : 0;
-    const insert = () => this.db.prepare(`INSERT INTO skill_activation (at, host, harness, agent, session_id, run_id, skill_id, skill_revision, revision_status, activation_id, activation_source, tool_call_id, delivered)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(at, activation.host, harness, agent, session, run, activation.folder, revision, revisionStatus, activation.activation, activation.source, toolCall, delivered);
+    const insert = () => this.db.prepare(`INSERT INTO skill_activation (at, host, harness, agent, session_id, run_id, skill_id, skill_revision, revision_status, activation_id, activation_source, tool_call_id, delivered, recipient_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(at, activation.host, harness, agent, session, run, activation.folder, revision, revisionStatus, activation.activation, activation.source, toolCall, delivered, recipientHash);
     if (!harness || !run || (!toolCall && !fromPrompt)) {
       this.db.exec("BEGIN IMMEDIATE");
       try { insert(); if (use && delivered) this.record(use, at); this.db.exec("COMMIT"); }
@@ -304,10 +299,13 @@ export class UsageStore {
     }
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const identity = `host = ? AND harness = ? AND agent IS ? AND session_id IS ? AND run_id = ? AND activation_source = ? AND skill_id = ? AND skill_revision IS ? AND tool_call_id IS ?`;
-      const values = [activation.host, harness, agent, session, run, activation.source, activation.folder, revision, toolCall];
+      const identity = `host = ? AND harness = ? AND agent IS ? AND session_id IS ? AND run_id = ? AND activation_source = ? AND skill_id = ? AND skill_revision IS ? AND tool_call_id IS ? AND recipient_hash IS ?`;
+      const values = [activation.host, harness, agent, session, run, activation.source, activation.folder, revision, toolCall, recipientHash];
       const existing = this.db.prepare(`SELECT id, delivered FROM skill_activation WHERE ${identity} LIMIT 1`).get(...values);
-      if (use && delivered && (!existing || existing.delivered === 0)) this.record(use, at);
+      if (use && delivered && (!existing || existing.delivered === 0)) {
+        this.record(use, at);
+        if (activation.source === "vault_load" && revisionStatus === "complete" && revision && session && agent && harness) this.settleHint(activation.host, harness, agent, session, recipientHash, use.folder, revision, at);
+      }
       if (existing) {
         this.db.prepare(`UPDATE skill_activation SET delivered = MAX(delivered, ?) WHERE ${identity}`).run(delivered, ...values);
       } else {
@@ -382,24 +380,12 @@ export class UsageStore {
     return rows.map((row) => ({ ...row, agents: row.agents ? JSON.parse(row.agents) as string[] : [] }));
   }
 
-  /**
-   * A load settles an open decision of the same harness and, when the load names its agent, of that agent (or of none): the latest
-   * one that named the loaded skill, else the latest one. Without the first rule, a later turn's decision took the credit for a hint
-   * the agent followed.
-   */
-  private settleHint(harness: string, agent: string | null, folder: string, at: number): void {
-    if (this.version < 3) return;
-    const row = this.db.prepare(`SELECT id, action, folder, leads FROM hint_decision WHERE harness = ? AND at BETWEEN ? AND ? AND loaded_at IS NULL AND action != 'skipped'
-      AND (? IS NULL OR agent IS NULL OR agent = ?)
-      ORDER BY COALESCE(folder = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(leads, '[]')) WHERE value = ?), 0) DESC, at DESC, id DESC LIMIT 1`)
-      .get(harness, at - followWindowMs, at, agent, agent, folder, folder) as { id: number; action: string; folder: string | null; leads: string | null } | undefined;
-    if (!row) return;
-    const leads: string[] = row.leads ? JSON.parse(row.leads) : [];
-    // A hint's leads are its close rival: the agent was shown both and chose that one.
-    const outcome = row.action === "hint" ? (row.folder === folder ? "followed" : leads.includes(folder) ? "picked_rival" : "other")
-      : row.action === "search" ? (leads.includes(folder) ? "picked_lead" : "other")
-      : "loaded_after_quiet";
-    this.db.prepare("UPDATE hint_decision SET loaded_folder = ?, loaded_at = ?, outcome = ? WHERE id = ?").run(folder, at, outcome, row.id);
+  private settleHint(host: string, harness: string, agent: string, session: string, recipientHash: string | null, folder: string, revision: string, at: number): void {
+    if (this.version < 9) return;
+    const row = this.db.prepare(`SELECT id FROM hint_decision WHERE host = ? AND harness = ? AND at BETWEEN ? AND ?
+      AND loaded_at IS NULL AND agent = ? AND session_id = ? AND recipient_hash IS ? AND action = 'hint' AND folder = ? AND skill_revision = ?
+      ORDER BY at DESC, id DESC LIMIT 1`).get(host, harness, at - followWindowMs, at, agent, session, recipientHash, folder, revision);
+    if (row) this.db.prepare("UPDATE hint_decision SET loaded_folder = ?, loaded_at = ?, outcome = 'followed' WHERE id = ?").run(folder, at, row.id);
   }
 
   hintStats(sinceMs: number, only: { trigger?: HintTrigger; host?: string } = {}): HintStats {
@@ -473,17 +459,33 @@ export class UsageStore {
     return (this.db.prepare("SELECT COUNT(*) AS n FROM skill_use").get() as { n: number }).n;
   }
 
-  /** Forgets everything. */
+  private usageTables(): string[] {
+    const tables = ["skill_use"];
+    if (this.version >= 3) tables.push("hint_decision");
+    if (this.version >= 4) tables.push("skill_change");
+    if (this.version >= 7) tables.push("skill_activation");
+    if (this.version >= 8) tables.push("run_finished");
+    if (hasDecisions(this.db)) tables.push("decision_measurement");
+    return tables;
+  }
+
+  clearCount(): number {
+    const counts = this.usageTables().map(table => `(SELECT COUNT(*) FROM ${table})`);
+    return Number(this.db.prepare(`SELECT ${counts.join(" + ")} AS n`).get()!.n);
+  }
+
   clear(): number {
-    const before = this.count();
-    if (hasDecisions(this.db)) this.db.exec("DELETE FROM decision_measurement");
-    this.db.exec("DELETE FROM skill_use");
-    if (this.version >= 3) this.db.exec("DELETE FROM hint_decision");
-    if (this.version >= 4) this.db.exec("DELETE FROM skill_change");
-    if (this.version >= 7) this.db.exec("DELETE FROM skill_activation");
-    if (this.version >= 8) this.db.exec("DELETE FROM run_finished");
+    this.db.exec("BEGIN IMMEDIATE");
+    let forgotten = 0;
+    try {
+      for (const table of this.usageTables()) forgotten += Number(this.db.prepare(`DELETE FROM ${table}`).run().changes);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
     this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    return before;
+    return forgotten;
   }
 
   /**

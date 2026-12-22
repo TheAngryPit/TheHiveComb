@@ -29,13 +29,14 @@ test('migration from v7 preserves old activation receipts and marks their revisi
       run_id TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
       INSERT INTO skill_activation VALUES (1, 100, 'claude', '${harness}', 'agent-a', 'run-1', 'alpha-design', '${revision}',
         '11111111-1111-4111-8111-111111111111', 'native_read', 'call-1', 1);
+      CREATE TABLE hint_decision (id INTEGER PRIMARY KEY, at INTEGER, harness TEXT);
       PRAGMA user_version = 7;`);
     old.close();
 
     const store = await UsageStore.openWritable(dir);
     try {
       const replay = store.replayRun(harness, 'run-1');
-      assert.equal(store.version, 8);
+      assert.equal(store.version, 9);
       assert.equal(replay.activations.length, 1);
       assert.deepEqual([replay.activations[0]!.session_id, replay.activations[0]!.revision_status], [null, 'unknown']);
     } finally { store.close(); }

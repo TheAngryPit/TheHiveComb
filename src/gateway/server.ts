@@ -136,6 +136,8 @@ const deliveryContext = (row: Record<string, unknown>) => {
   if ((row.context_id !== undefined && !context) || (row.delegate_id !== undefined && !delegate)) return null;
   return JSON.stringify([context, delegate]);
 };
+const recipientOf = (harness: string, context: string | null) =>
+  context && context !== "[null,null]" ? createHmac("sha256", harness).update(context).digest("hex") : null;
 const deliveryKey = (agent: string | null, session: string | null | undefined, run: string | null | undefined, context: string | null) =>
   context && (session || run) ? JSON.stringify([agent, session, session ? null : run, context]) : null;
 const correlation = (row: Record<string, unknown>) => ({
@@ -184,8 +186,8 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
             preloadedSkills.note(receipt.harness, deliveryKey(receipt.agent, receipt.session, receipt.run, receipt.context), receipt.skill.folder, evidence.revision);
           }
           usage.recordActivation({
-            host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, ...evidence, session: receipt.session, source: receipt.source, delivered,
-            run: receipt.run, toolCall: receipt.toolCall, activation: randomUUID(),
+            recipientHash: recipientOf(receipt.harness, receipt.context), host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, ...evidence, session: receipt.session, source: receipt.source, delivered,
+            run: receipt.context === null ? null : receipt.run, toolCall: receipt.toolCall, activation: randomUUID(),
           }, receipt.use);
         }
       }).catch(() => undefined);
@@ -252,7 +254,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const snapshot = new Map(visible.map(skill => [skill.folder, skill.handle]));
         const categories = new Map(visible.map(skill => [skill.folder, skill.category.category]));
         const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
-        return { [hintWork]: { generation: JSON.stringify([...snapshot]), unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
+        return { [hintWork]: { generation: JSON.stringify([...snapshot]), unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, ...correlation(plain(carriedParams)), vault, skillOf } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -269,7 +271,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
           host: current.host, harness: current.id, agent, rubric: typeof row.rubric_version === "string" ? row.rubric_version : "unknown", model: typeof row.model === "string" ? row.model : null,
           action, folder: folderOf(row.skill), leads: [...(Array.isArray(row.leads) ? row.leads : []), row.rival].map(folderOf).filter((f): f is string => Boolean(f)),
           why: typeof row.why === "string" ? row.why : null, signals: row.signals, calls: typeof row.calls === "number" ? row.calls : undefined,
-          ms: typeof row.ms === "number" ? row.ms : undefined, trigger,
+          ms: typeof row.ms === "number" ? row.ms : undefined, trigger, session: correlation(row).session,
         });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok" } };
       }
@@ -286,7 +288,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         await vault.refresh();
         const found = typeof name === "string" ? vault.byName(name, allow) : null;
         if (!found || !("skill" in found)) return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: false } };
-        receipts.push({ evidence: Promise.resolve(unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", use: { host: current.host, harness: current.id, agent, folder: found.skill.folder, hash: found.skill.hash, op: "native_read" }, ...correlation(row) });
+        receipts.push({ evidence: Promise.resolve(unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", ...correlation(row) });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: true } };
       }
       if (isSkillChanged(message)) {
@@ -336,7 +338,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -352,6 +354,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       const release = hintLimit.take(work.harness);
       if (!release) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "hint_busy" } });
       let result;
+      let verifiedRevision: string | null = null;
       const started = Date.now();
       try {
         const folders = new Map(work.skills.map((skill) => [skill.name, skill.folder]));
@@ -431,6 +434,12 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
             : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls, count: hintMeter?.count });
           hintMeter?.report(result.status !== "ok" ? "unavailable" : result.action === "hint" ? "selected" : result.action, false, preloaded ? true : work.host === "openclaw" ? null : false, result.status === "ok" ? result.calls : undefined);
           if (result.status === "ok") {
+            if (work.context && work.agent && work.session && result.action === "hint" && result.skill) {
+              const selected = work.skillOf(folders.get(result.skill) ?? "");
+              if (!selected) return changed();
+              const revision = await work.vault.revisionEvidence(selected).catch(() => unknownRevision);
+              if (revision.revisionStatus === "complete") verifiedRevision = revision.revision;
+            }
             const names = new Set([result.skill, result.rival, ...(result.leads ?? []), ...Object.keys(result.about ?? {})]);
             for (const name of names) {
               if (!name) continue;
@@ -448,7 +457,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         usage.recordHint({
           host: work.host, harness: work.harness, agent: work.agent, rubric: result.rubric_version, model: result.model, predict_model: result.predict_model ?? null, action: result.action,
           folder: result.skill ? folderOf.get(result.skill) ?? null : null, leads: [...(result.leads ?? []), ...(result.rival ? [result.rival] : [])].map((lead) => folderOf.get(lead)).filter((f): f is string => Boolean(f)),
-          why: result.why ?? null, signals: result.signals, calls: result.calls, ms: Date.now() - started, trigger: work.trigger,
+          why: result.why ?? null, signals: result.signals, calls: result.calls, ms: Date.now() - started, trigger: work.trigger, session: work.session, revision: verifiedRevision, recipientHash: recipientOf(work.harness, work.context),
         });
       }
       return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result });

@@ -55,7 +55,7 @@ export async function usageCommand(options: UsageOptions): Promise<UsageResult> 
     const store = options.apply ? await UsageStore.openWritable(options.gatewayDir) : await UsageStore.openReadOnly(options.gatewayDir);
     if (!store) return { status: "ok", reason: "nothing_to_clear", ...where, rows: 0 };
     try {
-      if (!options.apply) return { status: "preview", reason: "nothing_changed", ...where, would_forget: store.count(), note: "Run again with --apply to forget these." };
+      if (!options.apply) return { status: "preview", reason: "nothing_changed", ...where, would_forget: store.clearCount(), note: "Run again with --apply to forget all usage, hints, skill changes, activations, run receipts and decision measurements." };
       return { status: "ok", reason: "usage_cleared", ...where, forgotten: store.clear() };
     } finally {
       store.close();

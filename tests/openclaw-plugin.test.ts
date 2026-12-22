@@ -642,7 +642,7 @@ test('hintSource picks one judge: native never asks the gateway, gateway never a
   } finally { await model.close(); }
 });
 
-test('every hint goes into the decision store, and the next load from that harness is its outcome', async () => {
+test('hint decisions persist without crediting a load missing its session', async () => {
   const model = await fakeSystemOne({ pick: 'alpha-design' });
   try {
     await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir, tools }) => {
@@ -659,7 +659,7 @@ test('every hint goes into the decision store, and the next load from that harne
       assert.equal(stats.exit, 0, JSON.stringify(stats.body));
       assert.equal(stats.body.decisions, 2);
       assert.deepEqual(stats.body.actions, { hint: 1, quiet: 1 });
-      assert.equal(stats.body.outcomes.followed, 1, 'the hinted skill was the next one loaded');
+      assert.deepEqual(stats.body.outcomes, { none: 2 }, 'the load omitted session identity');
       assert.equal(stats.body.why.not_a_task, 1);
       const { DatabaseSync } = await import('node:sqlite');
       const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
@@ -1106,7 +1106,7 @@ test('a skill change hook never throws, even with the gateway gone', async () =>
   });
 });
 
-test('a native skills_read settles the hint like a vault load, and every decision records how long it took', async () => {
+test('a native skills_read records a read with unknown revision and leaves hint and quiet attribution open', async () => {
   await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir }) => {
     pluginConfig.hintSource = 'native';
     assert.equal(typeof hooks.after_tool_call?.handler, 'function', 'the plugin observes tool calls');
@@ -1127,7 +1127,7 @@ test('a native skills_read settles the hint like a vault load, and every decisio
       throw new Error(`the usage store never reached the expected state: ${sql}`);
     };
     const decisions = (ready: (rows: Array<Record<string, unknown>>) => boolean) => until('SELECT action, ms, outcome, loaded_folder FROM hint_decision ORDER BY id', ready);
-    const nativeReads = (count: number) => until("SELECT folder FROM skill_use WHERE op = 'native_read' ORDER BY at", (rows) => rows.length >= count);
+    const nativeReads = (count: number) => until("SELECT skill_id AS folder FROM skill_activation WHERE activation_source = 'native_read' AND revision_status = 'unknown' ORDER BY at", (rows) => rows.length >= count);
 
     decide.set(answering({ pick: 'alpha-design' }));
     await hooks.before_prompt_build!.handler(turn('make the landing page fonts nicer'), { agentId: 'agent-gamma' });
@@ -1136,19 +1136,21 @@ test('a native skills_read settles the hint like a vault load, and every decisio
     await hooks.after_tool_call!.handler({ toolName: 'skills_read', params: { name: 'beta-security', relativePath: 'notes.md' } }, { agentId: 'agent-gamma' });
     await read('not-in-the-vault');
     await read('alpha-design');
-    const [hinted] = await decisions((rows) => rows[0]?.outcome !== null);
+    await nativeReads(1);
+    const [hinted] = await decisions((rows) => rows.length === 1);
     assert.equal(hinted.action, 'hint');
-    assert.equal(hinted.outcome, 'followed', 'the agent read the hinted skill natively');
-    assert.equal(hinted.loaded_folder, 'folder-alpha');
+    assert.equal(hinted.outcome, null);
+    assert.equal(hinted.loaded_folder, null);
     assert.ok(typeof hinted.ms === 'number' && Number.isInteger(hinted.ms) && hinted.ms >= 0, 'a native decision records its time');
 
     decide.set(answering({ isTask: 0.05 }));
     await hooks.before_prompt_build!.handler(turn('thanks!'), { agentId: 'agent-gamma' });
     await decisions((rows) => rows.length === 2);
     await read('beta-security');
-    const [, quiet] = await decisions((rows) => rows[1]?.outcome !== null);
+    await nativeReads(2);
+    const [, quiet] = await decisions((rows) => rows.length === 2);
     assert.equal(quiet.action, 'quiet');
-    assert.equal(quiet.outcome, 'loaded_after_quiet', 'a native read after a quiet turn counts as a miss');
+    assert.equal(quiet.outcome, null);
     assert.ok(typeof quiet.ms === 'number' && Number.isInteger(quiet.ms), 'a quiet decision records its time too');
     assert.deepEqual((await nativeReads(2)).map((row) => row.folder), ['folder-alpha', 'beta-security'], 'a failed read, a companion file and an unknown name are not recorded as reading the skill');
   });
@@ -1162,7 +1164,7 @@ test('the first native read after the gateway starts is recorded, before any hin
     for (let attempt = 0; attempt < 100 && folders.length === 0; attempt += 1) {
       try {
         const db = new DatabaseSync(path.join(gatewayDir, 'usage.sqlite'), { readOnly: true, timeout: 5_000 });
-        folders = db.prepare("SELECT folder FROM skill_use WHERE op = 'native_read'").all().map((row) => row.folder);
+        folders = db.prepare("SELECT skill_id AS folder FROM skill_activation WHERE activation_source = 'native_read' AND revision_status = 'unknown'").all().map((row) => row.folder);
         db.close();
       } catch (error) {
         if (!(error instanceof Error && /no such table|unable to open database/.test(error.message))) throw error;

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { OwnerVault } from '../src/vault/skills.js';
 import { UsageStore } from '../src/gateway/usage.js';
 import { cli, type Reply } from './fixtures/gateway.js';
 import { bundleRevision, prompt, readActivations, withGateway } from './fixtures/preload-env.js';
@@ -47,6 +48,19 @@ test('searching, describing and reading a file are not activations', async () =>
     const described = await env.call('tools/call', { name: 'describe', arguments: { name: 'alpha-design' } });
     assert.ok(described.json.result);
     assert.deepEqual(await env.activations(0), []);
+  });
+});
+
+test('same receipt replay remains idempotent while distinct delegated readers count separately', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const read = async (delegate_id: string) => env.call('theangryskills/skill_read', { name: 'alpha-design', session_id: 'shared', run: 'shared-run', tool_call_id: 'same-call', context_id: 'ctx', delegate_id }, 'openclaw');
+    await read('a');
+    await env.activations(1);
+    await read('a');
+    await read('b');
+    assert.equal((await env.activations(2)).length, 2);
+    await read('b');
+    assert.equal((await env.activations(0)).length, 2);
   });
 });
 
@@ -145,7 +159,7 @@ test('a store from before receipts is migrated in place and keeps every row it h
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.skill_id, 'alpha-design');
     const read = await UsageStore.openReadOnly(gatewayDir);
-    try { assert.equal(read!.version, 8); } finally { read?.close(); }
+    try { assert.equal(read!.version, 9); } finally { read?.close(); }
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -211,7 +225,7 @@ test('replayed reads count once per correlated session, and failed reads count n
     const rows = await env.activations(2);
     assert.equal(rows.length, 2);
     const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
-    try { assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'native_read'").get()!.n, 2); } finally { db.close(); }
+    try { assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'native_read'").get()!.n, 0); } finally { db.close(); }
   });
 });
 
@@ -227,19 +241,6 @@ test('replayed vault loads do not duplicate usage across correlated calls', asyn
   });
 });
 
-test('same receipt replay remains idempotent while distinct delegated readers count separately', async () => {
-  await withGateway({ answer: sure, preload: false }, async (env) => {
-    const read = async (delegate_id: string) => env.call('theangryskills/skill_read', { name: 'alpha-design', session_id: 'shared', run: 'shared-run', tool_call_id: 'same-call', context_id: 'ctx', delegate_id }, 'openclaw');
-    await read('a');
-    await env.activations(1);
-    await read('a');
-    await read('b');
-    assert.equal((await env.activations(2)).length, 2);
-    await read('b');
-    assert.equal((await env.activations(0)).length, 2);
-  });
-});
-
 test('native reads do not claim a hint from a different or unidentified session', async () => {
   await withGateway({ answer: sure, preload: false }, async (env) => {
     await env.hint({ message: prompt, session_id: 'a', run: 'r1' }, 'openclaw');
@@ -248,6 +249,21 @@ test('native reads do not claim a hint from a different or unidentified session'
     await env.activations(1);
     const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
     try { assert.equal(db.prepare('SELECT outcome FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.outcome, null); } finally { db.close(); }
+  });
+});
+
+test('gateway hint and same-session exact vault revision receive credit', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const view = { 'theangryskills/view': { agent: 'aegis' } };
+    const hint = await env.hint({ message: prompt, session_id: 'a', _meta: view }, 'openclaw');
+    assert.equal(hint.action, 'hint');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await env.call('tools/call', { name: 'load', arguments: { name: 'alpha-design' }, _meta: { ...view, session_id: 'a', run: 'r1', tool_call_id: 'c1' } }, 'openclaw');
+    await env.activations(1);
+    await env.call('tools/call', { name: 'load', arguments: { name: 'alpha-design' }, _meta: { ...view, session_id: 'a', run: 'r1', tool_call_id: 'c1' } }, 'openclaw');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+    try { assert.equal(db.prepare('SELECT outcome FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.outcome, 'followed'); assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'load'").get()!.n, 1); } finally { db.close(); }
   });
 });
 
@@ -267,6 +283,27 @@ test('gateway hints require matching identity and complete revision before credi
   }
 });
 
+test('schema 8 migrates old hints without inventing their session or revision', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'usage-v8-'));
+  const gateway = path.join(dir, 'gateway');
+  try {
+    const setup = await UsageStore.openWritable(gateway);
+    setup.recordHint({ host: 'openclaw', harness: 'openclaw-0123456789abcdef', agent: 'aegis', rubric: 'old', model: 'model', action: 'hint', folder: 'alpha-design' });
+    setup.close();
+    const old = new DatabaseSync(path.join(gateway, 'usage.sqlite'));
+    old.exec('ALTER TABLE hint_decision DROP COLUMN session_id; ALTER TABLE hint_decision DROP COLUMN skill_revision; ALTER TABLE hint_decision DROP COLUMN recipient_hash; ALTER TABLE skill_activation DROP COLUMN recipient_hash; PRAGMA user_version = 8;');
+    old.close();
+    const migrated = await UsageStore.openWritable(gateway);
+    assert.equal(migrated.version, 9);
+    migrated.close();
+    const db = new DatabaseSync(path.join(gateway, 'usage.sqlite'), { readOnly: true });
+    try {
+      const row = db.prepare('SELECT session_id, skill_revision, outcome FROM hint_decision').get()!;
+      assert.deepEqual({ ...row }, { session_id: null, skill_revision: null, outcome: null });
+    } finally { db.close(); }
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
 test('native same-session reads retain unknown revision and cannot credit a vault hint', async () => {
   await withGateway({ answer: sure, preload: false }, async (env) => {
     const view = { 'theangryskills/view': { agent: 'aegis' } };
@@ -281,5 +318,29 @@ test('native same-session reads retain unknown revision and cannot credit a vaul
       assert.equal(db.prepare('SELECT outcome FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.outcome, null);
       assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'native_read'").get()!.n, 0);
     } finally { db.close(); }
+  });
+});
+
+test('host hint records cannot assert a skill revision', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const view = { 'theangryskills/view': { agent: 'aegis' } };
+    await env.call('theangryskills/hint_record', { action: 'hint', skill: 'alpha-design', session_id: 'a', revision: `sha256:${'a'.repeat(64)}`, skill_revision: `sha256:${'a'.repeat(64)}`, _meta: view }, 'openclaw');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+    try { assert.equal(db.prepare('SELECT skill_revision FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.skill_revision, null); } finally { db.close(); }
+  });
+});
+
+test('a change during revision capture invalidates the hint before it reaches the agent', async t => {
+  await withGateway({ answer: sure, preload: false }, async env => {
+    const original = OwnerVault.prototype.revisionEvidence;
+    t.mock.method(OwnerVault.prototype, 'revisionEvidence', async function (this: OwnerVault, skill: Parameters<typeof original>[0]) {
+      const evidence = await original.call(this, skill);
+      await fs.appendFile(path.join(env.vault, 'alpha-design', 'SKILL.md'), '\nchanged during capture\n');
+      return evidence;
+    });
+    const answer = await env.hint({ message: prompt, session_id: 'a', _meta: { 'theangryskills/view': { agent: 'aegis' } } }, 'openclaw');
+    assert.equal(answer.reason, 'skill_changed');
+    assert.equal(answer.skill, undefined);
   });
 });
