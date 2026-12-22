@@ -226,3 +226,60 @@ test('replayed vault loads do not duplicate usage across correlated calls', asyn
     try { assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'load'").get()!.n, 1); } finally { db.close(); }
   });
 });
+
+test('same receipt replay remains idempotent while distinct delegated readers count separately', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const read = async (delegate_id: string) => env.call('theangryskills/skill_read', { name: 'alpha-design', session_id: 'shared', run: 'shared-run', tool_call_id: 'same-call', context_id: 'ctx', delegate_id }, 'openclaw');
+    await read('a');
+    await env.activations(1);
+    await read('a');
+    await read('b');
+    assert.equal((await env.activations(2)).length, 2);
+    await read('b');
+    assert.equal((await env.activations(0)).length, 2);
+  });
+});
+
+test('native reads do not claim a hint from a different or unidentified session', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    await env.hint({ message: prompt, session_id: 'a', run: 'r1' }, 'openclaw');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await env.call('theangryskills/skill_read', { name: 'alpha-design', session_id: 'b', run: 'r2', tool_call_id: 'c2' }, 'openclaw');
+    await env.activations(1);
+    const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+    try { assert.equal(db.prepare('SELECT outcome FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.outcome, null); } finally { db.close(); }
+  });
+});
+
+test('gateway hints require matching identity and complete revision before credit', async () => {
+  for (const mismatch of ['session', 'agent', 'missing', 'revision', 'delegate', 'bad-delegate'] as const) {
+    await withGateway({ answer: sure, preload: false }, async (env) => {
+      const view = { 'theangryskills/view': { agent: 'aegis' } };
+      assert.equal((await env.hint({ message: prompt, session_id: 'a', _meta: view }, 'openclaw')).action, 'hint');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (mismatch === 'revision') await fs.appendFile(path.join(env.vault, 'alpha-design', 'SKILL.md'), '\nchanged\n');
+      const meta = { ...(mismatch === 'bad-delegate' ? { delegate_id: 'bad space' } : {}), ...(mismatch === 'delegate' ? { delegate_id: 'other' } : {}), ...(mismatch === 'agent' ? { 'theangryskills/view': { agent: 'other' } } : view), ...(mismatch === 'missing' ? {} : { session_id: mismatch === 'session' ? 'b' : 'a' }), run: 'r1', tool_call_id: 'c1' };
+      await env.call('tools/call', { name: 'load', arguments: { name: 'alpha-design' }, _meta: meta }, 'openclaw');
+      await env.activations(1);
+      const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+      try { assert.equal(db.prepare('SELECT outcome FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.outcome, null, mismatch); } finally { db.close(); }
+    });
+  }
+});
+
+test('native same-session reads retain unknown revision and cannot credit a vault hint', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    const view = { 'theangryskills/view': { agent: 'aegis' } };
+    await env.hint({ message: prompt, session_id: 'a', _meta: view }, 'openclaw');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await env.call('theangryskills/skill_read', { name: 'alpha-design', session_id: 'a', run: 'r1', tool_call_id: 'c1', _meta: view }, 'openclaw');
+    const [activation] = await env.activations(1);
+    assert.equal(activation!.revision_status, 'unknown');
+    assert.equal(activation!.skill_revision, null);
+    const db = new DatabaseSync(path.join(env.gatewayDir, 'usage.sqlite'), { readOnly: true });
+    try {
+      assert.equal(db.prepare('SELECT outcome FROM hint_decision ORDER BY id DESC LIMIT 1').get()!.outcome, null);
+      assert.equal(db.prepare("SELECT count(*) AS n FROM skill_use WHERE op = 'native_read'").get()!.n, 0);
+    } finally { db.close(); }
+  });
+});

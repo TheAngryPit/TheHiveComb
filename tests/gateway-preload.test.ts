@@ -97,6 +97,18 @@ test('only a complete body is preloaded, and a reference never counts as deliver
   });
 });
 
+test('same-run delegates are separate activations and repeated deliveries stay idempotent', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const ask = (delegate_id: string) => env.hint({ message: prompt, session_id: 'shared', run: 'shared-run', context_id: 'same-context', delegate_id }, 'openclaw');
+    assert.equal((await ask('a')).why, 'preload');
+    await env.activations(1);
+    assert.equal((await ask('b')).why, 'preload');
+    assert.equal((await env.activations(2)).length, 2);
+    assert.notEqual((await ask('b')).why, 'preload');
+    assert.equal((await env.activations(2)).length, 2);
+  });
+});
+
 test('deduplication isolates a delegate and a changed context in one session', async () => {
   await withGateway({ answer: sure, preload: true }, async (env) => {
     const ask = (context_id: string, delegate_id: string) => env.hint({ message: prompt, session_id: 'shared', context_id, delegate_id });
