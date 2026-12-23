@@ -35,6 +35,7 @@ for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-types
 writeFileSync(path.join(stage, "README.txt"), `TheHiveComb ${version} for ${linux ? "Linux x86_64" : "macOS"}
 Source commit ${revision}
 OpenClaw plugin ${version} included. Requires Node.js 26.15.1 or later in the 26.x series.
+Updating beta.4? See docs/upgrade.md for upgrades and rollback.
 Start with a sample vault and grant access only to trusted skills.
 Your agent may send loaded content to its model provider. Optional Jev hints can send prompt text, conversation excerpts and skill information to TypeSafe.
 ${linux ? "Linux preview. See docs/linux.md for setup and removal." : "The Developer ID signature on signed builds covers the native hook only."}
@@ -51,6 +52,7 @@ function built(dir) {
     else if (stat.isSymbolicLink()) throw new Error(`Symlink not allowed: ${relative}`);
   }
 }
+copy("docs/upgrade.md");
 if (linux) copy("docs/linux.md");
 built("dist/src");
 copy("dist/src/native/comb_engine.wasm");

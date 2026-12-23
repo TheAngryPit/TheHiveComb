@@ -110,7 +110,7 @@ openclaw plugins inspect theangry-skills
 
 Check the version, enabled state, vault and hint settings before restarting. The command overwrites the plugin files. On OpenClaw 2026.12.18-beta.2 we verified the upgrade and rollback in an isolated profile. To roll back, substitute the previous trusted version and check the same settings again.
 
-For a bundled plugin, use the matching gateway installer with the original profile instead. Do not mix the two channels.
+For a bundled plugin, keep the linked copy when updating the gateway. The installer skips an existing installation. Uninstalling revokes its enrollment. Do not mix the two channels. See the [gateway update guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/upgrade.md) for the beta.4 database and rollback steps.
 
 Upgrade the local Comb gateway first, then the plugin. Keep the same enrollment and vault. Review the [permissions and provider settings](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#choose-vault-only-or-add-hints) before enabling automatic selection. Use the same installation channel as before. Restart only when the affected services are idle.
 

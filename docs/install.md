@@ -346,7 +346,7 @@ The local history distinguishes automatic preload, explicit OpenClaw shortcut de
 
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 
-The usage store moves to schema 7 the first time this build opens it. A build from before receipts then refuses it (`usage_store_version`) until the store is migrated back; keep a copy of `usage.sqlite` first if you may return to the older build.
+If you already use beta.4, the gateway adds optional fields on first write. [Update or roll back](upgrade.md) with the same vault, enrollments and usage history.
 
 ## Send feedback
 

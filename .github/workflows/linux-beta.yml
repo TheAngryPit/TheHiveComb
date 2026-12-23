@@ -6,6 +6,9 @@ on:
       - .github/workflows/linux-beta.yml
       - scripts/prepare-beta.mjs
       - docs/linux.md
+      - docs/upgrade.md
+      - scripts/check-gateway-upgrade.mjs
+      - src/gateway/usage.ts
   workflow_dispatch:
 
 permissions:
@@ -52,6 +55,17 @@ jobs:
           ./bin/thehivecomb --help > /dev/null
           cp "$GITHUB_WORKSPACE/scripts/check-host-install.mjs" scripts/
           node scripts/check-host-install.mjs openclaw "$host"
+      - name: Verify upgrade from beta.4 and return with the same enrollment
+        run: |
+          previous="$(mktemp -d)"
+          cd "$previous"
+          curl --fail --location --retry 2 --proto '=https' --proto-redir '=https' \
+            -o beta.tar.gz https://github.com/TheAngryPit/TheHiveComb/releases/download/v0.1.0-beta.4/thehivecomb-0.1.0-beta.4-linux-x64.tar.gz
+          echo "272e120b64c3e45e49f8e820e4c33da7753bb7a19851d261bdca6fee904ec263  beta.tar.gz" | sha256sum --check
+          tar -xzf beta.tar.gz
+          test -s "$RUNNER_TEMP/download/thehivecomb/docs/upgrade.md"
+          node "$GITHUB_WORKSPACE/scripts/check-gateway-upgrade.mjs" \
+            "$previous/thehivecomb/bin/thehivecomb" "$RUNNER_TEMP/download/thehivecomb/bin/thehivecomb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: thehivecomb-linux-x64

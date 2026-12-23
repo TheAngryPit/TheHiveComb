@@ -18,6 +18,8 @@ Our bet is simple. **Your library should grow without every conversation getting
 
 ## Get started
 
+Already on beta.4? [Update or roll back without losing usage history](docs/upgrade.md).
+
 On Apple silicon or Linux x86_64, check the [release downloads](https://github.com/TheAngryPit/TheHiveComb/releases) for your platform. If you already installed the gateway from our tap, run `brew update` and `brew upgrade theangrypit/tap/thehivecomb`. Update Node as well with `brew upgrade node@26`. Restart the Comb gateway when idle so the running process picks up the patch. [Update the OpenClaw plugin](integrations/openclaw/README.md#upgrade-to-beta4) separately. Keep your existing vault and profile.
 
 **Installing it yourself?** Use the [macOS walkthrough](docs/install.md). **Asking an agent?** Give it the [agent installation guide](docs/install-agent.md) and name the host you want to connect.

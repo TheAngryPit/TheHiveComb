@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 
 const [previous, candidate] = process.argv.slice(2);
 assert(previous && candidate, "Pass the previous and candidate bin/thehivecomb executables");
@@ -30,6 +31,10 @@ function cli(bin, ...params) {
 }
 const { token, harness_id } = cli(old, "enroll", "--host", "openclaw", "--vault-root", vault);
 assert(token && harness_id);
+const tokenFile = path.join(home.path, "openclaw.token");
+writeFileSync(tokenFile, token, { mode: 0o600 });
+const pluginFile = path.resolve(path.dirname(old), "../integrations/openclaw/index.js");
+const { default: plugin } = await import(pathToFileURL(pluginFile).href);
 
 async function load(bin) {
   const child = spawn(bin, args("serve", "--port", "0"), { cwd: home.path, env, timeout: 20000, stdio: ["ignore", "pipe", "inherit"] });
@@ -40,14 +45,17 @@ async function load(bin) {
     assert(!first.done, "Gateway exited before listening");
     const { port } = JSON.parse(first.value);
     assert(Number.isInteger(port) && port > 0);
-    const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "load", arguments: { name: "upgrade-check" } } }),
-      signal: AbortSignal.timeout(10000),
+    let loadTool;
+    plugin.register({
+      config: {},
+      pluginConfig: { gatewayUrl: `http://127.0.0.1:${port}/mcp`, tokenFile, hint: false },
+      registerTool(factory) {
+        loadTool = factory({ agentId: "tester" }).find(tool => tool.name === "vault_load");
+      },
+      on() {},
     });
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).result.structuredContent.body, body);
+    const answer = await loadTool.execute("check-load", { name: "upgrade-check" });
+    assert.equal(answer.details.body, body);
   } finally {
     child.kill("SIGTERM");
     const [code] = await exit;

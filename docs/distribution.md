@@ -27,3 +27,13 @@ The script creates a private staging directory under `.scratch` or the directory
 3. Generate checksums from the final signed artifacts. Attach provenance for the **whole archive**, including the JavaScript and WebAssembly. Verify the attestation against the expected repository and build workflow before installation. Signing the native hook alone does not cover the JavaScript.
 4. Publish only after authorization. Mark the [GitHub release](https://github.com/TheAngryPit/TheHiveComb/releases) as a pre-release. Use the immutable versioned artifact URL and its final digest in [the tap](https://github.com/TheAngryPit/homebrew-tap). Verify the public download against the signed build. Test the tap on the matching architecture before advertising it. Keep the previous release available for rollback.
 5. For ClawHub, attach the exact source commit and `integrations/openclaw` path. Inspect the public scan separately from local plugin validation. Test a fresh installation with hints disabled, a sample load and revocation. Test preloading with the matching gateway before recommending it.
+
+## Verify upgrades before distribution
+
+On each supported platform, extract the trusted beta.4 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
+
+```sh
+node scripts/check-gateway-upgrade.mjs "$PREVIOUS/bin/thehivecomb" "$CANDIDATE/bin/thehivecomb"
+```
+
+The check uses disposable storage, one synthetic skill, one enrollment, the previous bundle’s real vault_load tool in a test adapter and local gateways on ephemeral ports. It runs the previous release, candidate, previous release and candidate in order. Require four consecutive load counts from 1 through 4, a readable history at each transition, unchanged enrollment and vault, and SQLite integrity checks. Record both archive digests. A listening gateway alone can hide a failed history write. Repeat the service restart and plugin checks through the actual installation channel before publication.
