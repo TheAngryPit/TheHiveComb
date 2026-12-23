@@ -47,6 +47,7 @@ const usage = [
   "Usage: thehivecomb v2 gateway <operation> --gateway-dir <dir> --json [flags]",
   "",
   "Main operations:",
+  "  thehivecomb v2 gateway plugin-update|plugin-rollback --gateway-dir <dir> --json [--apply]",
   "  thehivecomb v2 gateway serve --gateway-dir <dir> --json [--port 4791]",
   "      Run the gateway in this terminal until you stop it.",
   "  thehivecomb v2 gateway autostart --gateway-dir <dir> --json [--port 4791] [--apply]",
@@ -80,7 +81,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     process.stdout.write(usage);
     return operation === undefined ? 2 : 0;
   }
-  if (!["serve", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "shadow", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
+  if (!["serve", "plugin-update", "plugin-rollback", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "shadow", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -96,6 +97,8 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   if (flags.has("--mode") && flags.get("--mode") !== "owner-vault") return out("invalid_request", "invalid_arguments");
   const allowed: Record<string, string[]> = {
     serve: ["--port"],
+    "plugin-update": ["--apply"],
+    "plugin-rollback": ["--apply"],
     enroll: ["--host", "--mode", "--vault-root"],
     list: [],
     revoke: ["--harness-id"],
@@ -150,6 +153,11 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   if (flags.has("--hermes-bin") && flags.get("--target") !== "hermes") return out("invalid_request", "invalid_arguments");
   if (flags.has("--hermes-bin") && !path.isAbsolute(flags.get("--hermes-bin")!)) return out("invalid_request", "invalid_arguments");
   try {
+    if (operation === "plugin-update" || operation === "plugin-rollback") {
+      const { refreshOpenclaw } = await import("./install-openclaw.js");
+      const { status, reason, ...details } = await refreshOpenclaw(gatewayDir, operation === "plugin-update" ? "update" : "rollback", flags.has("--apply"));
+      return out(status, reason, details);
+    }
     if (operation === "types") {
       const { typesCommand } = await import("./types-command.js");
       const names = (flags.get("--skill") ?? "").split(",").map((name) => name.trim()).filter(Boolean);
@@ -379,7 +387,9 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       const port = flags.has("--port") ? Number(flags.get("--port")) : defaultPort;
       if (!Number.isInteger(port) || port < 0 || port > 65535) return out("invalid_request", "invalid_port");
       const gateway = await startGateway({ gatewayDir, port, decisionOrigin: process.env.THEHIVECOMB_DECISION_RECEIPTS === "1" ? "unknown" : undefined });
-      out("listening", "gateway_started", { url: `http://127.0.0.1:${gateway.port}/mcp`, port: gateway.port });
+      const { refreshOpenclaw } = await import("./install-openclaw.js");
+      const plugin = await refreshOpenclaw(gatewayDir, "auto", true);
+      out("listening", "gateway_started", { ...(plugin.reason === "not_installed" ? {} : { plugin }), url: `http://127.0.0.1:${gateway.port}/mcp`, port: gateway.port });
       await new Promise<void>((resolve) => {
         const stop = () => { gateway.close().then(resolve); };
         process.once("SIGINT", stop);

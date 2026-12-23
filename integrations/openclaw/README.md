@@ -99,7 +99,7 @@ Use the [OpenClaw section of the macOS install guide](https://github.com/TheAngr
 
 The local installer links a copy of this plugin and accepts its declared conversation-read capability. Review the plugin before installing it: that capability lets its `before_prompt_build` hook read your message for shortcuts and optional hints. The installer configures the MCP endpoint (`gatewayUrl`), the path to the harness token file (`tokenFile`), and the vault folder (`vaultRoot`). The token file is private (mode `0600`); the token itself is not put in the plugin config. The plugin rereads the file on each call.
 
-## Upgrade to beta.4
+## Upgrade an existing installation
 
 For a ClawHub installation, run `openclaw plugins update theangry-skills --dry-run` and check the proposed version. If it offers beta.4, repeat without `--dry-run`. A pinned beta.3 installation may say it is up to date. In that case, verify the publisher and the installed source with `openclaw plugins inspect theangry-skills`. Only for a ClawHub copy from this publisher, stop the test gateway when idle, back up your profile and replace the pinned version:
 
@@ -110,7 +110,7 @@ openclaw plugins inspect theangry-skills
 
 Check the version, enabled state, vault and hint settings before restarting. The command overwrites the plugin files. On OpenClaw 2026.12.18-beta.2 we verified the upgrade and rollback in an isolated profile. To roll back, substitute the previous trusted version and check the same settings again.
 
-For a bundled plugin, keep the linked copy when updating the gateway. The installer skips an existing installation. Uninstalling revokes its enrollment. Do not mix the two channels. See the [gateway update guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/upgrade.md) for the beta.4 database and rollback steps.
+Starting with the beta.5 gateway, startup updates an unmodified local copy linked by the Comb installer. Check the startup result, then restart OpenClaw when idle. Use the new gateway’s `plugin-rollback` command to preview recovery and add `--apply` to restore the previous plugin. Uninstalling revokes its enrollment. Do not mix the two channels. See the [gateway update guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/upgrade.md) for the beta.4 database and rollback steps.
 
 Upgrade the local Comb gateway first, then the plugin. Keep the same enrollment and vault. Review the [permissions and provider settings](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#choose-vault-only-or-add-hints) before enabling automatic selection. Use the same installation channel as before. Restart only when the affected services are idle.
 

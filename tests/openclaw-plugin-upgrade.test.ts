@@ -132,3 +132,49 @@ test('a rolled-back installation can still be uninstalled', async () => {
     await assert.rejects(fs.stat(env.token), { code: 'ENOENT' });
   });
 });
+
+test('changed link, concurrent writer and modified backup each block replacement', async () => {
+  await withEnv(async (env) => {
+    assert.equal(install(env).exit, 0);
+    const old = await oldPlugin(env);
+    const configPath = path.join(env.state, 'openclaw.json');
+    const config = await readJson(configPath);
+    await fs.writeFile(configPath, JSON.stringify({ ...config, plugins: { ...config.plugins, load: { paths: [] } } }));
+    assert.equal(command(env, 'plugin-update', ['--apply']).body.reason, 'plugin_not_managed');
+    await fs.writeFile(configPath, JSON.stringify(config));
+    const lock = path.join(env.gateway, 'openclaw-update.lock');
+    await fs.writeFile(lock, 'other');
+    assert.equal(command(env, 'plugin-update', ['--apply']).body.reason, 'plugin_lock_unavailable');
+    assert.deepEqual(await pluginBytes(env), old);
+    assert.equal(await fs.readFile(lock, 'utf8'), 'other');
+    await fs.unlink(lock);
+    await serve(env);
+    const next = await pluginBytes(env);
+    assert.notDeepEqual(next, old);
+    const r = await readJson(env.receipt);
+    const backup = path.join(path.dirname(env.plugin), '.openclaw-' + r.harness_id + '-' + r.previous_sha256);
+    await fs.writeFile(path.join(backup, 'extra.txt'), 'operator');
+    assert.equal(command(env, 'plugin-rollback', ['--apply']).body.reason, 'plugin_backup_changed');
+    assert.deepEqual(await pluginBytes(env), next);
+    assert.equal(await fs.readFile(path.join(backup, 'extra.txt'), 'utf8'), 'operator');
+  });
+});
+
+test('restart completes a journaled rollback interrupted between directory renames', async () => {
+  await withEnv(async (env) => {
+    assert.equal(install(env).exit, 0);
+    const old = await oldPlugin(env);
+    const before = await snapshot(env);
+    await serve(env);
+    const r = await readJson(env.receipt);
+    assert.ok(r.previous_sha256);
+    await fs.writeFile(env.receipt, JSON.stringify({ ...r, pending_sha256: r.previous_sha256, pending_rollback: true }));
+    await fs.rename(env.plugin, path.join(path.dirname(env.plugin), '.openclaw-' + r.harness_id + '-' + r.plugin_sha256));
+    await serve(env);
+    assert.deepEqual(await pluginBytes(env), old);
+    assert.deepEqual(await snapshot(env), before);
+    assert.equal((await readJson(env.receipt)).pending_sha256, undefined);
+    await serve(env);
+    assert.deepEqual(await pluginBytes(env), old);
+  });
+});
