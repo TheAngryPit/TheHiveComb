@@ -77,3 +77,17 @@ test('resource limits never produce complete evidence for an unlisted remainder'
     assert.equal((await vault.revisionEvidence(skill)).revisionStatus, 'partial');
   });
 });
+
+test('a large unrelated asset does not mask an equal-size guide edit', async () => {
+  await inVault(async (vault, dir) => {
+    await fs.writeFile(path.join(dir, 'asset.bin'), Buffer.alloc(1024 * 1024 + 1));
+    await fs.writeFile(path.join(dir, 'guide.txt'), 'one');
+    await vault.refresh(true);
+    const skill = vault.all()[0]!;
+    const first = await vault.revisionEvidence(skill);
+    await fs.writeFile(path.join(dir, 'guide.txt'), 'two');
+    const next = await vault.revisionEvidence(skill);
+    assert.equal(next.revisionStatus, 'partial');
+    assert.notEqual(first.revision, next.revision);
+  });
+});

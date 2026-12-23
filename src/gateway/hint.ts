@@ -1,3 +1,4 @@
+import type { CountProvider } from "./decision-inference.js";
 import { hintMessageChars, type HintCalls } from "./router-skill.js";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
@@ -150,7 +151,7 @@ export async function readKey(file: string): Promise<string> {
  * back the way OpenClaw's decision runtime gives them (`probabilityTrue`), so `hint.js` reads them unchanged.
  */
 export async function evaluateTypeSafe(input: { state: unknown; questions: Record<string, { type: string; instructions: unknown; criteria: unknown }> },
-  options: { key: string; model: string; signal: AbortSignal; fetchImpl?: typeof fetch; baseUrl?: string }): Promise<Outcome> {
+  options: { key: string; model: string; signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch; baseUrl?: string }): Promise<Outcome> {
   const questions = Object.fromEntries(Object.entries(input.questions).map(([id, q]) => [id, { ...q, type: q.type === "boolean" ? "noul" : q.type }]));
   let response: Response;
   try {
@@ -162,12 +163,15 @@ export async function evaluateTypeSafe(input: { state: unknown; questions: Recor
       redirect: "error",
     });
   } catch (error) {
+    options.count?.(false, false);
     return { status: "unavailable", reason: (error as Error)?.name === "TimeoutError" || (error as Error)?.name === "AbortError" ? "timed_out" : "unreachable" };
   }
+  if (!response.ok) options.count?.(true, false);
   if (response.status === 401 || response.status === 403) return { status: "unavailable", reason: "credentials_refused" };
   if (!response.ok) return { status: "unavailable", reason: `http_${response.status}` };
-  let body: { answers?: Record<string, { type?: string; noul?: number; choice?: string; probabilities?: Record<string, number> }>; model?: string };
-  try { body = await response.json() as typeof body; } catch { return { status: "unavailable", reason: "invalid_response" }; }
+  let body: { usage?: { input_tokens?: unknown; output_tokens?: unknown }; answers?: Record<string, { type?: string; noul?: number; choice?: string; probabilities?: Record<string, number> }>; model?: string };
+  try { body = await response.json() as typeof body; } catch { options.count?.(true, false); return { status: "unavailable", reason: "invalid_response" }; }
+  options.count?.(true, !!body?.answers && typeof body.answers === "object" && !Array.isArray(body.answers), body?.usage?.input_tokens, body?.usage?.output_tokens);
   if (!body?.answers || typeof body.answers !== "object") return { status: "unavailable", reason: "invalid_response" };
   const answers = Object.fromEntries(Object.entries(body.answers).map(([id, a]) => {
     if (a?.type === "noul" && typeof a.noul === "number") return [id, { type: "boolean", probabilityTrue: a.noul }];
@@ -227,12 +231,12 @@ export async function predictOpenAI(prompt: string, config: PredictConfig, optio
 
 /** The whole hint for one message over the skills this harness may see. Never throws: a failure is an answer that says so. */
 export async function answerHint(request: HintRequest, skills: HintSkill[], config: HintConfig | null,
-  options: { signal: AbortSignal; fetchImpl?: typeof fetch; calls?: HintCalls }): Promise<HintAnswer> {
+  options: { signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch; calls?: HintCalls }): Promise<HintAnswer> {
   if (!config) return { status: "unavailable", reason: "hint_not_configured" };
   try {
     const key = await readKey(config.key_file);
     const hint = await loadHintModule();
-    const evaluate = (input: unknown) => evaluateTypeSafe(input as Parameters<typeof evaluateTypeSafe>[0], { key, model: config.model, signal: options.signal, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
+    const evaluate = (input: unknown) => evaluateTypeSafe(input as Parameters<typeof evaluateTypeSafe>[0], { key, model: config.model, signal: options.signal, count: options.count, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
     const predictConfig = config.predict;
     const predict = predictConfig
       ? (input: { message: string; previous: string; candidates: unknown[] }) => predictOpenAI(hint.predictPrompt(input), predictConfig, options)

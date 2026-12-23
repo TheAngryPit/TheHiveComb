@@ -58,18 +58,66 @@ test('the revision covers the whole skill bundle, not only SKILL.md', async () =
   });
 });
 
-test('a skill longer than the cap is cut, with a note that says where the rest is', async () => {
-  const long = `# alpha-design\n${'x'.repeat(preloadBodyChars + 2_000)}\nTAIL-CANARY\n`;
-  await withGateway({ answer: sure, preload: true, before: async ({ vault }) => { await writeVault(vault, { alphaBody: long }); } }, async (env) => {
-    const reply = await env.hint({ message: prompt });
-    assert.equal(reply.why, 'preload');
-    assert.doesNotMatch(reply.text, /TAIL-CANARY/);
-    assert.match(reply.text, new RegExp(`\\[Preload cut at ${preloadBodyChars} of \\d+ characters`));
-    assert.ok(reply.text.length < preloadBodyChars + 600);
+test('only a complete body is preloaded, and a reference never counts as delivery', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const file = path.join(env.vault, 'alpha-design', 'SKILL.md');
+    const head = await fs.readFile(file, 'utf8');
+    const hint = env.hint;
+    for (const length of [preloadBodyChars - 1, preloadBodyChars]) {
+      const body = head.padEnd(length - 4, 'a') + 'TAIL';
+      await fs.writeFile(file, body);
+      const reply = await hint({ message: prompt, session_id: 'bounded' });
+      assert.equal(reply.why, 'preload');
+      assert.ok(reply.text.endsWith(body));
+    }
+    await env.activations(2);
+    const body = head.padEnd(7999, 'a') + '🐝';
+    await fs.writeFile(file, body);
     assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--codex', '--key-file', env.keyFile, '--base-url', env.model.url]).exit, 0);
-    const codex = await env.hint({ message: prompt, preload: 'auto' }, 'codex');
-    assert.match(codex.text, /load the skill from the vault for the rest/);
-    assert.doesNotMatch(codex.text, /without reloading|TAIL-CANARY/);
+    let handle = '';
+    for (const host of ['claude', 'codex', 'openclaw'] as const) {
+      const params = { message: prompt, session_id: 'bounded', preload: host === 'openclaw' ? 'only' : 'auto', selection_only: host === 'openclaw' };
+      const reply = await hint(params, host);
+      assert.equal(reply.why, 'preload_reference');
+      handle = reply.handle;
+      assert.match(handle, /^v:[a-f0-9]{24}$/);
+      if (host === 'openclaw') assert.equal(reply.text, null);
+      else {
+        assert.ok(reply.text.includes(handle));
+        assert.doesNotMatch(reply.text, /ALPHA-BODY|aaaa|Preload cut/);
+      }
+      assert.equal((await env.hint(params, host)).handle, handle);
+    }
+    assert.equal((await env.activations(0)).length, 2);
+    const load = async () => (await env.call('tools/call', { name: 'load', arguments: { handle } })).json.result.structuredContent;
+    assert.equal((await load()).body, body);
+    assert.equal((await env.activations(3))[2]!.activation_source, 'vault_load');
+    await fs.writeFile(file, head);
+    assert.notEqual((await load()).status, 'ok');
+  });
+});
+
+test('same-run delegates are separate activations and repeated deliveries stay idempotent', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const ask = (delegate_id: string) => env.hint({ message: prompt, session_id: 'shared', run: 'shared-run', context_id: 'same-context', delegate_id }, 'openclaw');
+    assert.equal((await ask('a')).why, 'preload');
+    await env.activations(1);
+    assert.equal((await ask('b')).why, 'preload');
+    assert.equal((await env.activations(2)).length, 2);
+    assert.notEqual((await ask('b')).why, 'preload');
+    assert.equal((await env.activations(2)).length, 2);
+  });
+});
+
+test('deduplication isolates a delegate and a changed context in one session', async () => {
+  await withGateway({ answer: sure, preload: true }, async (env) => {
+    const ask = (context_id: string, delegate_id: string) => env.hint({ message: prompt, session_id: 'shared', context_id, delegate_id });
+    assert.equal((await ask('before', 'a')).why, 'preload');
+    await env.activations(1);
+    assert.notEqual((await ask('before', 'a')).why, 'preload');
+    assert.equal((await ask('before', 'b')).why, 'preload');
+    assert.equal((await ask('after', 'a')).why, 'preload');
+    assert.equal((await env.activations(3)).length, 3);
   });
 });
 
@@ -329,5 +377,69 @@ test('compact preload keeps descriptions in state, delivers the skill and rolls 
     assert.equal((await readPreloadConfig(env.gatewayDir))?.compact, undefined);
     await env.hint({ message: prompt, run: 'original' }, 'openclaw');
     assert.deepEqual(env.model.seen[1]!.body.questions.pick_a.criteria['alpha-design'], state.skills['alpha-design']);
+  });
+});
+
+test('Codex keeps dense multibyte instructions out of the hook preview', async () => {
+  await withGateway({ answer: sure, preload: true, before: ({ vault }) => writeVault(vault, { alphaBody: '🐝'.repeat(1800) }) }, async env => {
+    assert.equal(cli(['preload', '--gateway-dir', env.gatewayDir, '--action', 'set', '--codex', '--key-file', env.keyFile, '--base-url', env.model.url]).exit, 0);
+    const answer = await env.hint({ message: prompt, preload: 'auto', session_id: 'dense' }, 'codex');
+    assert.equal(answer.why, 'preload_reference');
+    assert.doesNotMatch(answer.text, /🐝/);
+    assert.deepEqual(await env.activations(0), []);
+  });
+});
+
+test('generated clients distinguish delegates and context signals without granting a new scope', async () => {
+  const { spawn } = await import('node:child_process');
+  const { codexPromptHook, claudePluginFiles } = await import('../src/gateway/router-skill.js');
+  for (const host of ['codex', 'claude'] as const) await withGateway({ answer: sure, preload: true }, async env => {
+    const config = path.join(env.gatewayDir, 'preload.json');
+    await fs.writeFile(config, JSON.stringify({ ...JSON.parse(await fs.readFile(config, 'utf8')), codex: true }));
+    const tokenFile = path.join(env.gatewayDir, host + '.dummy');
+    const script = path.join(env.gatewayDir, host + '.mjs');
+    await fs.writeFile(tokenFile, env.tokens[host], { mode: 0o600 });
+    const hook = { tokenFile, url: 'http://127.0.0.1:' + env.port + '/mcp', nodePath: process.execPath };
+    await fs.writeFile(script, host === 'codex' ? codexPromptHook('theangry-skills', hook, script).script
+      : claudePluginFiles({ mcpName: 'theangry-skills', serveCommand: 'unused' }, hook).find(file => file.path === 'hooks/hint.mjs')!.content);
+    async function receive(extra: Record<string, string>) {
+      const proc = spawn(process.execPath, [script]);
+      let out = '';
+      proc.stdout.on('data', data => { out += data; });
+      proc.stdin.end(JSON.stringify({ prompt, session_id: 'session', ...extra }));
+      assert.equal(await new Promise(resolve => proc.on('close', resolve)), 0);
+      return out.includes('ALPHA-BODY-CANARY');
+    }
+    assert.equal(await receive({}), true);
+    assert.equal(await receive({}), false);
+    assert.equal(await receive({ agent_id: 'worker' }), true);
+    assert.equal(await receive({ agent_id: 'worker' }), false);
+    assert.equal(await receive({ context_id: 'compacted' }), true);
+    assert.equal(await receive({ delegate_id: 'child' }), true);
+    assert.equal(await receive({}), false);
+  });
+});
+
+test('a suggestion alone cannot veto an OpenClaw selection or confirm delivery', async () => {
+  await withGateway({ answer: sure, preload: true }, async env => {
+    const request = { message: prompt, preload: 'only', selection_only: true, session_id: 'ask', seen: { hinted: ['alpha-design'], loaded: [] } };
+    const reply = await env.hint(request, 'openclaw');
+    assert.equal(reply.why, 'preload');
+    assert.match(reply.handle, /^v:[a-f0-9]{24}$/);
+    assert.deepEqual(await env.activations(0), []);
+  });
+});
+
+test('a short procedure can lead the client to the real companion file without preloading it', async () => {
+  await withGateway({ answer: sure, preload: true }, async env => {
+    const reply = await env.hint({ message: prompt });
+    assert.ok(reply.text.endsWith(alphaBody));
+    assert.doesNotMatch(reply.text, /guide for alpha|no search or load needed/);
+    const handle = reply.text.match(/v:[0-9a-f]{24}/)?.[0];
+    assert.ok(handle);
+    const load = (await env.call('tools/call', { name: 'load', arguments: { handle } })).json.result.structuredContent;
+    const resource = load.resources.find((file: { path: string }) => file.path === 'refs/guide.md');
+    const read = (await env.call('tools/call', { name: 'read_resource', arguments: { handle: resource.handle } })).json.result.structuredContent;
+    assert.equal(read.content, 'guide for alpha-design');
   });
 });

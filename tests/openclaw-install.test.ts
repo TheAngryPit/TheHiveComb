@@ -476,15 +476,15 @@ test('an install that died part way is finished by uninstall', async () => {
 });
 
 // The real OpenClaw takes a few seconds per command, so this one is opt-in: THEANGRY_REAL_OPENCLAW=1 npm test
-const real = process.env.THEANGRY_REAL_OPENCLAW ? await resolveHostBinary('openclaw') : null;
+const real = process.env.THEANGRY_REAL_OPENCLAW ? await resolveHostBinary('openclaw', [path.join(os.homedir(), '.bun', 'bin')]) ?? await resolveHostBinary('openclaw') : null;
 test('end to end against the real OpenClaw, in an isolated state directory', { skip: process.env.THEANGRY_REAL_OPENCLAW && real ? false : 'set THEANGRY_REAL_OPENCLAW=1 (needs openclaw)', timeout: 900_000 }, async () => {
   await withEnv(async (env) => {
     const state = path.join(env.base, 'real-state');
     const sh = (verb: 'install' | 'uninstall', extra: string[] = []) => {
-      const child = spawnSync(process.execPath, ['dist/src/cli.js', 'v2', 'gateway', verb, '--target', 'openclaw', '--gateway-dir', env.gateway, '--openclaw-state-dir', state, ...(verb === 'install' ? ['--vault-root', env.vault, '--port', String(env.port)] : []), ...extra, '--json'], { encoding: 'utf8' });
+      const child = spawnSync(process.execPath, ['dist/src/cli.js', 'v2', 'gateway', verb, '--target', 'openclaw', '--gateway-dir', env.gateway, '--openclaw-state-dir', state, '--openclaw-bin', real!, ...(verb === 'install' ? ['--vault-root', env.vault, '--port', String(env.port)] : []), ...extra, '--json'], { encoding: 'utf8', env: { ...process.env, HOME: env.base } });
       return { exit: child.status, body: JSON.parse(child.stdout) };
     };
-    const oc = (...a: string[]) => spawnSync(real!, a, { encoding: 'utf8', env: { ...process.env, OPENCLAW_STATE_DIR: state, OPENCLAW_CONFIG_PATH: path.join(state, 'openclaw.json') } });
+    const oc = (...a: string[]) => spawnSync(real!, a, { encoding: 'utf8', env: { ...process.env, HOME: env.base, OPENCLAW_STATE_DIR: state, OPENCLAW_CONFIG_PATH: path.join(state, 'openclaw.json') } });
     const installed = sh('install', ['--apply']);
     assert.equal(installed.exit, 0, JSON.stringify(installed.body));
     const inspect = oc('plugins', 'inspect', 'theangry-skills', '--json');
@@ -501,11 +501,20 @@ test('end to end against the real OpenClaw, in an isolated state directory', { s
     assert.ok(entry, `skill-vault is listed: ${listed.stdout.slice(0, 400)}${listed.stderr.slice(0, 400)}`);
     assert.equal(entry.eligible && entry.modelVisible, true, JSON.stringify(entry));
     const removed = sh('uninstall');
-    assert.equal(removed.body.reason, 'uninstalled', JSON.stringify(removed.body));
+    const link = path.join(state, 'plugin-skills', 'skill-vault');
+    if (await exists(link)) {
+      assert.equal(removed.body.reason, 'uninstalled_with_leftovers', JSON.stringify(removed.body));
+      assert.deepEqual(removed.body.kept, ['openclaw_skill_link_kept']);
+      assert.equal(await fs.readlink(link), path.join(pluginDir(env), 'skills', 'skill-vault'));
+      assert.equal(await fs.stat(link).then(() => true, () => false), false);
+    } else {
+      assert.equal(removed.body.reason, 'uninstalled', JSON.stringify(removed.body));
+    }
     assert.equal(oc('plugins', 'inspect', 'theangry-skills', '--json').status, 1);
     await nothingLeft(env);
     assert.equal(sh('install', ['--apply']).exit, 0, 'a reinstall after an uninstall works');
-    assert.equal(sh('uninstall').body.reason, 'uninstalled');
+    const again = sh('uninstall').body;
+    assert.equal(again.reason, (await exists(link)) ? 'uninstalled_with_leftovers' : 'uninstalled');
   });
 });
 

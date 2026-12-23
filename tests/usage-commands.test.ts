@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { UsageStore, usagePath, type Use } from '../src/gateway/usage.js';
+import { measure } from '../src/gateway/decision-inference.js';
 import { cli } from './fixtures/gateway.js';
 
 const DAY = 86_400_000;
@@ -78,6 +79,23 @@ test('usage clear forgets everything, previewed first', async () => {
     const done = usage(env, 'clear', ['--apply']);
     assert.equal(done.body.forgotten, 3);
     assert.deepEqual(usage(env, 'summary').body.rows, []);
+  });
+});
+
+test('usage clear includes decision measurements and run receipts even with no skill loads', async () => {
+  await withEnv(async (env) => {
+    const store = await UsageStore.openWritable(env.gateway);
+    try {
+      const meter = measure(event => store.measureDecision(event, 'test', Date.now()), 'claude', 2, 'hint')!;
+      meter.count(false, false);
+      meter.report('unavailable', false, false);
+      store.recordRunFinished({ host: 'claude', harness: 'claude-0123456789abcdef', session: null, run: 'test-run' });
+    } finally {
+      store.close();
+    }
+    assert.equal(usage(env, 'clear').body.would_forget, 2);
+    assert.equal(usage(env, 'clear', ['--apply']).body.forgotten, 2);
+    assert.equal(usage(env, 'clear').body.would_forget, 0);
   });
 });
 

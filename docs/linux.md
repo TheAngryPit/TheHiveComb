@@ -1,19 +1,21 @@
 # Linux preview for OpenClaw
 
-Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.4**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
+Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.5**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
 
-The initial test used Ubuntu 24.04 on x86_64 and OpenClaw 2026.12.12. Use Node 26.15.1 or a newer 26.x patch even if the archive lists an older minimum. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
+The initial test used Ubuntu 24.04 on x86_64 and OpenClaw 2026.12.12. Use Node 26.15.1 or a newer 26.x patch. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
+
+Already using beta.4? Follow the [upgrade and recovery steps](upgrade.md) with your existing gateway directory.
 
 ## Verify the download
 
-Download the Linux archive and its adjacent checksum from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.4) into a new directory. Compare the digest with the GitHub release before extraction. Node 26.15.1 or a newer 26.x must be on PATH.
+Download the Linux archive, its checksum, the detached signature and the release public key from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.5) into a new directory. Compare the digest with the GitHub release and [verify the signature](upgrade.md#verify-a-signed-archive) before extraction. Stop if either check fails. Node 26.15.1 or a newer 26.x must be on PATH.
 
 ```sh
 uname -m
 node --version
 openclaw --version
-sha256sum -c thehivecomb-0.1.0-beta.4-linux-x64.tar.gz.sha256 &&
-tar -xzf thehivecomb-0.1.0-beta.4-linux-x64.tar.gz &&
+sha256sum -c thehivecomb-0.1.0-beta.5-linux-x64.tar.gz.sha256 &&
+tar -xzf thehivecomb-0.1.0-beta.5-linux-x64.tar.gz &&
 cd thehivecomb &&
 cat README.txt
 ```
@@ -54,7 +56,7 @@ Confirm `"hint": false`. Use the same state and config environment variables for
 
 In a fresh test session ask **“Use vault_load to load meeting-checklist and tell me its first step.”** Check the tool result for the name and successful status. Then try **“Turn these meeting notes into actions. Sam will send the draft on Friday. The review has no owner yet.”** Record whether the skill loaded and whether the answer kept the review unassigned. With hints off the agent chooses whether to look it up. A plausible answer alone does not establish a load.
 
-For a separate shortcut check, start a fresh turn with `/meeting-checklist` followed by the same notes. Record the OpenClaw version, runtime and whether you used the API or Control UI. Check the gateway’s load record as well as the reply. The model can produce a checklist on its own even when the shortcut fails. On beta.4 the API may prefix the request with a timestamp and miss the shortcut. A later tool call by the model is different from automatic shortcut delivery. The explicit `vault_load` test above works independently.
+For a separate shortcut check, start a fresh turn with `/meeting-checklist` followed by the same notes. Record the OpenClaw version, runtime and whether you used the API or Control UI. Check the gateway’s load record as well as the reply. The model can produce a checklist on its own even when the shortcut fails. Beta.5 recognizes timestamped API shortcuts. A later tool call by the model is different from automatic shortcut delivery. The explicit `vault_load` test above works independently.
 
 ## Remove and report
 
@@ -67,6 +69,6 @@ Stop the isolated OpenClaw process first. Keep the test directory until removal 
 ./bin/thehivecomb v2 gateway stop --gateway-dir "$GATEWAY_DIR" --json
 ```
 
-Review any retained files. OpenClaw may leave a disabled marker and a broken `plugin-skills/skill-vault` link in the test profile after it has loaded the entry skill. Even an empty `kept` list in beta.4 does not rule this out. Inspect it with `readlink "$OPENCLAW_STATE_DIR/plugin-skills/skill-vault"`. Comb leaves host-managed links alone. Do not remove a link used by another installation. The sample vault and test profile remain local. Close this test shell before returning to your normal profile.
+Review any retained files. OpenClaw may leave a disabled marker and a broken `plugin-skills/skill-vault` link in the test profile after it has loaded the entry skill. Check the uninstall report for retained links. Inspect it with `readlink "$OPENCLAW_STATE_DIR/plugin-skills/skill-vault"`. Comb leaves host-managed links alone. Do not remove a link used by another installation. The sample vault and test profile remain local. Close this test shell before returning to your normal profile.
 
 [Send a voluntary beta report](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml). Include OS, architecture, Node and OpenClaw versions, build commit, hints setting, both outcomes and uninstall result. Small libraries are welcome. Omit prompts, paths, tokens, logs and configuration. [Report vulnerabilities privately](https://github.com/TheAngryPit/TheHiveComb/security/advisories/new).

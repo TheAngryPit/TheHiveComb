@@ -21,12 +21,21 @@ export function windowOf(days: number | null, limit: number | null): { days: num
  * nothing. `clear` forgets everything recorded, previewed first.
  */
 export async function usageCommand(options: UsageOptions): Promise<UsageResult> {
-  if (!["summary", "clear"].includes(options.action)) return { status: "blocked", reason: "unknown_action", actions: ["summary", "clear"] };
+  if (!["summary", "clear", "decision-inference"].includes(options.action)) return { status: "blocked", reason: "unknown_action", actions: ["summary", "clear", "decision-inference"] };
   if (options.host !== null && !hostPattern.test(options.host)) return { status: "blocked", reason: "invalid_host" };
   const window = windowOf(options.days, options.limit);
   if (!window) return { status: "blocked", reason: "invalid_window", max_days: maxDays, max_limit: maxLimit };
   const where = { store: usagePath(options.gatewayDir) };
   try {
+    if (options.action === "decision-inference") {
+      if (options.host!==null || options.limit!==null || options.apply) return {status:"blocked",reason:"unexpected_filter"};
+      const store=await UsageStore.openReadOnly(options.gatewayDir);
+      try {
+        const end=Date.now();
+        const decisionInference=store?.decisionInference(end-window.days*86_400_000,end)??null;
+        return {status:"ok",reason:decisionInference?"decision_inference":"no_measurements",decisionInference};
+      } finally { store?.close(); }
+    }
     if (options.action === "summary") {
       const store = await UsageStore.openReadOnly(options.gatewayDir);
       if (!store) return { status: "ok", reason: "no_usage_yet", ...where, window_days: window.days, rows: [] };
@@ -46,7 +55,7 @@ export async function usageCommand(options: UsageOptions): Promise<UsageResult> 
     const store = options.apply ? await UsageStore.openWritable(options.gatewayDir) : await UsageStore.openReadOnly(options.gatewayDir);
     if (!store) return { status: "ok", reason: "nothing_to_clear", ...where, rows: 0 };
     try {
-      if (!options.apply) return { status: "preview", reason: "nothing_changed", ...where, would_forget: store.count(), note: "Run again with --apply to forget these." };
+      if (!options.apply) return { status: "preview", reason: "nothing_changed", ...where, would_forget: store.clearCount(), note: "Run again with --apply to forget all usage, hints, skill changes, activations, run receipts and decision measurements." };
       return { status: "ok", reason: "usage_cleared", ...where, forgotten: store.clear() };
     } finally {
       store.close();

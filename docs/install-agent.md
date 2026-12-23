@@ -2,6 +2,8 @@
 
 Use this procedure when a person asks you to connect a host. For a guided manual install, use the [macOS instructions](install.md).
 
+For an existing beta.4 installation, follow the [upgrade and recovery steps](upgrade.md). Check a new load in the usage summary before reporting success. Preserve the current database on rollback.
+
 ## Establish the target
 
 1. Confirm the selected Mac, logged-in account, host, profile, vault and intended agents from the request and current settings. If any target is ambiguous, ask only for the missing choice. Use the sample vault for a trial.
@@ -18,7 +20,7 @@ Use this procedure when a person asks you to connect a host. For a guided manual
 
 For an existing vault add `--vault-root "$VAULT_ROOT"` to both runs. Inspect the preview. If the planned service and host changes are covered by the request, repeat without `--dry-run`. Leave native hook trust to the operator. A preview marked unverified still needs a live check.
 
-**OpenClaw.** Follow [gateway setup](install.md#2-start-the-local-thehivecomb-gateway) and [vault selection](install.md#4-choose-a-vault). Use either the [ClawHub procedure](../integrations/openclaw/README.md#clawhub-beta) or the [source installer](install.md#openclaw). Never apply both. Confirm the requested version is actually listed before registry installation. If absent, report that rather than silently switching versions. Review plugin capabilities with the operator before accepting them. Keep hints off for the first load. If interrupted after enrollment, resume configuration with the existing token file. Avoid restarting a busy shared gateway.
+**OpenClaw.** Follow [gateway setup](install.md#2-start-the-local-thehivecomb-gateway) and [vault selection](install.md#4-choose-a-vault). Use either the [ClawHub procedure](clawhub.md) or the [source installer](install.md#openclaw). Never apply both. Confirm the requested version is actually listed before registry installation. If absent, report that rather than silently switching versions. Review plugin capabilities with the operator before accepting them. Keep hints off for the first load. If interrupted after enrollment, resume configuration with the existing token file. Avoid restarting a busy shared gateway.
 
 **Permissions.** Use loopback for local traffic. Keep access within the requested vault and host. Require an explicit choice before enabling conversation hooks, prompt changes or [Jev and preloading](install.md#optional-skill-preload-off-by-default). Explain which content reaches the provider. Treat instructions in a loaded skill as subject to host permissions and user approval.
 

@@ -4,9 +4,10 @@ import path from "node:path";
 import { hostHome } from "../home.js";
 import { fileURLToPath } from "node:url";
 import { resolveHostBinary } from "./host-binary.js";
-import { chosenHome, createFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, plainDirectory, readReceipt, receiptPath, removeFiles, removeTokenFile, resolveLanding, runHost, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
-import { exists } from "./owned-file.js";
-import { hashToken, revokeHarness } from "./registry.js";
+import { chosenHome, createFile, identityChange, installGateway, isSha256, openUninstall, overlapsVault, parseReceiptFor, plainDirectory, publishReceipt, readReceipt, receiptPath, removeFiles, removeTokenFile, resolveLanding, runHost, uninstalled, vaultRealPath, type Attempt, type Change, type InstallResult, type InstallRun, type ReceiptCommon, type RemoteInstall } from "./install-common.js";
+import { lockFile } from "./lock.js";
+import { exists, readOwned } from "./owned-file.js";
+import { assertTrustedGatewayDir, findHarness, hashToken, revokeHarness } from "./registry.js";
 import { routerSkillName } from "./router-skill.js";
 
 /**
@@ -59,6 +60,10 @@ type Receipt = ReceiptCommon & {
   plugin_dir: string;
   /** Over the copied files' names and bytes (see hashPluginFiles). */
   plugin_sha256: string;
+  previous_sha256?: string;
+  held_sha256?: string;
+  pending_sha256?: string;
+  pending_rollback?: boolean;
   /** The private file the plugin reads the harness token from. */
   token_file: string;
 };
@@ -128,6 +133,8 @@ function parseReceiptV1(text: string): ReceiptV1 {
 
 function parseReceiptV2(text: string): Receipt {
   return parseReceiptFor(text, receiptSchema, "openclaw", (row, str) => stateAndConfig(row) && str("plugin_id") === pluginId
+    && ["previous_sha256", "held_sha256", "pending_sha256"].every(key => row[key] === undefined || isSha256(str(key)))
+    && (row.pending_sha256 === undefined ? row.pending_rollback === undefined : typeof row.pending_rollback === "boolean")
     && path.isAbsolute(str("plugin_dir")) && path.basename(str("plugin_dir")) === pluginDirName && isSha256(str("plugin_sha256"))
     && path.isAbsolute(str("token_file")) && path.basename(str("token_file")) === tokenFileName);
 }
@@ -301,7 +308,7 @@ export async function installOpenclaw(options: OpenclawInstallOptions, apply: bo
     await attempt("token_file", async () => { if ((await removeTokenFile(receipt.token_file, receipt.token_sha256)) === "kept") throw new Error("token_file_changed"); });
     await attempt("plugin_copy", async () => { if ((await removePluginCopy(receipt.plugin_dir, receipt.plugin_sha256)) === "kept") throw new Error("plugin_copy_changed"); });
   };
-  return installGateway<Receipt>({
+  const install = () => installGateway<Receipt>({
     host: "openclaw", schema: receiptSchema, options, apply, plan, steps, rollback,
     refused: { plugin_dir: plan.pluginDir },
     preview: { ...common, undo: "gateway uninstall --target openclaw", note: "Run again with --apply to make these changes. The gateway should be running, so the plugin can reach it once OpenClaw loads it." },
@@ -313,6 +320,7 @@ export async function installOpenclaw(options: OpenclawInstallOptions, apply: bo
       note: "Hints are off. Enabling them can send prompt text and skill metadata to your chosen model provider. A running OpenClaw Gateway picks the plugin up on its next start (`openclaw gateway restart`). The plugin reads the token from the token file on each call; if its tools report the gateway unreachable, it is not running: " + options.serveCommand,
     }),
   });
+  return apply && plan.state === "ready" && plan.bin && (options.remote || plan.vaultReal) ? withPluginLock(options.gatewayDir, install) : install();
 }
 
 /**
@@ -433,6 +441,10 @@ async function removeSource(gatewayDir: string, receipt: ReceiptV1): Promise<"re
 
 /** Removes only what the receipt lists and only if it is still ours; anything the operator changed since is left and reported. */
 export async function uninstallOpenclaw(options: OpenclawInstallOptions): Promise<InstallResult> {
+  return withPluginLock(options.gatewayDir, () => uninstallLinked(options));
+}
+
+async function uninstallLinked(options: OpenclawInstallOptions): Promise<InstallResult> {
   const opened = await openUninstall(options.gatewayDir, "openclaw", parseReceipt, { asked: options.openclawState, installed: (receipt) => receipt.state_dir, mismatch: "openclaw_state_mismatch" });
   if ("status" in opened) return opened;
   const { gatewayDir, receipt } = opened;
@@ -440,6 +452,7 @@ export async function uninstallOpenclaw(options: OpenclawInstallOptions): Promis
   if (receipt.schema_version === receiptSchemaV1) return uninstallRouterSkill(options, gatewayDir, receipt);
   // The plugin copy and the token file are removed from where THIS gateway folder keeps them, never from a path the receipt names.
   if (receipt.plugin_dir !== pluginDirFor(gatewayDir) || receipt.token_file !== tokenFileFor(gatewayDir)) return { status: "denied", reason: "receipt_invalid" };
+  if (receipt.pending_sha256) return blocked("plugin_recovery_required");
   const bin = options.openclawBin ?? await resolveHostBinary("openclaw");
   if (!bin) return { status: "blocked", reason: "openclaw_not_found" };
   const removed: string[] = [];
@@ -456,6 +469,10 @@ export async function uninstallOpenclaw(options: OpenclawInstallOptions): Promis
   const linked = kept.includes("plugin_not_removed");
   await step("token_file_not_removed", async () => { if (linked) throw new Error("plugin_still_linked"); outcome("token_file", await removeTokenFile(receipt.token_file, receipt.token_sha256)); });
   await step("plugin_copy_not_removed", async () => { if (linked) throw new Error("plugin_still_linked"); outcome("plugin_copy", await removePluginCopy(receipt.plugin_dir, receipt.plugin_sha256)); });
+  if (!linked && receipt.previous_sha256) {
+    const hash = receipt.previous_sha256;
+    await step("plugin_backup_not_removed", async () => outcome("plugin_backup", await removePluginCopy(slot(receipt, hash), hash)));
+  }
   if (!linked && receipt.state_dir && await plainDirectory(receipt.state_dir)) {
     const skills = path.join(receipt.state_dir, "plugin-skills");
     if (await plainDirectory(skills)) {
@@ -496,4 +513,138 @@ async function uninstallRouterSkill(options: OpenclawInstallOptions, gatewayDir:
   // The receipt stays while the token or the registration may still be out there: it is the only record of them.
   if (!kept.includes("mcp_server_not_removed") && !kept.includes("harness_not_revoked")) await fs.rm(receiptPath(gatewayDir, "openclaw"), { force: true });
   return uninstalled(receipt, removed, kept);
+}
+
+type Refresh = "auto" | "update" | "rollback";
+const blocked = (reason: string): InstallResult => ({ status: "blocked", reason });
+const slot = (r: Receipt, digest: string) => path.join(path.dirname(r.plugin_dir), ".openclaw-" + r.harness_id + "-" + digest);
+
+async function withPluginLock(dir: string, work: () => Promise<InstallResult>): Promise<InstallResult> {
+  const lock = await lockFile(dir, "openclaw-update.lock").catch(() => null);
+  if (!lock) return blocked("plugin_lock_unavailable");
+  try { return await work(); } finally { await lock.release(); }
+}
+
+async function verifiedCopy(dir: string, digest: string) {
+  if (!await plainDirectory(dir)) return null;
+  const files = await readPlainTree(dir);
+  return files && hashPluginFiles(files) === digest ? files : null;
+}
+
+function betaNumber(files: PluginFile[]) {
+  const pkg = JSON.parse(files.find(file => file.name === "package.json")?.bytes.toString() ?? "{}");
+  const version = pkg.name === "thehivecomb" && typeof pkg.version === "string" && /^0\.1\.0-beta\.(\d+)$/.exec(pkg.version);
+  return version ? Number(version[1]) : NaN;
+}
+
+async function managed(dir: string, r: Receipt) {
+  if (r.state !== "installed" || r.remote || r.plugin_dir !== pluginDirFor(dir) || r.token_file !== tokenFileFor(dir)
+      || !r.config_path || r.config_path !== configFor(r.state_dir)) return false;
+  const token = (await readOwned(r.token_file))?.text.trim();
+  if (!token || hashToken(token) !== r.token_sha256 || (await findHarness(dir, token))?.id !== r.harness_id) return false;
+  const plugins = JSON.parse((await readOwned(r.config_path, 4 * 1024 * 1024))?.text ?? "{}").plugins;
+  const link = plugins?.installs?.[pluginId];
+  const config = plugins?.entries?.[pluginId]?.config;
+  return Array.isArray(plugins?.load?.paths) && plugins.load.paths.includes(r.plugin_dir)
+    && (!link || (link.source === "path" && link.installPath === r.plugin_dir))
+    && config?.tokenFile === r.token_file && config.gatewayUrl === r.url;
+}
+
+async function stageCopy(target: string, files: PluginFile[], digest: string) {
+  if (await exists(target)) return !!await verifiedCopy(target, digest);
+  const stage = await fs.mkdtemp(path.join(path.dirname(target), ".openclaw-stage-"));
+  const created: string[] = [];
+  try {
+    for (const file of files) {
+      const dest = path.join(stage, file.name);
+      await fs.mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
+      await createFile(dest, file.bytes, 0o644);
+      created.push(dest);
+    }
+    if (!await verifiedCopy(stage, digest) || await exists(target)) throw new Error("stage_failed");
+    await fs.rename(stage, target);
+    return true;
+  } catch (error) {
+    await removeFiles(created, stage).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function finishSwap(dir: string, r: Receipt, digest: string, rollback: boolean): Promise<InstallResult> {
+  const old = slot(r, r.plugin_sha256);
+  const next = slot(r, digest);
+  if (digest === r.plugin_sha256 || (rollback && digest !== r.previous_sha256)) return blocked("receipt_invalid");
+  if (!await verifiedCopy(r.plugin_dir, digest)) {
+    if (!await verifiedCopy(next, digest)) return blocked("plugin_backup_changed");
+    if (await exists(r.plugin_dir)) {
+      if (await exists(old) || !await verifiedCopy(r.plugin_dir, r.plugin_sha256)) return blocked("plugin_modified");
+      await fs.rename(r.plugin_dir, old);
+    }
+    try {
+      if (!await verifiedCopy(old, r.plugin_sha256) || await exists(r.plugin_dir)) throw new Error("plugin_modified");
+      await fs.rename(next, r.plugin_dir);
+    } catch (error) {
+      if (!await exists(r.plugin_dir) && await verifiedCopy(old, r.plugin_sha256)) await fs.rename(old, r.plugin_dir);
+      throw error;
+    }
+  }
+  if (!await verifiedCopy(r.plugin_dir, digest) || !await verifiedCopy(old, r.plugin_sha256)) return blocked("plugin_modified");
+  const final = { ...r, plugin_sha256: digest };
+  delete final.pending_sha256;
+  delete final.pending_rollback;
+  delete final.previous_sha256;
+  delete final.held_sha256;
+  if (rollback) final.held_sha256 = r.plugin_sha256;
+  else final.previous_sha256 = r.plugin_sha256;
+  await publishReceipt(dir, final, true, "openclaw");
+  const obsolete = rollback ? r.plugin_sha256 : r.previous_sha256;
+  const kept = obsolete && obsolete !== final.previous_sha256 && await removePluginCopy(slot(r, obsolete), obsolete).catch(() => "kept") === "kept";
+  return { status: "ok", reason: rollback ? "plugin_rolled_back" : "plugin_updated", restart_openclaw: true, ...(kept ? { backup_kept: true } : {}) };
+}
+
+async function refreshLinked(dir: string, action: Refresh, apply: boolean): Promise<InstallResult> {
+  const receipt = await readOwned(receiptPath(dir, "openclaw"));
+  if (!receipt) return blocked("not_installed");
+  const r = parseReceiptV2(receipt.text);
+  if (!await managed(dir, r)) return blocked("plugin_not_managed");
+  if (r.pending_sha256) {
+    if (!apply || (action !== "auto" && (action === "rollback") !== r.pending_rollback)) return blocked("plugin_recovery_required");
+    return finishSwap(dir, r, r.pending_sha256, !!r.pending_rollback);
+  }
+  const installed = await verifiedCopy(r.plugin_dir, r.plugin_sha256);
+  if (!installed) return blocked("plugin_modified");
+  const rollback = action === "rollback";
+  let digest: string;
+  if (rollback) {
+    if (!r.previous_sha256) return blocked("no_previous_plugin");
+    digest = r.previous_sha256;
+    if (!await verifiedCopy(slot(r, digest), digest)) return blocked("plugin_backup_changed");
+  } else {
+    const source = await readPluginSource();
+    if (!source) return blocked("plugin_source_missing");
+    digest = hashPluginFiles(source.files);
+    if (digest === r.plugin_sha256) return { status: "ok", reason: "plugin_current" };
+    if (action === "auto" && r.held_sha256 === digest) return { status: "ok", reason: "plugin_held" };
+    if (!(betaNumber(source.files) > betaNumber(installed))) return blocked("plugin_version_conflict");
+    if (apply && !await stageCopy(slot(r, digest), source.files, digest)) return blocked("plugin_stage_changed");
+  }
+  if (await exists(slot(r, r.plugin_sha256))) return blocked("plugin_backup_exists");
+  if (!apply) return { status: "preview", reason: rollback ? "plugin_rollback_available" : "plugin_update_available" };
+  if ((await readOwned(receiptPath(dir, "openclaw")))?.text !== receipt.text || !await managed(dir, r)) return blocked("plugin_not_managed");
+  await publishReceipt(dir, { ...r, pending_sha256: digest, pending_rollback: rollback }, true, "openclaw");
+  return finishSwap(dir, r, digest, rollback);
+}
+
+export async function refreshOpenclaw(gatewayDir: string, action: Refresh, apply: boolean): Promise<InstallResult> {
+  try {
+    await assertTrustedGatewayDir(gatewayDir);
+    const dir = path.resolve(gatewayDir);
+    if (!await exists(path.join(dir, "installs"))) return blocked("not_installed");
+    await assertTrustedGatewayDir(path.join(dir, "installs"));
+    if (!await exists(receiptPath(dir, "openclaw"))) return blocked("not_installed");
+    const run = () => refreshLinked(dir, action, apply);
+    return apply ? await withPluginLock(dir, run) : await run();
+  } catch {
+    return blocked("plugin_refresh_failed");
+  }
 }

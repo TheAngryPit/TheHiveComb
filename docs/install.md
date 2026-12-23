@@ -8,7 +8,7 @@ The MCP server and plugin use the ID `theangry-skills`, the router skill is `the
 
 | If you use… | First step | What to expect |
 | --- | --- | --- |
-| OpenClaw with ClawHub | [Build](#1-get-the-code-and-build), [start the gateway](#2-start-the-local-thehivecomb-gateway) and [choose a vault](#4-choose-a-vault), then follow the [plugin guide](../integrations/openclaw/README.md#clawhub-beta). | ClawHub supplies the plugin. The gateway runs on your Mac. |
+| OpenClaw with ClawHub | [Build](#1-get-the-code-and-build), [start the gateway](#2-start-the-local-thehivecomb-gateway) and [choose a vault](#4-choose-a-vault), then follow the [plugin guide](clawhub.md). | ClawHub supplies the plugin. The gateway runs on your Mac. |
 | OpenClaw without ClawHub | Follow steps 1, 2 and 4, then [install from your checkout](#openclaw). | You manage the installed plugin locally. |
 | Claude Code or Codex | Build once, then [preview setup](#fast-path-one-command). | Choose one host or connect both. |
 
@@ -77,8 +77,10 @@ rustup target add wasm32-unknown-unknown
 
 The packaged CLI runs the embedded WebAssembly module with Node. Users of the built package do not need Cargo.
 
+For beta.5, build the release tag below. Keep this guide open. The checkout includes older install examples for ClawHub and Linux. Follow the [current ClawHub steps](clawhub.md) or [Linux guide](linux.md) instead.
+
 ```sh
-git clone https://github.com/TheAngryPit/TheHiveComb.git &&
+git clone --branch v0.1.0-beta.5 https://github.com/TheAngryPit/TheHiveComb.git &&
 cd TheHiveComb &&
 npm ci --ignore-scripts && npm run build
 ```
@@ -175,7 +177,7 @@ Uninstall removes the hook entry it added only if it is unchanged and unambiguou
 
 ### OpenClaw
 
-**Choose one installation path.** For ClawHub, complete steps 1, 2 and 4, then follow the separate [ClawHub beta setup](../integrations/openclaw/README.md#clawhub-beta). It is available once the beta is listed. Do not also run the local installer below: both copies use the same plugin ID. Keep an existing local installation on its current path. For removal, follow [Remove the ClawHub plugin](../integrations/openclaw/README.md#remove-the-clawhub-plugin), including revoking its enrollment; the local uninstall command below does not remove that installation.
+**Choose one installation path.** For ClawHub, complete steps 1, 2 and 4, then follow the separate [ClawHub beta setup](clawhub.md). Do not also run the local installer below: both copies use the same plugin ID. Keep an existing local installation on its current path. For removal, follow [Remove the ClawHub plugin](../integrations/openclaw/README.md#remove-the-clawhub-plugin), including revoking its enrollment; the local uninstall command below does not remove that installation.
 
 Run this on the Mac that runs your OpenClaw Gateway. If you haven’t set one up, follow [OpenClaw’s Getting Started guide](https://docs.openclaw.ai/start/getting-started). To get a local Gateway running without signing in to a model provider, run one command; add a provider later:
 
@@ -297,13 +299,14 @@ This read-only report counts OpenClaw turns marked `user`. Change `--host` to `c
 | Question | Count or calculation |
 | --- | --- |
 | How often did the agent get a search suggestion? | `actions.search / decisions` |
-| How often did any skill load after a single suggestion? | `loads_by_action.hint / actions.hint` |
 | How often did the suggested skill itself load? | `outcomes.followed / actions.hint` |
 | How much activity is covered? | `observed_ms` is the elapsed time between the first and last matching decisions. `with_agent` counts those with a recorded agent. |
 
-An absent counter is zero. A zero denominator means there is no rate to report. `skipped` counts turns without a decision and is excluded from all three rates. The window you requested can be longer than the activity it contains.
+An absent counter is zero. A zero denominator means there is no rate to report. `skipped` counts turns without a decision and is excluded from both rates. The window you requested can be longer than the activity it contains.
 
-The gateway can match one vault load or reported native read to a decision within 15 minutes. A load can be attributed to an earlier suggestion for the same skill. These figures measure follow-through. They cannot tell you whether the skill helped or the task succeeded.
+Beta.5 credits the most recent unmatched hint for a delivered vault load within 15 minutes. The skill and revision must match, along with the host, enrollment, agent, session and recipient. A native read or a different skill does not settle the hint. A credited load cannot establish that the agent followed the instructions or completed the task.
+
+The optional decision measurement preview can omit requests to a separately configured predictor and loads from hosts without decisions in the reporting window. Use provider records for billing.
 
 ## Optional: skill preload (off by default)
 
@@ -346,7 +349,7 @@ The local history distinguishes automatic preload, explicit OpenClaw shortcut de
 
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 
-The usage store moves to schema 7 the first time this build opens it. A build from before receipts then refuses it (`usage_store_version`) until the store is migrated back; keep a copy of `usage.sqlite` first if you may return to the older build.
+If you already use beta.4, the gateway adds optional fields on first write. [Update or roll back](upgrade.md) with the same vault, enrollments and usage history.
 
 ## Send feedback
 

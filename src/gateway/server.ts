@@ -1,3 +1,5 @@
+import { randomBytes, createHmac } from "node:crypto";
+import { measure, type DecisionObserver } from "./decision-inference.js";
 import { isDeepStrictEqual } from "node:util";
 import { shortcutName } from "../vault/skill-name.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -13,10 +15,10 @@ import { readStore } from "../vault/type-store.js";
 import { readLedger } from "../pins/ledger.js";
 import { listCap } from "../vault/mcp-skills.js";
 import { randomUUID } from "node:crypto";
-import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger } from "./usage.js";
+import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger, type Use } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
-import { PreloadRouting, preloadAnswer, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
+import { PreloadRouting, preloadAnswer, preloadBodyChars, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill, VaultSkill } from "../vault/skills.js";
 
@@ -128,7 +130,18 @@ export const skillChangedMethod = "theangryskills/skill_changed";
 const isSkillChanged = (message: unknown) => typeof message === "object" && message !== null && (message as { method?: unknown }).method === skillChangedMethod;
 export const skillReadMethod = "theangryskills/skill_read";
 const plain = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {});
+const deliveryContext = (row: Record<string, unknown>) => {
+  const context = runIdOf(row.context_id);
+  const delegate = runIdOf(row.delegate_id);
+  if ((row.context_id !== undefined && !context) || (row.delegate_id !== undefined && !delegate)) return null;
+  return JSON.stringify([context, delegate]);
+};
+const recipientOf = (harness: string, context: string | null) =>
+  context && context !== "[null,null]" ? createHmac("sha256", harness).update(context).digest("hex") : null;
+const deliveryKey = (agent: string | null, session: string | null | undefined, run: string | null | undefined, context: string | null) =>
+  context && (session || run) ? JSON.stringify([agent, session, session ? null : run, context]) : null;
 const correlation = (row: Record<string, unknown>) => ({
+  context: deliveryContext(row),
   session: runIdOf(row.session_id) ?? null,
   run: runIdOf(row.run) ?? null,
   toolCall: runIdOf(row["claudecode/toolUseId"]) ?? runIdOf(row.tool_call_id) ?? null,
@@ -137,15 +150,22 @@ const unknownRevision = { revision: null, revisionStatus: "unknown" } as const;
 
 const personStarted = (trigger: HintTrigger | null) => trigger === null || trigger === "user" || trigger === "manual";
 const preloadHosts = new Set(["claude", "openclaw", "codex"]);
-type Receipt = ReturnType<typeof correlation> & { evidence: Promise<Awaited<ReturnType<OwnerVault["revisionEvidence"]>>>; skill: VaultSkill; host: string; harness: string; agent: string | null; source: ActivationSource; run: string | null; toolCall: string | null };
+type Receipt = ReturnType<typeof correlation> & { evidence: Promise<Awaited<ReturnType<OwnerVault["revisionEvidence"]>>>; skill: VaultSkill; host: string; harness: string; agent: string | null; source: ActivationSource; run: string | null; toolCall: string | null; use?: Use };
 
 export type Gateway = { server: Server; port: number; close(): Promise<void> };
 
-export async function startGateway(options: { gatewayDir: string; port: number }): Promise<Gateway> {
+export async function startGateway(options: { decisionOrigin?: import("./decision-export.js").DecisionOrigin; observe?: DecisionObserver; gatewayDir: string; port: number }): Promise<Gateway> {
+  const usage = usageRecorder(options.gatewayDir);
+  const origin = options.decisionOrigin;
+  const observe: DecisionObserver | undefined = origin ? event => {
+    usage.measureDecision(event,origin);
+    options.observe?.(event);
+  } : options.observe;
+  const salt = options.observe ? randomBytes(32) : null;
+  const slot = (harness: string, agent: string | null) => salt && agent ? createHmac("sha256", salt).update(JSON.stringify([harness, agent])).digest("hex").slice(0, 24) : null;
   const enqueue = serialQueue();
   const hintLimit = hintLimiter();
   const vaults = new Map<string, OwnerVault>();
-  const usage = usageRecorder(options.gatewayDir);
   const routing = new PreloadRouting();
   const preloadedSkills = preloadedLedger();
 
@@ -161,11 +181,14 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       void delivery.then(async (delivered) => {
         for (const receipt of receipts) {
           const evidence = await receipt.evidence;
-          if (receipt.source === "preload" && delivered) preloadedSkills.note(receipt.harness, receipt.session ?? receipt.run, receipt.skill.folder, evidence.revision);
+          const loaded = receipt.source === "preload" || (receipt.host === "openclaw" && (receipt.source === "vault_load" || receipt.source === "shortcut"));
+          if (loaded && delivered) {
+            preloadedSkills.note(receipt.harness, deliveryKey(receipt.agent, receipt.session, receipt.run, receipt.context), receipt.skill.folder, evidence.revision);
+          }
           usage.recordActivation({
-            host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, ...evidence, session: receipt.session, source: receipt.source, delivered,
-            run: receipt.run, toolCall: receipt.toolCall, activation: randomUUID(),
-          });
+            recipientHash: recipientOf(receipt.harness, receipt.context), host: receipt.host, harness: receipt.harness, agent: receipt.agent, folder: receipt.skill.folder, ...evidence, session: receipt.session, source: receipt.source, delivered,
+            run: receipt.context === null ? null : receipt.run, toolCall: receipt.toolCall, activation: randomUUID(),
+          }, receipt.use);
         }
       }).catch(() => undefined);
     }
@@ -217,20 +240,21 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const allow = view === null ? scoped : narrow(scoped ?? everything, view);
       const agent = agentOf(carriedParams);
       const trigger = triggerOf(carriedParams);
+      const stillAuthorized = async () => {
+        const latest = await findHarness(options.gatewayDir, token);
+        if (!latest || latest.id !== current.id || latest.host !== current.host || latest.vault_root !== current.vault_root) return false;
+        const next = await readScope(options.gatewayDir, current.id).catch(() => undefined);
+        return scope !== undefined && isDeepStrictEqual(scope, next);
+      };
       if (isHint(message)) {
-        await vault.refresh();
+        await vault.refreshForDecision();
+        if (!await stillAuthorized()) return revoked;
         const skillOf = (name: string) => { const found = vault.byName(name, allow); return "skill" in found ? found.skill : null; };
         const visible = vault.all().filter(allow ?? everything);
         const snapshot = new Map(visible.map(skill => [skill.folder, skill.handle]));
         const categories = new Map(visible.map(skill => [skill.folder, skill.category.category]));
         const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
-        const stillAuthorized = async () => {
-          const latest = await findHarness(options.gatewayDir, token);
-          if (!latest || latest.id !== current.id || latest.host !== current.host || latest.vault_root !== current.vault_root) return false;
-          const next = await readScope(options.gatewayDir, current.id).catch(() => undefined);
-          return scope !== undefined && isDeepStrictEqual(scope, next);
-        };
-        return { [hintWork]: { generation: JSON.stringify([...snapshot]), unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, vault, skillOf } };
+        return { [hintWork]: { generation: JSON.stringify([...snapshot]), unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, ...correlation(plain(carriedParams)), vault, skillOf } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -242,11 +266,12 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         };
         const action = row.action;
         if (action !== "hint" && action !== "search" && action !== "quiet" && action !== "skipped") return { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "action_required" } };
+        if (observe) measure(observe, current.host, null, "native", slot(current.id, agent))?.report(action === "hint" ? "selected" : action, null, null, typeof row.calls === "number" ? row.calls : undefined);
         usage.recordHint({
           host: current.host, harness: current.id, agent, rubric: typeof row.rubric_version === "string" ? row.rubric_version : "unknown", model: typeof row.model === "string" ? row.model : null,
           action, folder: folderOf(row.skill), leads: [...(Array.isArray(row.leads) ? row.leads : []), row.rival].map(folderOf).filter((f): f is string => Boolean(f)),
           why: typeof row.why === "string" ? row.why : null, signals: row.signals, calls: typeof row.calls === "number" ? row.calls : undefined,
-          ms: typeof row.ms === "number" ? row.ms : undefined, trigger,
+          ms: typeof row.ms === "number" ? row.ms : undefined, trigger, session: correlation(row).session,
         });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok" } };
       }
@@ -263,7 +288,6 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         await vault.refresh();
         const found = typeof name === "string" ? vault.byName(name, allow) : null;
         if (!found || !("skill" in found)) return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: false } };
-        usage.record({ host: current.host, harness: current.id, agent, folder: found.skill.folder, hash: found.skill.hash, op: "native_read" });
         receipts.push({ evidence: Promise.resolve(unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", ...correlation(row) });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: true } };
       }
@@ -287,15 +311,23 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const ranking = listing || searching ? await usage.rank(current.id) : noRanking;
       // skills/list order: the pins of its kind of harness (pins are kept per skills folder, so per host), then this harness's decayed use; an unreadable ledger only loses the pin order
       const hot = listing ? [...new Set([...await readLedger(options.gatewayDir, current.host).then((ledger) => [...ledger?.links.keys() ?? []].sort(), () => []), ...ranking.order.slice(0, listCap)])] : [];
+      const uses: VaultUse[] = [];
       const onUse = (use: VaultUse) => {
         const shortcut = current.host === "openclaw" && use.op === "load" && view && view !== "invalid" && view.userInvocable;
         const preloadLoad = current.host === "openclaw" && use.op === "load" && plain(plain(carriedParams)._meta).preload === true;
-        if (!shortcut && !preloadLoad) usage.record({ host: current.host, harness: current.id, agent, ...use });
+        if (use.op !== "load") usage.record({ host: current.host, harness: current.id, agent, ...use });
         if (use.op !== "load") return;
         const found = vault.byName(use.folder);
-        if ("skill" in found) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : preloadLoad ? "preload" : "vault_load", ...correlation(plain(plain(carriedParams)._meta)) });
+        if ("skill" in found && (!preloadLoad || found.skill.body.toString("utf8").length <= preloadBodyChars)) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : preloadLoad ? "preload" : "vault_load", use: shortcut || preloadLoad ? undefined : { host: current.host, harness: current.id, agent, ...use }, ...correlation(plain(plain(carriedParams)._meta)) });
       };
-      const vaultReply = await handleVaultMcp(message, vault, onUse, { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
+      const vaultReply = await handleVaultMcp(message, vault, use => uses.push(use), { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
+      for (const use of uses) if (use.op === "load") onUse(use);
+      for (const receipt of receipts) await receipt.evidence;
+      if ((uses.length || method === "resources/read" || method === "skills/get") && !await stillAuthorized()) {
+        receipts.length = 0;
+        return revoked;
+      }
+      for (const use of uses) if (use.op !== "load") onUse(use);
       if (method === "theangryskills/library" && current.host === "openclaw" && vaultReply && typeof vaultReply === "object" && "result" in vaultReply) {
         return { ...vaultReply, result: { ...plain(vaultReply.result), openclaw_selection_only: true } };
       }
@@ -306,12 +338,13 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
       const shortcut = personStarted(work.trigger) && calls ? shortcutName(firstWord) : undefined;
       if (calls && shortcut && work.skillOf(shortcut)) {
+        measure(observe, work.host, work.skills.length, "shortcut", slot(work.harness, work.agent))?.report("selected", false, false);
         const text = `Use the requested skill if already loaded. Otherwise call ${calls.load(shortcut)} and follow its instructions. If unavailable, tell the user.`;
         return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "hint", why: "shortcut", skill: shortcut, text } });
       }
@@ -321,30 +354,60 @@ export async function startGateway(options: { gatewayDir: string; port: number }
       const release = hintLimit.take(work.harness);
       if (!release) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "hint_busy" } });
       let result;
+      let verifiedRevision: string | null = null;
       const started = Date.now();
       try {
         const folders = new Map(work.skills.map((skill) => [skill.name, skill.folder]));
         let remember: (() => void) | undefined;
+        const context = deliveryContext(plain(params));
+        const selectionOnly = work.host === "openclaw" && request.selectionOnly;
+        const seen = selectionOnly ? undefined : request.seen;
+        const preloadMeter = measure(observe, work.host, work.skills.length, "preload", slot(work.harness, work.agent));
         const preloaded = preloadHosts.has(work.host) && personStarted(work.trigger) && !request.preloadSkip
           && (work.host !== "codex" || request.preloadAuto === true)
           ? await runPreload({
-            host: work.host, gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen: request.seen, signal: AbortSignal.timeout(preloadBudgetMs),
+            count: preloadMeter?.count,
+            host: work.host, gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen, signal: AbortSignal.timeout(preloadBudgetMs),
             stage: commit => { remember = commit; }, routing, scope: JSON.stringify([work.harness, work.agent, work.generation, request.previous, request.seen]),
+            companionLoad: (name) => {
+              const skill = work.skillOf(folders.get(name) ?? "");
+              if (!skill?.resources.length) return;
+              return calls?.loadHandle(skill.handle) ?? `vault_load ${JSON.stringify({ handle: skill.handle })}`;
+            },
             bodyOf: (name) => work.skillOf(folders.get(name) ?? "")?.body.toString("utf8") ?? null,
           })
           : null;
         const chosen = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
         const changed = () => send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "skill_changed" } });
         const evidence = chosen ? await work.vault.revisionEvidence(chosen).catch(() => unknownRevision) : unknownRevision;
-        if (preloaded?.status === "preload" && (!chosen || !await work.unchanged(chosen))) return changed();
-        const repeated = chosen !== null && preloadedSkills.has(work.harness, request.session ?? request.run, chosen.folder, evidence.revision);
+        if (preloaded?.status === "preload" && (!chosen || !await work.unchanged(chosen))) {
+          preloadMeter?.report("unavailable", !!preloaded.cached, false);
+          return changed();
+        }
+        const repeated = chosen !== null && (!selectionOnly || request.seen?.loaded.includes(chosen.name)) && preloadedSkills.has(work.harness, deliveryKey(work.agent, request.session, request.run, context), chosen.folder, evidence.revision);
+        if (preloaded) {
+          const suppressed = repeated || (preloaded.status === "no" && preloaded.why === "already_seen");
+          preloadMeter?.report(preloaded.status === "error" ? "unavailable" : preloaded.status === "preload" && !suppressed ? "selected" : "quiet",
+            preloaded.status === "error" ? null : !!preloaded.cached, false, undefined, suppressed,
+            preloaded.status !== "error" && preloaded.p_fit !== null, preloaded.status === "error" && preloaded.reason === "timed_out");
+        }
         const skill = repeated ? null : chosen;
         if (preloaded !== null && !await work.stillAuthorized()) return denied(response, 401, "token_required");
         if (preloaded !== null) {
+          if (preloaded.status === "preload" && skill && preloaded.text === null) {
+            await recordPreload(options.gatewayDir, { status: "no", why: "preload_reference", p_fit: preloaded.p_fit, p_pick: preloaded.p_pick }, { harness: work.harness, message: request.message, ms: Date.now() - started });
+            if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
+            const load = calls?.loadHandle(skill.handle) ?? `vault_load ${JSON.stringify({ handle: skill.handle })}`;
+            const text = selectionOnly ? null : `Call ${load} to read the full procedure before acting. If unavailable, stop and report it.`;
+            return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: {
+              ...preloadAnswer(preloaded), why: "preload_reference", handle: skill.handle, text, ...(selectionOnly ? { selection_only: true } : {}),
+            } });
+          }
           const final: PreloadOutcome = preloaded.status !== "preload" || skill ? preloaded
             : repeated ? { status: "no", why: "already_preloaded", p_fit: preloaded.p_fit, p_pick: preloaded.p_pick }
               : { status: "error", reason: "skill_unreadable" };
           await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
+          if (selectionOnly && repeated) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: "already_preloaded", text: null } });
           if (work.host === "codex" && final.status === "no" && ["no_fit", "already_seen", "already_preloaded"].includes(final.why)) {
             if (final.why === "no_fit") {
               if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
@@ -356,19 +419,27 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         if (preloaded?.status === "preload" && skill) {
           if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
           remember?.();
-          result = work.host === "openclaw" && request.selectionOnly
-            ? { ...preloadAnswer(preloaded), text: null, selection_only: true }
+          result = selectionOnly
+            ? { ...preloadAnswer(preloaded), handle: skill.handle, text: null, selection_only: true }
             : preloadAnswer(preloaded);
-          if (work.host !== "openclaw" || !request.selectionOnly) receipts.push({ evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
+          if (!selectionOnly) receipts.push({ context, evidence: Promise.resolve(evidence), session: request.session ?? null, skill, host: work.host, harness: work.harness, agent: work.agent, source: "preload", run: request.run ?? null, toolCall: null });
         } else if (request.preloadOnly) {
           result = { status: "unavailable" as const, reason: preloaded === null ? "preload_not_configured" : "no_preload" };
         } else {
           const config = await readHintConfig(options.gatewayDir).catch((error: Error) => error);
           const budget = preloaded === null ? hintBudgetMs : Math.max(hintBudgetMs - (Date.now() - started), 2_000);
+          const hintMeter = measure(observe, work.host, work.skills.length, "hint", slot(work.harness, work.agent));
           result = config instanceof Error
             ? { status: "unavailable" as const, reason: config.message }
-            : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls });
+            : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls, count: hintMeter?.count });
+          hintMeter?.report(result.status !== "ok" ? "unavailable" : result.action === "hint" ? "selected" : result.action, false, preloaded ? true : work.host === "openclaw" ? null : false, result.status === "ok" ? result.calls : undefined);
           if (result.status === "ok") {
+            if (work.context && work.agent && work.session && result.action === "hint" && result.skill) {
+              const selected = work.skillOf(folders.get(result.skill) ?? "");
+              if (!selected) return changed();
+              const revision = await work.vault.revisionEvidence(selected).catch(() => unknownRevision);
+              if (revision.revisionStatus === "complete") verifiedRevision = revision.revision;
+            }
             const names = new Set([result.skill, result.rival, ...(result.leads ?? []), ...Object.keys(result.about ?? {})]);
             for (const name of names) {
               if (!name) continue;
@@ -386,7 +457,7 @@ export async function startGateway(options: { gatewayDir: string; port: number }
         usage.recordHint({
           host: work.host, harness: work.harness, agent: work.agent, rubric: result.rubric_version, model: result.model, predict_model: result.predict_model ?? null, action: result.action,
           folder: result.skill ? folderOf.get(result.skill) ?? null : null, leads: [...(result.leads ?? []), ...(result.rival ? [result.rival] : [])].map((lead) => folderOf.get(lead)).filter((f): f is string => Boolean(f)),
-          why: result.why ?? null, signals: result.signals, calls: result.calls, ms: Date.now() - started, trigger: work.trigger,
+          why: result.why ?? null, signals: result.signals, calls: result.calls, ms: Date.now() - started, trigger: work.trigger, session: work.session, revision: verifiedRevision, recipientHash: recipientOf(work.harness, work.context),
         });
       }
       return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result });
@@ -394,7 +465,6 @@ export async function startGateway(options: { gatewayDir: string; port: number }
     if (reply === undefined) return send(response, 202);
     // an unknown method is HTTP 404 on 2026-07-28; older clients keep the 200 they always had
     const unknownMethod = carried !== null && (reply as { error?: { code?: unknown } }).error?.code === -32601;
-    for (const receipt of receipts) await receipt.evidence;
     send(response, unknownMethod ? 404 : 200, reply);
   }
 

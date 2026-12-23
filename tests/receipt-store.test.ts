@@ -29,6 +29,7 @@ test('migration from v7 preserves old activation receipts and marks their revisi
       run_id TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL);
       INSERT INTO skill_activation VALUES (1, 100, 'claude', '${harness}', 'agent-a', 'run-1', 'alpha-design', '${revision}',
         '11111111-1111-4111-8111-111111111111', 'native_read', 'call-1', 1);
+      CREATE TABLE hint_decision (id INTEGER PRIMARY KEY, at INTEGER, harness TEXT);
       PRAGMA user_version = 7;`);
     old.close();
 
@@ -112,6 +113,22 @@ test('receipt writes do not affect usage summaries or skill scores', async () =>
       store.recordRunFinished({ host: 'claude', harness, agent: 'agent-a', session: 'session-1', run: 'run-1' }, 200);
       assert.deepEqual(await store.skillScores({ nowMs: 1_000, harness }), before);
       assert.deepEqual(store.summary({ sinceMs: 0, host: 'claude', limit: 10 }), []);
+    } finally { store.close(); }
+  });
+});
+
+test('failed delivery followed by retries counts usage once on success', async () => {
+  await inGateway(async (dir) => {
+    const store = await UsageStore.openWritable(dir);
+    const use = { host: 'claude', harness, agent: 'agent-a', folder: 'alpha-design', hash: 'a'.repeat(32), op: 'native_read' as const };
+    try {
+      store.recordActivation(activation(), 100, use);
+      assert.equal(store.count(), 0);
+      store.recordActivation(activation({ delivered: true }), 200, use);
+      store.recordActivation(activation({ delivered: true }), 300, use);
+      store.recordActivation(activation(), 400, use);
+      assert.equal(store.count(), 1);
+      assert.equal(store.replayRun(harness, 'run-1').activations[0]!.delivered, 1);
     } finally { store.close(); }
   });
 });

@@ -166,6 +166,7 @@ export class OwnerVault {
   private skills = new Map<string, VaultSkill>();
   private resources = new Map<string, { skill: VaultSkill; resource: Resource }>();
   private scannedAt = 0;
+  private readonly stamps = new WeakMap<VaultSkill, string>();
   private complete = false;
   private scanning: Promise<void> | null = null;
   private document: Map<string, number> = new Map();
@@ -186,6 +187,22 @@ export class OwnerVault {
     if (!force && Date.now() - this.scannedAt < rescanAfterMs) return;
     this.scanning ??= this.scan().finally(() => { this.scanning = null; });
     await this.scanning;
+  }
+
+  async refreshForDecision(): Promise<void> {
+    if (Date.now() - this.scannedAt >= rescanAfterMs) return this.refresh();
+    const entries = this.all();
+    for (let start = 0; start < entries.length; start += 32) {
+      const changed = await Promise.all(entries.slice(start, start + 32).map(async skill => {
+        const stamp = await this.stamp(path.join(this.root, skill.folder, "SKILL.md"));
+        return !stamp || stamp !== this.stamps.get(skill);
+      }));
+      if (changed.some(Boolean)) return this.refresh(true);
+    }
+  }
+
+  private stamp(file: string) {
+    return fs.stat(file, { bigint: true }).then(s => [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].join(":"), () => null);
   }
 
   private async scan(): Promise<void> {
@@ -215,6 +232,7 @@ export class OwnerVault {
       const skillFile = path.join(dir, "SKILL.md");
       const exists = await fs.lstat(skillFile).then(() => true, (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? false : null));
       if (exists === false) return null; // a folder with no SKILL.md is plainly not a skill
+      const stamp = await this.stamp(skillFile);
       const body = await readInside(dir, skillFile, maxSkillBytes);
       if (!body) { complete = false; return null; }
       const meta = parseFrontmatter(body.toString("utf8"));
@@ -235,6 +253,7 @@ export class OwnerVault {
         // A word counts once per field, so a long repetitive name or description cannot outscore a precise one.
         for (const word of new Set(words(text))) skill.tokens.set(word, (skill.tokens.get(word) ?? 0) + weight);
       }
+      if (stamp) this.stamps.set(skill, stamp);
       return skill;
     };
     const limit = Math.min(names.length, maxEntriesExamined);
@@ -311,10 +330,17 @@ export class OwnerVault {
     return this.revisionOf(skill, await this.files(skill, maxResourceBytes));
   }
 
-  private revisionOf(skill: VaultSkill, files: Array<{ path: string; bytes: Buffer }> | null): string {
+  private async revisionOf(skill: VaultSkill, files: Array<{ path: string; bytes: Buffer }> | null): Promise<string> {
     const lines = files
       ? files.map((file) => `${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`)
-      : [`SKILL.md\0${createHash("sha256").update(skill.body).digest("hex")}\n`, ...skill.resources.map((resource) => `${resource.path}\0size:${resource.size}\n`)];
+      : [`SKILL.md\0${createHash("sha256").update(skill.body).digest("hex")}\n`];
+    if (!files) {
+      for (const resource of skill.resources) {
+        const bytes = await readInside(skill.dir, path.join(skill.dir, ...resource.path.split("/")), maxResourceBytes);
+        const digest = bytes ? createHash("sha256").update(bytes).digest("hex") : "size:" + resource.size;
+        lines.push(resource.path + "\0" + digest + "\n");
+      }
+    }
     return `sha256:${createHash("sha256").update(lines.sort().join("")).digest("hex")}`;
   }
 
@@ -323,7 +349,7 @@ export class OwnerVault {
       const before = await listResources(skill.dir, skill.handle);
       const files = await this.files(skill, maxResourceBytes);
       const after = await listResources(skill.dir, skill.handle);
-      const revision = this.revisionOf(skill, files);
+      const revision = await this.revisionOf(skill, files);
       const matches = (current: typeof before) => current.complete && current.resources.length === skill.resources.length
         && current.resources.every((resource, index) => resource.path === skill.resources[index]?.path && resource.size === skill.resources[index]?.size);
       return { revision, revisionStatus: files && skill.resourcesComplete && matches(before) && matches(after) ? "complete" : "partial" };

@@ -14,7 +14,7 @@ export const unique = () => `${process.pid}-${randomBytes(12).toString("hex")}`;
 export const exists = (file: string) => fs.lstat(file).then(() => true, () => false);
 
 /** Reads a regular file of ours without following a symlink; null when absent, an error when it is anything else. */
-export async function readOwned(file: string): Promise<{ text: string } | null> {
+export async function readOwned(file: string, limit = maxBytes): Promise<{ text: string } | null> {
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -22,7 +22,7 @@ export async function readOwned(file: string): Promise<{ text: string } | null> 
   if (!handle) return null;
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > maxBytes || stat.uid !== process.getuid?.()) throw new Error("file_untrusted");
+    if (!stat.isFile() || stat.size > limit || stat.uid !== process.getuid?.()) throw new Error("file_untrusted");
     return { text: await handle.readFile("utf8") };
   } finally {
     await handle.close();

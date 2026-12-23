@@ -83,6 +83,7 @@ export function frontmatterOf(body: Buffer): Record<string, unknown> | null {
  * URI's last segment equal to the name) and Claude Code's (sizes, binaries, build folders), so a listed skill is one it will load.
  */
 export async function build(vault: OwnerVault, skill: VaultSkill): Promise<Built> {
+  if (!await vault.stillCurrent(skill)) return { unfit: "unreadable" };
   const frontmatter = frontmatterOf(skill.body);
   if (!frontmatter) return { unfit: "frontmatter_invalid" };
   if (typeof frontmatter.name !== "string" || !frontmatter.name) return { unfit: "no_name" };
@@ -95,7 +96,7 @@ export async function build(vault: OwnerVault, skill: VaultSkill): Promise<Built
   // the scan stops listing a folder's files at this many, so a manifest built from a full list may be missing some
   if (skill.resources.length >= maxResources) return { unfit: "too_many_files" };
   const read = await vault.files(skill, maxSkillBytes);
-  if (!read) return { unfit: "unreadable" };
+  if (!read || !await vault.stillCurrent(skill)) return { unfit: "unreadable" };
   let text = 0;
   let total = 0;
   const files: File[] = [];
@@ -188,7 +189,7 @@ export async function listSkills(request: SkillsRequest): Promise<Reply> {
     const isReserved = reserved.has(skill.folder);
     if (!isReserved && taken >= room) continue;
     const one = await serve(skill);
-    if (!one) continue;
+    if (!one || !request.allow(skill) || !await request.vault.stillCurrent(skill) || !request.allow(skill)) continue;
     skills.push(one);
     if (!isReserved) taken += 1;
   }
@@ -200,7 +201,7 @@ async function find(request: SkillsRequest, folder: string) {
   const skill = request.vault.all().find((row) => row.folder === folder && request.allow(row));
   if (!skill) return null;
   const built = await build(request.vault, skill);
-  return "served" in built ? { skill, ...built } : null;
+  return "served" in built && request.allow(skill) && await request.vault.stillCurrent(skill) ? { skill, ...built } : null;
 }
 
 /** `skills/get {uri}`: any skill the caller may see, listed or not. */
