@@ -36,9 +36,76 @@ test('the store is created private, with its schema, and opening it again change
     for (const side of (await fs.readdir(dir)).filter((name) => name.startsWith('usage.sqlite-'))) assert.equal((await fs.stat(path.join(dir, side))).mode & 0o077, 0, side);
     again.close();
     const raw = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
-    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
+    assert.equal((raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
     assert.equal((raw.prepare('PRAGMA journal_mode').get() as { journal_mode: string }).journal_mode, 'wal');
     raw.close();
+  });
+});
+
+test('partial additive migration preserves data and can be reopened without a write lock', async () => {
+  await inGateway(async (dir) => {
+    const setup = await UsageStore.openWritable(dir);
+    setup.record(use('before'));
+    setup.close();
+    const raw = new DatabaseSync(usagePath(dir));
+    raw.exec("ALTER TABLE hint_decision DROP COLUMN skill_revision; CREATE TABLE manual_work (value TEXT); INSERT INTO manual_work VALUES ('kept')");
+    raw.close();
+    const migrated = await UsageStore.openWritable(dir);
+    migrated.record(use('after'));
+    migrated.close();
+    const locked = new DatabaseSync(usagePath(dir));
+    locked.exec('BEGIN IMMEDIATE');
+    const reopened = await UsageStore.openWritable(dir, 0);
+    assert.equal(reopened.count(), 2);
+    reopened.close();
+    assert.equal(locked.prepare('SELECT value FROM manual_work').get()!.value, 'kept');
+    assert.equal(locked.prepare('PRAGMA user_version').get()!.user_version, 8);
+    locked.exec('ROLLBACK');
+    locked.close();
+  });
+});
+
+test('private v9 remains v9 and malformed v9 is rejected without relabelling', async () => {
+  await inGateway(async (dir) => {
+    const setup = await UsageStore.openWritable(dir);
+    setup.record(use('before'));
+    setup.close();
+    const raw = new DatabaseSync(usagePath(dir));
+    raw.exec('PRAGMA user_version = 9');
+    raw.close();
+    const reopened = await UsageStore.openWritable(dir);
+    assert.equal(reopened.count(), 1);
+    reopened.close();
+    const malformed = new DatabaseSync(usagePath(dir));
+    assert.equal(malformed.prepare('PRAGMA user_version').get()!.user_version, 9);
+    malformed.exec('ALTER TABLE hint_decision DROP COLUMN skill_revision');
+    malformed.close();
+    await assert.rejects(UsageStore.openWritable(dir), /usage_store_schema/);
+    await assert.rejects(UsageStore.openReadOnly(dir), /usage_store_schema/);
+    const check = new DatabaseSync(usagePath(dir), { readOnly: true });
+    assert.equal(check.prepare('PRAGMA user_version').get()!.user_version, 9);
+    assert.equal(check.prepare('SELECT COUNT(*) AS n FROM skill_use').get()!.n, 1);
+    check.close();
+  });
+});
+
+test('failed migration rolls back and succeeds after its cause is corrected', async () => {
+  await inGateway(async (dir) => {
+    const setup = await UsageStore.openWritable(dir);
+    setup.record(use('before'));
+    setup.close();
+    const raw = new DatabaseSync(usagePath(dir));
+    raw.exec('ALTER TABLE hint_decision DROP COLUMN session_id; ALTER TABLE skill_activation RENAME TO saved_activation');
+    raw.close();
+    await assert.rejects(UsageStore.openWritable(dir), /no such table/);
+    const repair = new DatabaseSync(usagePath(dir));
+    assert.equal(repair.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('hint_decision') WHERE name = 'session_id'").get()!.n, 0);
+    assert.equal(repair.prepare('PRAGMA user_version').get()!.user_version, 8);
+    repair.exec('ALTER TABLE saved_activation RENAME TO skill_activation');
+    repair.close();
+    const migrated = await UsageStore.openWritable(dir);
+    assert.equal(migrated.count(), 1);
+    migrated.close();
   });
 });
 
@@ -434,7 +501,7 @@ test('a schema-1 store is migrated in place: old rows keep their counts and belo
     assert.deepEqual(store.summary({ sinceMs: 0, harness: 'claude-0123456789abcdef', limit: 10 }).map((r) => r.folder), ['beta']);
     store.close();
     const check = new DatabaseSync(usagePath(dir), { readOnly: true, timeout: 5_000 });
-    assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 9);
+    assert.equal((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 8);
     check.close();
   });
 });

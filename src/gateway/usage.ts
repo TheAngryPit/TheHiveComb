@@ -87,7 +87,23 @@ function isRunFinishedReceipt(row: Record<string, SQLOutputValue>): row is Recor
     && nullableString(row.session_id) && typeof row.run_id === "string";
 }
 
-const schemaVersion = 9;
+const schemaVersion = 8;
+const privatePilotVersion = 9;
+const attributionColumns: Array<[string, string]> = [
+  ["hint_decision", "session_id"], ["hint_decision", "skill_revision"],
+  ["hint_decision", "recipient_hash"], ["skill_activation", "recipient_hash"],
+];
+function hasAttributionColumns(db: DatabaseSync): boolean {
+  return attributionColumns.every(([table, column]) => hasColumn(db, table, column));
+}
+
+function readSchemaVersion(db: DatabaseSync): number {
+  const version = db.prepare("PRAGMA user_version").get()?.user_version;
+  if (typeof version !== "number" || version < 0 || version > privatePilotVersion) throw new Error("usage_store_version");
+  if (version === privatePilotVersion && !hasAttributionColumns(db)) throw new Error("usage_store_schema");
+  return version;
+}
+
 export const followWindowMs = 15 * 60 * 1000;
 const maxSignalsChars = 8_000;
 const hintTableSql = `CREATE TABLE IF NOT EXISTS hint_decision (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT,
@@ -145,7 +161,7 @@ export class UsageStore {
   private agentColumn: boolean | null = null;
 
   /** `version` is the file's schema: a reader may open a schema-1 file it cannot migrate, and then knows no harness. */
-  private constructor(private readonly db: DatabaseSync, readonly writable: boolean, readonly version: number = schemaVersion) {}
+  private constructor(private readonly db: DatabaseSync, readonly writable: boolean, readonly version: number) {}
 
   /** For the daemon and anything that writes: creates the file (private) and the schema if they are not there yet. */
   static async openWritable(gatewayDir: string, busyTimeoutMs = 3000): Promise<UsageStore> {
@@ -164,44 +180,46 @@ export class UsageStore {
     const db = openDatabase(file, { waitMs: Math.max(0, Math.floor(busyTimeoutMs)) });
     try {
       await confirmOpened(file, checked);
+      let version = readSchemaVersion(db);
       db.exec("PRAGMA journal_mode = WAL");
       db.exec("PRAGMA synchronous = NORMAL");
-      const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-      if (version === 0) {
-        db.exec(`CREATE TABLE IF NOT EXISTS skill_use (at INTEGER NOT NULL, host TEXT NOT NULL, folder TEXT NOT NULL, hash TEXT NOT NULL, op TEXT NOT NULL, harness TEXT, agent TEXT);
-          CREATE INDEX IF NOT EXISTS skill_use_at ON skill_use (at);
-          CREATE INDEX IF NOT EXISTS skill_use_folder ON skill_use (folder, at);
-          CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);
-          ${hintTableSql}
-          ${changeTableSql}
-          ${activationTableSql}
-          PRAGMA user_version = ${schemaVersion};`);
-      } else if (version >= 1 && version < schemaVersion) {
-        const hasColumn = (table: string, column: string) =>
-          (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((row) => row.name === column);
+      if (version < schemaVersion || (version === schemaVersion && !hasAttributionColumns(db))) {
         db.exec("BEGIN IMMEDIATE");
         try {
-          if (version <= 6 && !hasColumn("skill_use", "harness")) db.exec("ALTER TABLE skill_use ADD COLUMN harness TEXT; CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);");
-          if (version <= 6 && !hasColumn("skill_use", "agent")) db.exec("ALTER TABLE skill_use ADD COLUMN agent TEXT");
-          if (version === 7) {
-            db.exec("ALTER TABLE skill_activation ADD COLUMN session_id TEXT; ALTER TABLE skill_activation ADD COLUMN revision_status TEXT NOT NULL DEFAULT 'unknown'");
+          version = readSchemaVersion(db);
+          if (version === 0) {
+            db.exec(`CREATE TABLE IF NOT EXISTS skill_use (at INTEGER NOT NULL, host TEXT NOT NULL, folder TEXT NOT NULL, hash TEXT NOT NULL, op TEXT NOT NULL, harness TEXT, agent TEXT);
+              CREATE INDEX IF NOT EXISTS skill_use_at ON skill_use (at);
+              CREATE INDEX IF NOT EXISTS skill_use_folder ON skill_use (folder, at);
+              CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at);
+              ${hintTableSql} ${changeTableSql} ${activationTableSql}`);
+          } else if (version < schemaVersion) {
+            if (version <= 6 && !hasColumn(db, "skill_use", "harness")) db.exec("ALTER TABLE skill_use ADD COLUMN harness TEXT; CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at)");
+            if (version <= 6 && !hasColumn(db, "skill_use", "agent")) db.exec("ALTER TABLE skill_use ADD COLUMN agent TEXT");
+            if (version === 7) {
+              if (!hasColumn(db, "skill_activation", "session_id")) db.exec("ALTER TABLE skill_activation ADD COLUMN session_id TEXT");
+              if (!hasColumn(db, "skill_activation", "revision_status")) db.exec("ALTER TABLE skill_activation ADD COLUMN revision_status TEXT NOT NULL DEFAULT 'unknown'");
+            }
+            db.exec(`${hintTableSql} ${changeTableSql} ${activationTableSql}`);
+            if (!hasColumn(db, "hint_decision", "agent")) db.exec("ALTER TABLE hint_decision ADD COLUMN agent TEXT");
+            if (!hasColumn(db, "hint_decision", "trigger")) db.exec("ALTER TABLE hint_decision ADD COLUMN trigger TEXT");
           }
-          db.exec(`${hintTableSql} ${changeTableSql} ${activationTableSql}`);
-          if (!hasColumn("hint_decision", "agent")) db.exec("ALTER TABLE hint_decision ADD COLUMN agent TEXT");
-          if (!hasColumn("hint_decision", "trigger")) db.exec("ALTER TABLE hint_decision ADD COLUMN trigger TEXT");
-          if (!hasColumn("hint_decision", "session_id")) db.exec("ALTER TABLE hint_decision ADD COLUMN session_id TEXT");
-          if (!hasColumn("hint_decision", "skill_revision")) db.exec("ALTER TABLE hint_decision ADD COLUMN skill_revision TEXT");
-          if (!hasColumn("hint_decision", "recipient_hash")) db.exec("ALTER TABLE hint_decision ADD COLUMN recipient_hash TEXT");
-          if (!hasColumn("skill_activation", "recipient_hash")) db.exec("ALTER TABLE skill_activation ADD COLUMN recipient_hash TEXT");
-          db.exec(`PRAGMA user_version = ${schemaVersion}; COMMIT;`);
+          if (version <= schemaVersion) {
+            for (const [table, column] of attributionColumns) {
+              if (!hasColumn(db, table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+            }
+            if (version < schemaVersion) {
+              db.exec(`PRAGMA user_version = ${schemaVersion}`);
+              version = schemaVersion;
+            }
+          }
+          db.exec("COMMIT");
         } catch (error) {
           db.exec("ROLLBACK");
           throw error;
         }
-      } else if (version !== schemaVersion) {
-        throw new Error("usage_store_version");
       }
-      return new UsageStore(db, true);
+      return new UsageStore(db, true, version);
     } catch (error) {
       db.close();
       throw error;
@@ -223,8 +241,8 @@ export class UsageStore {
     const db = openDatabase(file, { readOnly: true, waitMs: 3000 });
     try {
       await confirmOpened(file, checked);
-      const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-      if (version < 1 || version > schemaVersion) throw new Error("usage_store_version");
+      const version = readSchemaVersion(db);
+      if (version === 0) throw new Error("usage_store_version");
       return new UsageStore(db, false, version);
     } catch (error) {
       db.close();
@@ -381,7 +399,6 @@ export class UsageStore {
   }
 
   private settleHint(host: string, harness: string, agent: string, session: string, recipientHash: string | null, folder: string, revision: string, at: number): void {
-    if (this.version < 9) return;
     const row = this.db.prepare(`SELECT id FROM hint_decision WHERE host = ? AND harness = ? AND at BETWEEN ? AND ?
       AND loaded_at IS NULL AND agent = ? AND session_id = ? AND recipient_hash IS ? AND action = 'hint' AND folder = ? AND skill_revision = ?
       ORDER BY at DESC, id DESC LIMIT 1`).get(host, harness, at - followWindowMs, at, agent, session, recipientHash, folder, revision);

@@ -36,7 +36,7 @@ test('migration from v7 preserves old activation receipts and marks their revisi
     const store = await UsageStore.openWritable(dir);
     try {
       const replay = store.replayRun(harness, 'run-1');
-      assert.equal(store.version, 9);
+      assert.equal(store.version, 8);
       assert.equal(replay.activations.length, 1);
       assert.deepEqual([replay.activations[0]!.session_id, replay.activations[0]!.revision_status], [null, 'unknown']);
     } finally { store.close(); }

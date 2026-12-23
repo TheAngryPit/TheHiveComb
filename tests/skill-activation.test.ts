@@ -159,7 +159,7 @@ test('a store from before receipts is migrated in place and keeps every row it h
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.skill_id, 'alpha-design');
     const read = await UsageStore.openReadOnly(gatewayDir);
-    try { assert.equal(read!.version, 9); } finally { read?.close(); }
+    try { assert.equal(read!.version, 8); } finally { read?.close(); }
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -294,7 +294,7 @@ test('schema 8 migrates old hints without inventing their session or revision', 
     old.exec('ALTER TABLE hint_decision DROP COLUMN session_id; ALTER TABLE hint_decision DROP COLUMN skill_revision; ALTER TABLE hint_decision DROP COLUMN recipient_hash; ALTER TABLE skill_activation DROP COLUMN recipient_hash; PRAGMA user_version = 8;');
     old.close();
     const migrated = await UsageStore.openWritable(gateway);
-    assert.equal(migrated.version, 9);
+    assert.equal(migrated.version, 8);
     migrated.close();
     const db = new DatabaseSync(path.join(gateway, 'usage.sqlite'), { readOnly: true });
     try {
