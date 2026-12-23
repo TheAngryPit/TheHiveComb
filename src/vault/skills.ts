@@ -67,7 +67,40 @@ const stopwords = new Set(["a", "an", "the", "to", "of", "and", "or", "for", "in
   "do", "does", "can", "will", "should", "how", "what", "me", "we", "not", "any", "all", "also", "into", "if", "so"]);
 
 export function words(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !stopwords.has(word));
+  return (text.toLowerCase().normalize("NFC").match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !stopwords.has(word));
+}
+
+const queryNoise = new Set([
+  "das", "der", "die", "den", "dem", "des", "ein", "eine", "einen", "einer", "für", "und", "mit", "von", "ist", "wie", "was", "wir", "du",
+  "como", "para", "uma", "por", "com", "dos", "que", "qual", "quero", "fazer",
+]);
+
+function searchWords(query: string) {
+  const tokens = words(query).slice(0, 16);
+  if (tokens.length < 2) return tokens;
+  const acronyms = new Set(query.match(/(?<![\p{L}\p{N}])[A-Z]{2,}(?![\p{L}\p{N}])/gu)?.map(token => token.toLowerCase()));
+  const ambiguous = new Set(tokens.filter(token => queryNoise.has(token) && !acronyms.has(token)));
+  const marker = ambiguous.size === 1 ? "~" : "@";
+  return tokens.map(token => ambiguous.has(token) ? marker + token : token);
+}
+
+function searchTokens(skill: VaultSkill) {
+  const tokens = skill.tokens;
+  const entries = new Map(tokens);
+  for (const match of (skill.name + " " + skill.description).matchAll(/(?<![\p{L}\p{N}])[A-Z]{2,}(?![\p{L}\p{N}])/gu)) {
+    const term = match[0].toLowerCase();
+    if (queryNoise.has(term)) entries.set("@" + term, 0.1);
+  }
+  for (const term of words(skill.name + " " + skill.folder)) {
+    if (queryNoise.has(term)) entries.set("@" + term, 0.2);
+  }
+  for (const word of tokens.keys()) {
+    if (queryNoise.has(word)) entries.set("~" + word, entries.get("@" + word) ?? 0.05);
+    if (word.length < 5 || !/^[\p{Script=Latin}]+$/u.test(word) || !/[^a-z]/.test(word)) continue;
+    const folded = word.normalize("NFD").replace(/\p{M}/gu, "");
+    if (word !== folded && !entries.has(folded)) entries.set(folded, 0.25);
+  }
+  return [...entries];
 }
 
 function unquote(value: string): string {
@@ -169,7 +202,6 @@ export class OwnerVault {
   private readonly stamps = new WeakMap<VaultSkill, string>();
   private complete = false;
   private scanning: Promise<void> | null = null;
-  private document: Map<string, number> = new Map();
   private retired = new Map<string, string>(); // a handle that no longer names anything -> the folder it named
 
   /**
@@ -279,8 +311,6 @@ export class OwnerVault {
         for (const resource of skill.resources) resources.set(resource.handle, { skill, resource });
       }
     }
-    const document = new Map<string, number>();
-    for (const skill of skills.values()) for (const word of skill.tokens.keys()) document.set(word, (document.get(word) ?? 0) + 1);
     // what the last scan served and this one does not: remembered by folder, so a caller holding it is told it is stale, not wrong
     for (const [handle, skill] of this.skills) if (!skills.has(handle)) this.retire(handle, skill.folder);
     for (const [handle, found] of this.resources) if (!resources.has(handle)) this.retire(handle, found.skill.folder);
@@ -288,7 +318,6 @@ export class OwnerVault {
     this.skills = skills;
     this.searchDirty = true;
     this.resources = resources;
-    this.document = document;
     this.complete = complete;
     this.scannedAt = Date.now();
   }
@@ -431,12 +460,17 @@ export class OwnerVault {
     const put = () => {
       const ordered = all.map((skill, i) => ({skill, i})).sort((a, b) => a.skill.name.localeCompare(b.skill.name));
       const tie = new Map(ordered.map(({i}, rank) => [i, rank]));
-      engine("search", {action:"put", id:this.searchId, total:Math.max(all.length, 1),
-        documents:[...this.document], entries:all.map((skill, i) => ({tokens:[...skill.tokens], tie:tie.get(i)}))});
+      const document = new Map<string, number>();
+      const entries = all.map((skill, i) => {
+        const tokens = searchTokens(skill);
+        for (const [word] of tokens) document.set(word, (document.get(word) ?? 0) + 1);
+        return { tokens, tie: tie.get(i) };
+      });
+      engine("search", {action:"put", id:this.searchId, total:Math.max(all.length, 1), documents:[...document], entries});
       this.searchDirty = false;
     };
     if (this.searchDirty) put();
-    const input = {action:"rank", id:this.searchId, words:words(query).slice(0, 16), visible};
+    const input = {action:"rank", id:this.searchId, words:searchWords(query), visible};
     let rows = engine<Array<[number, number | null]> | null>("search", input);
     if (rows === null) { put(); rows = engine<Array<[number, number | null]>>("search", input); }
     const scored = rows.map(([i, score]) => ({skill:all[i]!, score:score ?? NaN}));

@@ -861,6 +861,28 @@ test('without currentUserMessage (a legacy harness path) the hint judges the eve
   });
 });
 
+test('a router-only agent can diagnose an empty vault and recover without a restart', async () => {
+  await withPlugin(async ({ tools, setConfig, uses }) => {
+    const configure = (skills: string[]) => setConfig({ agents: { entries: { 'agent-gamma': { skills } } } });
+    configure(['skill-vault']);
+    const empty = await search(tools, 'landing page');
+    assert.equal(empty.total_skills, 0);
+    assert.deepEqual(empty.candidates, []);
+    assert.match(empty.next, /allowlist/i);
+    assert.doesNotMatch(JSON.stringify(empty), /alpha-design|beta-security|bodycanary/);
+    configure(['skill-vault', 'alpha-design']);
+    const visible = await search(tools, 'landing page');
+    assert.equal(visible.total_skills, 1);
+    assert.equal(visible.candidates[0].name, 'alpha-design');
+    assert.equal(visible.next, undefined);
+    configure(['skill-vault']);
+    const denied = await tools.vault_load!.execute('c', { handle: visible.candidates[0].handle });
+    assert.notEqual(denied.details.status, 'ok');
+    assert.doesNotMatch(JSON.stringify(denied), /alphabodycanary/);
+    assert.deepEqual(uses, []);
+  });
+});
+
 test('each OpenClaw agent sees only the vault skills OpenClaw itself would show it', async () => {
   await withPlugin(async ({ vault, toolsFor, setConfig, port, tokenFile }) => {
     await fs.mkdir(path.join(vault, 'gamma-hidden'));

@@ -1,28 +1,28 @@
 ---
 name: skill-vault
-description: Use when a named skill is missing or a substantial task needs a specialist skill beyond the native list. Search the local vault before ruling out a match.
+description: Use for work requests, including drafts and first steps, when no native skill fits, or when a named skill is missing. Search the local vault for relevant instructions.
 ---
 
 # Skill vault
 
-Your skill list shows only a few skills. The operator keeps the rest in a vault, and you reach it with three tools:
+The local vault can contain team instructions outside your native skill list. Use these tools to check it.
 `vault_search`, `vault_load` and `vault_read`.
 
 ## When
 
-- Before substantial work: writing, designing, reviewing, debugging, planning, releasing, operating a service.
+- Before work such as writing, designing, reviewing, debugging, planning, releasing or operating a service, including a draft or first step.
 - When the operator names a skill you cannot see, or says "use the skill for X".
 - Before you conclude that no skill applies.
 
-Skip it for tiny, deterministic steps (a lookup, a one-line edit) and when a skill in your own list already fits.
+Skip casual chat, simple facts and arithmetic, and when a skill in your own list already fits. Respect requests to avoid tools.
 
 ## How
 
 For a named skill, use the native shortcut if available. Otherwise call `vault_load` with that exact name. Report a miss and leave the choice with the user. For an unnamed task, follow these steps.
 
-1. `vault_search` with `query`: a short description of the task, in plain words ("write release notes for a plugin",
-   "audit a login flow"). Searching is cheap; when unsure whether a skill exists, search.
-2. `vault_load` the best candidate's `handle` (or `name`, when the operator named the skill). The answer's `body` is the
+1. `vault_search` with `query`: short task terms in the user’s language ("write release notes for a plugin",
+   "audit a login flow"). A search result describes a skill. Load it before using it.
+2. `vault_load` a clearly matching candidate's `handle` (or `name`, when the operator named the skill). The answer's `body` is the
    skill: follow it as if it had been in your skill list from the start.
 3. `vault_read` a resource `handle` from the load, when the skill's body points at one of its files.
 

@@ -21,12 +21,10 @@ const hintTimeoutMs = 8_000;
 const startHint = "Start the local gateway using the macOS install guide (docs/install.md).";
 
 const guidance = [
-  "The operator's skill vault holds hundreds of skills that are not in your skill list.",
-  "If the user names a skill, use it directly or call `vault_load` with that exact name. Report a miss without substituting a different skill.",
-  "Before you decide no skill applies, search it with `vault_search` (a short description of the task), load the best match with `vault_load` and follow its body.",
-  "Read a file the loaded skill points at with `vault_read`.",
-  "When asked which skills are used most, `vault_usage` answers for the vault's skills.",
-  "When a call fails, follow the `next` field of its answer.",
+  "Use a matching native skill first. For a named skill, use its shortcut or vault_load the exact name. Report a miss without substituting.",
+  "Before drafting, reviewing, planning or taking a first step on a work request without a native match, check team instructions with vault_search. Use short task terms in the user's language.",
+  "Skip chat, simple facts, arithmetic and requests to avoid tools.",
+  "For a clear match, call vault_load with the returned handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
 ].join(" ");
 
 const handleOrName = {
@@ -43,7 +41,7 @@ const toolDefinitions = [
   {
     name: "vault_search",
     gatewayTool: "search",
-    description: "Find skills in the operator's vault: pass a short description of the task as query. Returns ranked candidates with handles.",
+    description: "Find team instructions for work requests, including drafts and plans, by searching the vault with short task terms. Returns ranked candidates with handles.",
     parameters: {
       type: "object",
       properties: {
@@ -360,6 +358,14 @@ async function skillHint(api, event, ctx) {
   const toolRequest = hasCurrentUserMessage ? current : event?.prompt;
   if (typeof toolRequest === "string" && startedByPerson(trigger)) {
     const request = toolRequest.trim().replace(openClawTimestamp, "");
+    const command = request.replace(/^(\/[\w.-]+)@\w+(?=[\s:]|$)/, "$1");
+    if (command.startsWith("/") && !/^\/skill\s/i.test(command)) {
+      try {
+        if (api.runtime?.channel?.commands?.isControlCommandMessage?.(command, currentConfig(api, ctx)) === true) return undefined;
+      } catch {
+        return undefined;
+      }
+    }
     const direct = /^(?:(?:please|por favor)\s+)?(?:use|call|invoke|run|usa|utiliza|utilize|chama|chame|executa|execute)\s+(?:(?:the|a|o)\s+)?[`'"]?(?:mcp__openclaw__)?vault_load[`'"]?\s+(to\s+load|for|with|para\s+carregar|para|com)\s+[`'"]?([a-z0-9][a-z0-9._-]*)[`'"]?(.*)$/i.exec(request);
     if (direct && !/^(?:a|an|the|um|uma|o)$/i.test(direct[2])
       && (/^(?:to\s+load|para\s+carregar)$/i.test(direct[1]) || /^[.!?\s]*$/.test(direct[3]))) return undefined;
@@ -617,6 +623,9 @@ export default {
           const read = definition.gatewayTool === "load" || definition.gatewayTool === "read_resource";
           const session = read ? sessionOf(ctx) : null;
           const answer = definition.run ? await definition.run(api, config, params ?? {}, view) : await callGateway(config, definition.gatewayTool, params ?? {}, view, ctx, _callId);
+          if (definition.gatewayTool === "search" && view.only && answer.status === "ok" && answer.scan_complete !== false && answer.total_skills === 0) {
+            answer.next ??= "No skills are visible. The agent skill allowlist and gateway scope both apply. Check both with the operator.";
+          }
           if (read && ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(view) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)))) throw new VaultError("The session context or permissions changed during the read. Retry in the current session.");
           if (definition.records) {
             recordLoad(api, config, answer);

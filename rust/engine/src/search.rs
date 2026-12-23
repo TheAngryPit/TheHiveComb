@@ -19,6 +19,34 @@ fn pairs(value: &Value) -> Vec<(String, f64)> {
         .map(|v| (v[0].as_str().unwrap().to_owned(), v[1].as_f64().unwrap()))
         .collect()
 }
+fn variants<'a>(word: &str, documents: &'a HashMap<String, f64>) -> Vec<&'a str> {
+    let mut matches = Vec::new();
+    if !(8..=96).contains(&word.len()) || !word.chars().all(char::is_alphabetic) {
+        return matches;
+    }
+    let mut consider = |part: &str| {
+        if let Some((key, _)) = documents.get_key_value(part) {
+            matches.push(key.as_str());
+        }
+    };
+    if let Some(stem) = word.strip_suffix("ung") {
+        consider(&format!("{stem}en"));
+    }
+    let len = word.chars().count();
+    for (n, (i, _)) in word.char_indices().enumerate().skip(5) {
+        if len - n < 5 {
+            break;
+        }
+        if n >= 7 {
+            consider(&word[..i]);
+        }
+        if len - n >= 7 {
+            consider(&word[i..]);
+        }
+    }
+    matches
+}
+
 pub fn run(input: Value) -> Value {
     let id = input["id"].as_u64().unwrap();
     CACHE.with_borrow_mut(|cache| {
@@ -63,34 +91,51 @@ pub fn run(input: Value) -> Value {
                         .as_array()
                         .unwrap()
                         .iter()
-                        .map(|w| w.as_str().unwrap())
+                        .map(|w| {
+                            let word = w.as_str().unwrap();
+                            let idf = (1.0
+                                + index.total
+                                    / (1.0 + index.documents.get(word).copied().unwrap_or(0.0)))
+                            .ln();
+                            (
+                                word,
+                                idf,
+                                word.encode_utf16().count() >= 3,
+                                variants(word, &index.documents),
+                            )
+                        })
                         .collect();
                     let mut scored = Vec::new();
                     for row in input["visible"].as_array().unwrap() {
                         let i = row[0].as_u64().unwrap() as usize;
                         let entry = &index.entries[i];
                         let mut score = 0.0;
-                        for word in &words {
-                            let idf = (1.0
-                                + index.total
-                                    / (1.0 + index.documents.get(*word).copied().unwrap_or(0.0)))
-                            .ln();
+                        for (word, idf, prefix, parts) in &words {
                             if let Some((_, weight)) = entry
                                 .tokens
                                 .iter()
-                                .find(|(token, weight)| token == word && *weight != 0.0)
+                                .find(|(token, weight)| token == *word && *weight != 0.0)
                             {
                                 score += weight * idf;
                                 continue;
                             }
-                            if word.encode_utf16().count() >= 3 {
+                            if *prefix {
                                 if let Some((_, weight)) = entry
                                     .tokens
                                     .iter()
-                                    .find(|(token, _)| token.starts_with(word))
+                                    .find(|(token, _)| token.starts_with(*word))
                                 {
                                     score += weight * idf * 0.4;
+                                    continue;
                                 }
+                            }
+                            if !parts.is_empty()
+                                && entry
+                                    .tokens
+                                    .iter()
+                                    .any(|(token, _)| parts.contains(&token.as_str()))
+                            {
+                                score += idf * 0.25;
                             }
                         }
                         if score > 0.0 {
