@@ -11,7 +11,7 @@
 | I want to… | Guide |
 | --- | --- |
 | Connect Codex or Claude Code | [Build](install.md#1-get-the-code-and-build) and [preview setup](install.md#fast-path-one-command) |
-| Connect OpenClaw | [ClawHub plugin](../integrations/openclaw/README.md#clawhub-beta) or [source installer](install.md#openclaw). Choose one route. |
+| Connect OpenClaw | [ClawHub plugin](clawhub.md) or [source installer](install.md#openclaw). Choose one route. |
 | Use Hermes with vault access only | [Hermes setup](install.md#hermes-vault-only) |
 | Share skills across machines | [Share a vault with Git](install.md#share-a-vault-with-git) |
 | Choose which agents see a skill | [OpenClaw visibility and permissions](../integrations/openclaw/README.md#which-skills-each-agent-sees) |
