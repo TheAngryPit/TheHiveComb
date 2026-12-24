@@ -233,6 +233,7 @@ test('a successful skill load reminds the agent to apply the procedure within th
   assert.match(application_guidance ?? '', /user.*request/i);
   assert.match(application_guidance ?? '', /authori[sz]/i);
   assert.match(application_guidance ?? '', /(?:unknown|missing).*?(?:ask|clarif)/i);
+  assert.match(application_guidance ?? '', /required.*?missing.*?ask.*?wait.*?before.*?(?:partial|example).*?draft/i);
   assert.match(application_guidance ?? '', /(?:first.step|planning).*?(?:do not|don't|without).*?draft/i);
   assert.deepEqual(JSON.parse(reply.content[0]!.text), reply.details);
   for (payload of [
