@@ -73,9 +73,23 @@ is deliberately insufficient for a performance claim. The first
   before the run, such as a unique output rule found only in the skill.
   Preserve separate blind answer scores and corrections. Report eligible
   targets on both sides alongside total coverage and neutral false positives.
+- Optionally record `procedureFollowed` as true or false from an independent
+  check of the actual requested procedure. Use null or omit it when that
+  outcome cannot be established. Set the criterion before the run and record
+  its evidence without storing the response in the evaluation record. The
+  `procedure` tally reports this outcome independently of the marker. The
+  `procedureWithExpectedSkill` tally additionally requires observed delivery
+  and loading of the expected skill. A missing observation remains unknown,
+  while an observed absence or different skill cannot receive attribution.
+  This association alone does not establish that the skill caused the result.
 - Separate a new session from a warm decision cache. Retain raw end-to-end
   durationMs, gateway time, fallback calls, cache hits, uncached input,
   cached input, output and external routing usage. Unknown costs stay unknown.
+  The OpenClaw smoke test reports the host's usage snapshot with unknown
+  coverage. On a multi-call turn this can reflect only the last call. For
+  whole-turn totals, reconcile all provider messages and count the final
+  usage for each unique message once. Keep cache reads and writes separate.
+  Do not add the host snapshot to the reconciled total.
 
 ## Before claiming a performance difference
 

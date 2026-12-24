@@ -64,3 +64,13 @@ test('rejects conflicting response and ledger identities and labels anonymous de
     }
   }
 });
+
+test('the host usage snapshot alone cannot establish whole-turn provider totals', () => {
+  const args = fixture();
+  const usage = { input: 2, cacheRead: 6157, cacheWrite: 396, output: 860 };
+  args[6].result.meta.agentMeta.usage = usage;
+  const result = assess(...args);
+  assert.deepEqual(result.usage, usage);
+  assert.equal(result.usage_source, 'openclaw_agent_meta');
+  assert.equal(result.usage_coverage, 'unknown');
+});

@@ -83,3 +83,47 @@ test('matched eligible totals exclude non-common cells and retain unknowns', () 
   assert.equal(out.commonEligibleExact.control.selection.unknown, 1);
   assert.equal(out.commonEligibleExact.openclaw.selection.yes, 4);
 });
+
+test('separates procedural outcome, formatting and verified skill attribution', () => {
+  const input = fixture();
+  const runs = input.runs.filter(r => r.caseId === 'target' && r.side === 'openclaw');
+  runs[0].procedureFollowed = true;
+  runs[0].applicationMarker = false;
+  runs[1].procedureFollowed = true;
+  runs[1].deliveredSkill = 'other';
+  runs[1].loadedSkill = 'other';
+  runs[2].procedureFollowed = true;
+  delete runs[2].deliveredSkill;
+  runs[3].procedureFollowed = false;
+  runs[4].procedureFollowed = null;
+  const out = evaluate(input).descriptive;
+  assert.deepEqual(out.sides.openclaw.application, {yes:4,no:1,unknown:0});
+  assert.deepEqual(out.sides.openclaw.procedure, {yes:3,no:1,unknown:1});
+  assert.deepEqual(out.sides.openclaw.procedureWithExpectedSkill, {yes:1,no:2,unknown:2});
+  assert.deepEqual(out.commonEligibleExact.openclaw.procedure, out.sides.openclaw.procedure);
+  assert.deepEqual(out.commonEligibleExact.openclaw.procedureWithExpectedSkill, out.sides.openclaw.procedureWithExpectedSkill);
+  assert.deepEqual(out.sides.control.procedure, {yes:0,no:0,unknown:5});
+});
+
+test('rejects invalid procedural observations without changing historical performance gates', () => {
+  const input = fixture();
+  const prior = evaluate(input);
+  assert.equal(prior.performance.eligible, true);
+  assert.deepEqual(prior.descriptive.sides.openclaw.procedure, {yes:0,no:0,unknown:5});
+  input.runs[0].procedureFollowed = 'yes';
+  assert.throws(() => evaluate(input), /invalid procedureFollowed/);
+});
+
+test('procedure attribution distinguishes an observed absence from a missing observation', () => {
+  const input = fixture();
+  const runs = input.runs.filter(r => r.caseId === 'target' && r.side === 'openclaw');
+  for (const run of runs) run.procedureFollowed = true;
+  runs[0].deliveredSkill = null;
+  runs[0].loadedSkill = null;
+  delete runs[1].loadedSkill;
+  runs[2].loadedSkill = 'other';
+  runs[2].deliveredSkill = 'other';
+  const totals = evaluate(input).descriptive.sides.openclaw;
+  assert.deepEqual(totals.procedure, {yes:5,no:0,unknown:0});
+  assert.deepEqual(totals.procedureWithExpectedSkill, {yes:2,no:2,unknown:1});
+});

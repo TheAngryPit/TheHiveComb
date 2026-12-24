@@ -17,14 +17,11 @@ Try asking, “Turn these meeting notes into actions.” With the sample vault c
 
 Direct delivery requires [conversation access](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#openclaw) and permission to modify prompts. When OpenClaw passes a current request starting with `/name`, `/skill name` or `$name`, the plugin loads the named skill directly from the local gateway. This works with hints off. The complete instructions and resource handles enter the host prompt, so the host model can see them and large skills consume context. Manual-only skills require an explicit user or manual trigger and an authoritative current message. If the host omits that field, only a single-line shortcut from a user or manual trigger with empty history can load a model-visible skill. An explicit empty message never falls back to history. Agent restrictions and disabled skills still apply.
 
-The vault holds far more skills than fit in an agent's skill list. Instead of listing them, the plugin ships one entry skill,
-`skill-vault` (`skills/skill-vault/SKILL.md`, loaded through the manifest's `skills` field while the plugin is enabled). Its
-short description points the agent to the vault before substantial work. Its body explains how to call the tools, including through
-`dispatch_action` when OpenClaw has deferred them. The plugin also adds a line of prompt guidance.
+OpenClaw keeps its own control commands. When the host command detector identifies `/status` as a command, the plugin skips vault lookup and hints for it. If the detector is unavailable, the plugin retains its existing shortcut behavior. For a vault skill with the same name, use `$status`. OpenClaw can intercept `/skill status` before the plugin receives it.
 
-An agent whose skill list still holds the vault's skills directly (OpenClaw reads `~/.agents/skills` as one of its own roots) has
-little reason to search: narrow its list with OpenClaw's per-agent allowlist (`agents.entries.<id>.skills`) and keep `skill-vault`
-in it.
+The plugin ships one router skill, [`skill-vault`](skills/skill-vault/SKILL.md), and short tool guidance. With hints off, the agent decides whether to search. The router and the search tool ask it to check for team instructions before work, even a short draft or first step, when no native skill fits. The agent can still skip the search. Search matches words, so a query in a different language can miss the right skill. Check `vault_search`, `vault_load` and the answer separately.
+
+**An agent skill allowlist also limits vault access.** Listing only `skill-vault` allows the router but can leave the agent with zero visible vault skills. Each intended skill must also be on the effective list and in the gateway scope. [Check both filters](#which-skills-each-agent-sees) before you conclude that the vault is empty.
 
 ## Install
 
@@ -38,13 +35,7 @@ Use a fresh default OpenClaw profile on your Mac. First [build the gateway, star
 
 Review the plugin before accepting its declared conversation-read capability. The hook can read messages and change the prompt if granted access. The commands keep hints off. Loaded content can still reach your host model. Use non-sensitive examples.
 
-Check the [published versions](https://clawhub.ai/theangrypit/plugins/thehivecomb) first. Use a fresh profile. On OpenClaw 2026.12.18-beta.1, `--no-enable` preserves existing defaults and the plugin can still load. Disable it explicitly and confirm its status before enrollment. If already installed from ClawHub, skip this command and check that the plugin is disabled and unconfigured before proceeding.
-
-```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.4 --no-enable --accept-capabilities
-openclaw plugins disable theangry-skills
-openclaw plugins inspect theangry-skills
-```
+Follow the [ClawHub install guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/clawhub.md#first-install-on-macos) for the published version. Return here for enrollment only after verifying the publisher, version, ClawPack hash and disabled state. If you already have an enrollment, preserve it and follow the [upgrade instructions](#upgrade-an-existing-installation).
 
 Run once. This grants access to the selected vault and saves the token in a private file. Save the enrollment ID for removal. If setup stops, check the existing enrollment with `./bin/thehivecomb v2 gateway list --gateway-dir "$GATEWAY_DIR" --json` before retrying.
 
@@ -101,14 +92,7 @@ The local installer links a copy of this plugin and accepts its declared convers
 
 ## Upgrade an existing installation
 
-For a ClawHub installation, run `openclaw plugins update theangry-skills --dry-run` and check the proposed version. If it offers beta.4, repeat without `--dry-run`. A pinned beta.3 installation may say it is up to date. In that case, verify the publisher and the installed source with `openclaw plugins inspect theangry-skills`. Only for a ClawHub copy from this publisher, stop the test gateway when idle, back up your profile and replace the pinned version:
-
-```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.4 --force
-openclaw plugins inspect theangry-skills
-```
-
-Check the version, enabled state, vault and hint settings before restarting. The command overwrites the plugin files. On OpenClaw 2026.12.18-beta.2 we verified the upgrade and rollback in an isolated profile. To roll back, substitute the previous trusted version and check the same settings again.
+For a ClawHub installation, [update through ClawHub](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/clawhub.md#update-a-clawhub-copy). A pinned version can report that it is up to date even when a newer version is available. Check the installed version and preserve the original enrollment.
 
 Starting with the beta.5 gateway, startup updates an unmodified local copy linked by the Comb installer. Check the startup result, then restart OpenClaw when idle. Use the new gateway’s `plugin-rollback` command to preview recovery and add `--apply` to restore the previous plugin. Uninstalling revokes its enrollment. Do not mix the two channels. See the [gateway update guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/upgrade.md) for the beta.4 database and rollback steps.
 
@@ -140,12 +124,13 @@ For troubleshooting, you can set `plugins.entries.theangry-skills.config.hintLog
 
 ## Which skills each agent sees
 
-Each agent sees the vault skills OpenClaw would show it, by OpenClaw's own rules. A skill is left out of that agent's search, load,
-hint and `vault_usage` when any of these holds:
+The plugin filters vault search, tool loads, hints and `vault_usage` using these rules.
 
-- it is switched off in `skills.entries.<name>.enabled`;
-- it is missing from the agent's `skills` list (an agent with no list takes `agents.defaults.skills`, and no list at all allows every skill);
-- it says `disable-model-invocation: true`, so only a person starts it by name.
+- A disabled entry in `skills.entries` excludes the skill.
+- The agent’s own `skills` list takes precedence over `agents.defaults.skills`. Without either list, the plugin applies no agent allowlist.
+- A vault skill with `disable-model-invocation: true` requires an explicit user shortcut.
+
+If a complete search returns `total_skills: 0` with an allowlist active, `next` reminds you to check that list and the gateway scope. This describes the current view without revealing whether other skills exist. An empty candidate list with a positive total means no visible skill matched the query.
 
 The plugin reads OpenClaw's current config on each call. It sends that agent's view to the gateway under
 `_meta["theangryskills/view"]`. The gateway applies the view on top of the harness's scope (`v2 gateway scope`). A view can only

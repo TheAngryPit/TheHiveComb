@@ -9,6 +9,16 @@ const fail = message => { throw new Error(message); };
 const canonical = value => Array.isArray(value) ? `[${value.map(canonical).join(',')}]` : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}` : JSON.stringify(value);
 const tally = values => ({ yes: values.filter(v => v === true).length, no: values.filter(v => v === false).length, unknown: values.filter(v => v == null).length });
 
+export function procedureWithExpectedSkill(run, expected) {
+  if (typeof expected !== 'string' || !expected.trim()) fail('expected skill required');
+  if (run.procedureFollowed == null) return null;
+  if (typeof run.procedureFollowed !== 'boolean') fail('invalid procedureFollowed');
+  if (!run.procedureFollowed) return false;
+  const fields = ['deliveredSkill', 'loadedSkill'];
+  if (fields.some(field => field in run && run[field] !== expected)) return false;
+  return fields.every(field => field in run) ? true : null;
+}
+
 export function evaluate(input) {
   if (!input || !Array.isArray(input.panel) || !input.panel.length || !Array.isArray(input.runs) || !input.runs.length) fail('panel and runs must be nonempty arrays');
   const panel = new Map();
@@ -30,7 +40,7 @@ export function evaluate(input) {
     if (environment !== undefined && environment !== current) fail('environment mismatch');
     environment = current;
     for (const field of ['selectedSkill', 'deliveredSkill', 'loadedSkill']) if (field in run && run[field] !== null && (typeof run[field] !== 'string' || !run[field].trim())) fail(`invalid ${field}`);
-    for (const field of ['applicationMarker', 'failed', 'eligible', 'workMeasured']) if (run[field] != null && typeof run[field] !== 'boolean') fail(`invalid ${field}`);
+    for (const field of ['applicationMarker', 'procedureFollowed', 'failed', 'eligible', 'workMeasured']) if (run[field] != null && typeof run[field] !== 'boolean') fail(`invalid ${field}`);
     if (run.durationMs != null && (typeof run.durationMs !== 'number' || !Number.isFinite(run.durationMs) || run.durationMs <= 0)) fail('invalid durationMs');
   }
   const repetitions = [...reps].sort((a,b) => a-b);
@@ -52,18 +62,26 @@ export function evaluate(input) {
     if (typeof r.deliveredSkill === 'string' && typeof r.loadedSkill === 'string' && r.deliveredSkill !== r.loadedSkill) issues.push('delivered and loaded skills differ');
     return issues.map(issue => ({caseId:r.caseId, side:r.side, repetition:r.repetition, issue}));
   });
+  const targetTallies = runs => {
+    const expected = r => panel.get(r.caseId).expectedSkill;
+    const matches = field => tally(runs.map(r => field in r ? r[field] === expected(r) : null));
+    return {
+      selection: matches('selectedSkill'),
+      delivered: matches('deliveredSkill'),
+      loaded: matches('loadedSkill'),
+      application: tally(runs.map(r => r.applicationMarker)),
+      procedure: tally(runs.map(r => r.procedureFollowed)),
+      procedureWithExpectedSkill: tally(runs.map(r => procedureWithExpectedSkill(r, expected(r)))),
+    };
+  };
   const result = {};
   for (const side of sides) {
     const runs = input.runs.filter(r => r.side === side);
     const targets = runs.filter(r => panel.get(r.caseId).kind === 'target');
     const neutral = runs.filter(r => panel.get(r.caseId).kind === 'neutral');
-    const exact = (r, field) => !(field in r) ? null : r[field] === panel.get(r.caseId).expectedSkill;
     const falsePositive = (r, field) => !(field in r) ? null : r[field] !== null;
     result[side] = {
-      selection: tally(targets.map(r => exact(r, 'selectedSkill'))),
-      delivered: tally(targets.map(r => exact(r, 'deliveredSkill'))),
-      loaded: tally(targets.map(r => exact(r, 'loadedSkill'))),
-      application: tally(targets.map(r => r.applicationMarker)),
+      ...targetTallies(targets),
       neutralFalsePositives: Object.fromEntries(['selectedSkill','deliveredSkill','loadedSkill'].map(f => [f, tally(neutral.map(r => falsePositive(r, f)))])),
       failures: tally(runs.map(r => r.failed)),
     };
@@ -74,8 +92,7 @@ export function evaluate(input) {
   })));
   const commonEligibleExact = Object.fromEntries(sides.map(side => {
     const eligibleRuns = input.runs.filter(r => r.side === side && panel.get(r.caseId).kind === 'target' && r.eligible === true && cells.get(JSON.stringify([r.caseId, side === 'openclaw' ? 'control' : 'openclaw', r.repetition])).eligible === true);
-    const exact = (r, field) => !(field in r) ? null : r[field] === panel.get(r.caseId).expectedSkill;
-    return [side, {selection: tally(eligibleRuns.map(r => exact(r, 'selectedSkill'))), delivered: tally(eligibleRuns.map(r => exact(r, 'deliveredSkill'))), loaded: tally(eligibleRuns.map(r => exact(r, 'loadedSkill'))), application: tally(eligibleRuns.map(r => r.applicationMarker))}];
+    return [side, targetTallies(eligibleRuns)];
   }));
   const missing = checks.filter(k => typeof input.performance?.[k] !== 'string' || !input.performance[k].trim());
   if (input.runs.some(r => typeof r.environment.model !== 'string' || !r.environment.model.trim() || typeof r.environment.host !== 'string' || !r.environment.host.trim())) missing.push('model and host identity');
