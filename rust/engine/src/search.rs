@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 struct Entry {
     tokens: Vec<(String, f64)>,
     tie: usize,
+    joined: Option<String>,
 }
 struct Index {
     total: f64,
@@ -47,6 +48,39 @@ fn variants<'a>(word: &str, documents: &'a HashMap<String, f64>) -> Vec<&'a str>
     matches
 }
 
+fn is_software_term(word: &str) -> bool {
+    matches!(word, "bug" | "bugs" | "app" | "software" | "debugging" | "troubleshooting")
+}
+
+fn action_compound(word: &str) -> Option<(&str, &str)> {
+    ["diagnose", "analyse", "behebung"]
+        .into_iter()
+        .find_map(|head| {
+            let stem = word.strip_suffix(head)?;
+            (stem.chars().count() == 6 && stem.chars().all(char::is_alphabetic))
+                .then_some((word, stem))
+        })
+}
+
+fn supports_compound(entry: &Entry, stems: &[(&str, &str)], single_word: bool) -> bool {
+    let tokens = &entry.tokens;
+    (single_word
+        || tokens
+            .iter()
+            .any(|(token, weight)| *weight != 0.0 && is_software_term(token)))
+        && stems.iter().any(|(word, stem)| {
+            tokens
+                .iter()
+                .any(|(token, weight)| token == *stem && *weight != 0.0)
+                && tokens.iter().any(|(token, weight)| {
+                    *weight != 0.0
+                        && token.as_str() != *word
+                        && token.len() > stem.len()
+                        && token.starts_with(*stem)
+                })
+        })
+}
+
 pub fn run(input: Value) -> Value {
     let id = input["id"].as_u64().unwrap();
     CACHE.with_borrow_mut(|cache| {
@@ -65,6 +99,7 @@ pub fn run(input: Value) -> Value {
                     .iter()
                     .map(|entry| Entry {
                         tokens: pairs(&entry["tokens"]),
+                        joined: entry["joined"].as_str().map(str::to_owned),
                         tie: entry["tie"].as_u64().unwrap() as usize,
                     })
                     .collect();
@@ -106,26 +141,34 @@ pub fn run(input: Value) -> Value {
                         })
                         .collect();
                     let mut scored = Vec::new();
-                    for row in input["visible"].as_array().unwrap() {
+                    let mut all_weak = true;
+                    let visible = input["visible"].as_array().unwrap();
+                    for row in visible {
                         let i = row[0].as_u64().unwrap() as usize;
                         let entry = &index.entries[i];
                         let mut score = 0.0;
                         for (word, idf, prefix, parts) in &words {
-                            if let Some((_, weight)) = entry
+                            if let Some((token, weight)) = entry
                                 .tokens
                                 .iter()
                                 .find(|(token, weight)| token == *word && *weight != 0.0)
                             {
                                 score += weight * idf;
+                                if !(token.starts_with('~') && *weight == 0.05) {
+                                    all_weak = false;
+                                }
                                 continue;
                             }
                             if *prefix {
-                                if let Some((_, weight)) = entry
+                                if let Some((token, weight)) = entry
                                     .tokens
                                     .iter()
                                     .find(|(token, _)| token.starts_with(*word))
                                 {
                                     score += weight * idf * 0.4;
+                                    if *weight != 0.0 && !(token.starts_with('~') && *weight == 0.05) {
+                                        all_weak = false;
+                                    }
                                     continue;
                                 }
                             }
@@ -136,6 +179,7 @@ pub fn run(input: Value) -> Value {
                                     .any(|(token, _)| parts.contains(&token.as_str()))
                             {
                                 score += idf * 0.25;
+                                all_weak = false;
                             }
                         }
                         if score > 0.0 {
@@ -151,6 +195,37 @@ pub fn run(input: Value) -> Value {
                             }
                             scored.push((i, score));
                         }
+                    }
+                    let mut recovered = Vec::new();
+                    if all_weak {
+                        for row in visible {
+                            let i = row[0].as_u64().unwrap() as usize;
+                            if let Some(joined) = &index.entries[i].joined
+                                && words.iter().any(|(word, ..)| *word == joined)
+                            {
+                                recovered.push((i, 0.25));
+                            }
+                        }
+                    }
+                    if all_weak && recovered.is_empty() {
+                        let stems: Vec<_> = words
+                            .iter()
+                            .filter_map(|(word, ..)| action_compound(word))
+                            .collect();
+                        let single_word = words.len() == 1;
+                        if !stems.is_empty()
+                            && (single_word || words.iter().any(|(word, ..)| is_software_term(word)))
+                        {
+                            for row in visible {
+                                let i = row[0].as_u64().unwrap() as usize;
+                                if supports_compound(&index.entries[i], &stems, single_word) {
+                                    recovered.push((i, 0.25));
+                                }
+                            }
+                        }
+                    }
+                    if !recovered.is_empty() {
+                        scored = recovered;
                     }
                     if scored.iter().all(|(_, score)| !score.is_nan()) {
                         scored.sort_by(|a, b| {

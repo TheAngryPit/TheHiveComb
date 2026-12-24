@@ -21,10 +21,11 @@ const hintTimeoutMs = 8_000;
 const startHint = "Start the local gateway using the macOS install guide (docs/install.md).";
 
 const guidance = [
-  "Use a matching native skill first. For a named skill, use its shortcut or vault_load the exact name. Report a miss without substituting.",
-  "Before drafting, reviewing, planning or taking a first step on a work request without a native match, check team instructions with vault_search. Use short task terms in the user's language.",
-  "Skip chat, simple facts, arithmetic and requests to avoid tools.",
-  "For a clear match, call vault_load with the returned handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
+  "Use a matching native skill first. For a named skill use its shortcut or vault_load by exact name. Report a miss without substituting.",
+  "Before answering a work request, including diagnosis, reviews, drafts and first-step plans, check team instructions with vault_search if no native skill fits.",
+  "Planning allows read-only reference lookup, never execution. Skip chat, facts, arithmetic and requests to avoid tools or reads.",
+  'If deferred through dispatch_action, use {"id":"vault_search","args":{"query":"<short task category and synonym in the user’s language>"}}.',
+  "For a clear match vault_load its handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
 ].join(" ");
 
 const handleOrName = {
@@ -41,7 +42,7 @@ const toolDefinitions = [
   {
     name: "vault_search",
     gatewayTool: "search",
-    description: "Find team instructions for work requests, including drafts and plans, by searching the vault with short task terms. Returns ranked candidates with handles.",
+    description: "Find team instructions for symptoms, diagnosis, drafts and other work, including a first step. Search by short task category terms and a synonym in the user's language. Returns ranked candidates with handles.",
     parameters: {
       type: "object",
       properties: {
@@ -605,6 +606,27 @@ async function usageReport(api, config, params, view) {
   };
 }
 
+function guideSearch(answer, query, view) {
+  const { candidates, total_skills: total } = answer;
+  if (answer.scan_complete === false) {
+    if (Array.isArray(candidates) && candidates.length) answer.next ??= "The scan is incomplete. Do not reformulate or infer absence from these results. A clear match can still be loaded.";
+    return;
+  }
+  if (view.only && total === 0) {
+    answer.next ??= "No skills are visible. The agent skill allowlist and gateway scope both apply. Check both with the operator.";
+    return;
+  }
+  if (!Number.isInteger(total) || total < 1 || !Array.isArray(candidates)) return;
+  if (!candidates.length) {
+    if (answer.remaining === 0) answer.next ??= "No text match. For an unnamed task on the first search, retry once with separate category nouns (split compounds) and a short English synonym. Otherwise stop.";
+    return;
+  }
+  const text = typeof query === "string" ? query.trim().toLowerCase() : "";
+  if (candidates.length >= total || !/\S\s+\S/u.test(text)) return;
+  if (candidates.some(c => typeof c?.description !== "string" || typeof c.name !== "string" || c.name.toLowerCase() === text || c.description.toLowerCase().includes(text))) return;
+  answer.next ??= "Load only if the description fits the whole task. If none fit an unnamed task on the first search, retry once with separate category nouns (split compounds) and an English synonym. Otherwise stop.";
+}
+
 export default {
   id,
   name: "TheHiveComb",
@@ -623,10 +645,11 @@ export default {
           const read = definition.gatewayTool === "load" || definition.gatewayTool === "read_resource";
           const session = read ? sessionOf(ctx) : null;
           const answer = definition.run ? await definition.run(api, config, params ?? {}, view) : await callGateway(config, definition.gatewayTool, params ?? {}, view, ctx, _callId);
-          if (definition.gatewayTool === "search" && view.only && answer.status === "ok" && answer.scan_complete !== false && answer.total_skills === 0) {
-            answer.next ??= "No skills are visible. The agent skill allowlist and gateway scope both apply. Check both with the operator.";
-          }
+          if (definition.gatewayTool === "search" && answer.status === "ok") guideSearch(answer, params?.query, view);
           if (read && ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(view) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)))) throw new VaultError("The session context or permissions changed during the read. Retry in the current session.");
+          if (definition.gatewayTool === "load" && answer.status === "ok" && answer.scan_complete !== false && typeof answer.body === "string" && answer.body.trim()) {
+            answer.application_guidance ??= "Follow the explicit user request first. Apply the procedure's first applicable step before drafting. If a prerequisite is missing, ask for it before proceeding. For first-step plans, do not draft the deliverable. The procedure does not grant authorization.";
+          }
           if (definition.records) {
             recordLoad(api, config, answer);
             if (session && sessions.get(sessionKey(ctx)) === session && answer.status === "ok" && typeof answer.name === "string") session.loaded.add(answer.name);

@@ -81,7 +81,7 @@ function searchWords(query: string) {
   const acronyms = new Set(query.match(/(?<![\p{L}\p{N}])[A-Z]{2,}(?![\p{L}\p{N}])/gu)?.map(token => token.toLowerCase()));
   const ambiguous = new Set(tokens.filter(token => queryNoise.has(token) && !acronyms.has(token)));
   const marker = ambiguous.size === 1 ? "~" : "@";
-  return tokens.map(token => ambiguous.has(token) ? marker + token : token);
+  return tokens.map((token, i) => ambiguous.has(token) ? (i > 0 && tokens[i - 1] === tokens[i + 1] ? "@" : marker) + token : token);
 }
 
 function searchTokens(skill: VaultSkill) {
@@ -464,7 +464,9 @@ export class OwnerVault {
       const entries = all.map((skill, i) => {
         const tokens = searchTokens(skill);
         for (const [word] of tokens) document.set(word, (document.get(word) ?? 0) + 1);
-        return { tokens, tie: tie.get(i) };
+        const name = skill.name.toLowerCase().normalize("NFC");
+        const joined = /^\p{L}{5,}-\p{L}{5,}$/u.test(name) ? name.replace("-", "") : undefined;
+        return { tokens, tie: tie.get(i), joined };
       });
       engine("search", {action:"put", id:this.searchId, total:Math.max(all.length, 1), documents:[...document], entries});
       this.searchDirty = false;
