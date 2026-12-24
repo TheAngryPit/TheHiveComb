@@ -12,6 +12,34 @@ fn round(n: f64) -> f64 {
     (n * 1000.0 + 0.5).floor() / 1000.0
 }
 
+fn direct_shortlist(postings: &[Value], limit: usize) -> Option<Value> {
+    let mut largest = postings.first()?.as_array()?;
+    let mut total = 0usize;
+    for posting in postings {
+        let row = posting.as_array()?;
+        total = total.checked_add(row.len())?;
+        if row.len() > largest.len() {
+            largest = row;
+        }
+    }
+    let cutoff_tie = largest.len() > limit && total - largest.len() < limit;
+    if limit == 0 || largest.is_empty() || (postings.len() > 1 && !cutoff_tie) {
+        return None;
+    }
+    let mut previous = None;
+    for index in largest {
+        let id = usize::try_from(index.as_u64()?).ok()?;
+        if previous.is_some_and(|last| last >= id) {
+            return None;
+        }
+        previous = Some(id);
+    }
+    if cutoff_tie {
+        return Some(json!({"indices":[],"why":"ambiguous_shortlist"}));
+    }
+    Some(json!({"indices":largest,"why":null}))
+}
+
 pub fn run(op: &str, input: Value) -> Value {
     match op {
         "decision" => {
@@ -104,6 +132,9 @@ pub fn run(op: &str, input: Value) -> Value {
         "shortlist" => {
             let limit = input["limit"].as_u64().unwrap() as usize;
             let mut ranked: Vec<(usize, usize)> = if let Some(postings) = input["postings"].as_array() {
+                if let Some(result) = direct_shortlist(postings, limit) {
+                    return result;
+                }
                 let mut counts = HashMap::new();
                 for row in postings {
                     for index in row.as_array().unwrap() {
@@ -152,6 +183,21 @@ pub fn run(op: &str, input: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortlist_cutoff_requires_a_strict_bound_and_unique_positions() {
+        for (rows, limit, expected) in [
+            (json!([[0], [0,1,2,3], [2]]), 3, json!({"indices":[],"why":"ambiguous_shortlist"})),
+            (json!([[0], [0,1,2,3], [2]]), 2, json!({"indices":[0,2],"why":null})),
+            (json!([[0,1,2], [0]]), 2, json!({"indices":[],"why":"ambiguous_shortlist"})),
+            (json!([[0,1,2], [0]]), 1, json!({"indices":[0],"why":null})),
+            (json!([[2,1,0]]), 3, json!({"indices":[0,1,2],"why":null})),
+            (json!([[0,0,1]]), 1, json!({"indices":[0],"why":null})),
+            (json!([[0,1,2]]), 3, json!({"indices":[0,1,2],"why":null})),
+        ] {
+            assert_eq!(run("shortlist", json!({"postings":rows,"limit":limit})), expected);
+        }
+    }
 
     #[test]
     fn shortlist_metadata_contract() {
