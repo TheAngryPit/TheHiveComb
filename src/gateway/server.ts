@@ -1,4 +1,5 @@
-import { randomBytes, createHmac } from "node:crypto";
+import { ShortlistIndex } from "./shortlist-index.js";
+import { randomBytes, createHmac, createHash } from "node:crypto";
 import { measure, type DecisionObserver } from "./decision-inference.js";
 import { isDeepStrictEqual } from "node:util";
 import { shortcutName } from "../vault/skill-name.js";
@@ -18,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger, type Use } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
-import { PreloadRouting, preloadAnswer, preloadBodyChars, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
+import { PreloadRouting, preloadMaxSkills, preloadAnswer, preloadBodyChars, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill, VaultSkill } from "../vault/skills.js";
 
@@ -167,6 +168,12 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
   const hintLimit = hintLimiter();
   const vaults = new Map<string, OwnerVault>();
   const routing = new PreloadRouting();
+  let shortlist: { key: string; harness: string; index: ShortlistIndex; expiry: NodeJS.Timeout } | undefined;
+  const clearShortlist = () => {
+    clearTimeout(shortlist?.expiry);
+    shortlist?.index.dispose();
+    shortlist = undefined;
+  };
   const preloadedSkills = preloadedLedger();
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -225,7 +232,10 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
     // request waiting in the queue, must not outlive the token that admitted it.
     const reply = await enqueue(async () => {
       const current = await findHarness(options.gatewayDir, token);
-      if (!current || current.id !== harness.id) return revoked;
+      if (!current || current.id !== harness.id) {
+        if (shortlist?.harness === harness.id) clearShortlist();
+        return revoked;
+      }
       // Most recently used last; a revoked or abandoned root ages out instead of keeping its snapshot forever.
       const vault = vaults.get(current.vault_root) ?? new OwnerVault(current.vault_root, () => readStore(options.gatewayDir), () => readTerms(options.gatewayDir));
       vaults.delete(current.vault_root);
@@ -242,9 +252,10 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       const trigger = triggerOf(carriedParams);
       const stillAuthorized = async () => {
         const latest = await findHarness(options.gatewayDir, token);
-        if (!latest || latest.id !== current.id || latest.host !== current.host || latest.vault_root !== current.vault_root) return false;
-        const next = await readScope(options.gatewayDir, current.id).catch(() => undefined);
-        return scope !== undefined && isDeepStrictEqual(scope, next);
+        const valid = latest?.id === current.id && latest.host === current.host && latest.vault_root === current.vault_root
+          && scope !== undefined && isDeepStrictEqual(scope, await readScope(options.gatewayDir, current.id).catch(() => undefined));
+        if (!valid && shortlist?.harness === current.id) clearShortlist();
+        return valid;
       };
       if (isHint(message)) {
         await vault.refreshForDecision();
@@ -254,7 +265,17 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const snapshot = new Map(visible.map(skill => [skill.folder, skill.handle]));
         const categories = new Map(visible.map(skill => [skill.folder, skill.category.category]));
         const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
-        return { [hintWork]: { generation: JSON.stringify([...snapshot]), unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, ...correlation(plain(carriedParams)), vault, skillOf } };
+        const generation = JSON.stringify([...snapshot]);
+        if (visible.length <= preloadMaxSkills) {
+          clearShortlist();
+        } else {
+          const key = createHash("sha256").update(JSON.stringify([current.vault_root, current.id, agent])).update(generation).digest("hex");
+          if (shortlist?.key !== key) {
+            clearShortlist();
+            shortlist = { key, harness: current.id, index: new ShortlistIndex(), expiry: setTimeout(clearShortlist, 60_000).unref() };
+          }
+        }
+        return { [hintWork]: { generation, shortlistIndex: shortlist?.index, unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, ...correlation(plain(carriedParams)), vault, skillOf } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -338,7 +359,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { shortlistIndex?: ShortlistIndex; categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -366,7 +387,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const preloaded = preloadHosts.has(work.host) && personStarted(work.trigger) && !request.preloadSkip
           && (work.host !== "codex" || request.preloadAuto === true)
           ? await runPreload({
-            count: preloadMeter?.count,
+            count: preloadMeter?.count, shortlistIndex: work.shortlistIndex,
             host: work.host, gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen, signal: AbortSignal.timeout(preloadBudgetMs),
             stage: commit => { remember = commit; }, routing, scope: JSON.stringify([work.harness, work.agent, work.generation, request.previous, request.seen]),
             companionLoad: (name) => {
@@ -471,6 +492,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
   const server = createServer((request, response) => {
     handle(request, response).catch(() => send(response, 500, { schema_version: "theangryskills.gateway.v1", status: "unavailable", reason: "gateway_operation_failed" }));
   });
+  server.once("close", clearShortlist);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port, "127.0.0.1", resolve);

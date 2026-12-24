@@ -14,6 +14,14 @@ Shortlisting fails closed when no non-stopword metadata matches or when equal sc
 
 The shortlist is calculated after harness visibility and permission filtering. It does not expand the skills a router may choose, add a model call, or make preload opt-in automatically. Preload remains off unless its existing `preload.json` configuration has been explicitly set.
 
+## Repeated requests
+
+With shortlisting enabled and more than 200 visible skills, the gateway keeps one in-memory index of names, descriptions and word positions. Rust ranks matches against the current visible list. Every request still checks permissions. The index cannot supply a skill body or reuse a decision.
+
+A change of vault, harness, agent, visible folders or skill revisions retires the previous view when the gateway next observes that change while preparing a hint. The existing vault refresh interval still applies to newly added folders. The gateway also checks the ordered names and descriptions before using the index. Retired indexes cannot be refilled by pending requests. The slot expires after 60 seconds and clears when the gateway closes. Changing views frequently can reduce the benefit.
+
+The index has a 2 MiB estimated storage budget. This is an accounting limit on retained data, not a limit on process memory. If the view exceeds it, Rust ranks the complete visible metadata as before. No entries are dropped to fit. There is no new file, provider call or setting. The separate decision cache still requires `--reuse`.
+
 ## Compact cloud requests
 
 Append `--compact` to the usual `preload --action set` command to keep full descriptions in state and repeat only the names in both choice lists. The router receives the same eligible skills and uses the same decision thresholds. This still sends the request and visible descriptions to the configured endpoint. To roll back, repeat the set command with the same key, model, base URL and shortlist settings, omitting `--compact`. Setting configuration replaces the previous settings. Existing installations remain unchanged.

@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { shortlistPreloadSkills } from '../../dist/src/gateway/preload.js';
+import { ShortlistIndex } from '../../dist/src/gateway/shortlist-index.js';
 import { words } from '../../dist/src/vault/skills.js';
 import { loadSuite, shippedSuiteDir } from '../../dist/src/bench/suite.js';
 
@@ -42,6 +43,7 @@ export async function scale() {
   const tasks = suite.tasks.filter(t => t.split === 'test');
   return [10, 100, 200, 201, 300, 353, 1000, 5000].map(size => {
     const skills = library(suite.skills, size);
+    const index = new ShortlistIndex();
     const names = new Set(skills.map(s => s.name));
     const eligibleTasks = tasks.filter(({ target }) => target === null || names.has(target));
     const measuredTasks = eligibleTasks;
@@ -52,7 +54,7 @@ export async function scale() {
       cutoffTies: 0, empty: 0, peakCandidates: 0, exactNameLexicalRetained: 0,
       exactNameSampled: size >= 5000 ? 128 : size, exactNameTotal: size };
     for (const { prompt, target } of measuredTasks) {
-      const result = shortlistPreloadSkills(prompt, skills);
+      const result = shortlistPreloadSkills(prompt, skills, index);
       const shadow = result.why === 'ambiguous_shortlist' ? aboveTie(prompt, skills) : result.skills;
       const stronger = result.why === 'ambiguous_shortlist' ? strongerEvidenceTie(prompt, skills) : result.skills;
       if (target === null && shadow.length) stats.shadowNegativesWithCandidates++;
@@ -71,7 +73,7 @@ export async function scale() {
       }
     }
     for (const skill of evenlySample(skills, stats.exactNameSampled)) {
-      if (shortlistPreloadSkills('$' + skill.name, skills).skills.includes(skill)) stats.exactNameLexicalRetained++;
+      if (shortlistPreloadSkills('$' + skill.name, skills, index).skills.includes(skill)) stats.exactNameLexicalRetained++;
     }
     return stats;
   });
