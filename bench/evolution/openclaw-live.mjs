@@ -47,7 +47,7 @@ export function assess(test, rows, sessions, key, finished, activations, respons
   if (typeof model !== 'string' || !/^[a-zA-Z0-9._/-]{1,120}$/.test(model)) throw Error('model evidence incomplete');
   const safeUsage = Object.fromEntries(['input', 'output', 'cacheRead', 'cacheWrite', 'total', 'inputTokens', 'outputTokens', 'totalTokens'].filter(k => Number.isFinite(usage[k])).map(k => [k, usage[k]]));
   if (!Object.keys(safeUsage).length) throw Error('usage evidence incomplete');
-  return { case: test.id, expected: test.expected, selection: decision.skill === null ? null : decision.skill === test.expected ? test.expected : 'other', decision_binding: correlated ? 'identifier' : 'prompt_window', selection_matches: decision.skill === test.expected && decision.why === (test.expected ? 'preload' : 'no_fit'), delivery: decision.decision === 'preload' ? 'confirmed' : 'not_selected', application: 'unknown', gateway_ms: decision.ms, gateway_why: decision.why, model, duration_ms: durationMs, usage: safeUsage };
+  return { case: test.id, expected: test.expected, selection: decision.skill === null ? null : decision.skill === test.expected ? test.expected : 'other', decision_binding: correlated ? 'identifier' : 'prompt_window', selection_matches: decision.skill === test.expected && decision.why === (test.expected ? 'preload' : 'no_fit'), delivery: decision.decision === 'preload' ? 'confirmed' : 'not_selected', application: 'unknown', gateway_ms: decision.ms, gateway_why: decision.why, model, duration_ms: durationMs, usage: safeUsage, usage_source: 'openclaw_agent_meta', usage_coverage: 'unknown' };
 }
 
 async function run() {
