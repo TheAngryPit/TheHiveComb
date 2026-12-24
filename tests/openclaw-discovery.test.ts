@@ -1,9 +1,32 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 const plugin = (await import(pathToFileURL(path.resolve('integrations/openclaw/index.js')).href)).default;
+
+test('discovery guidance distinguishes work replies from casual chat and searches during planning', async () => {
+  let guidance = '';
+  let tools!: (ctx: object) => SearchTool[];
+  plugin.register({
+    pluginConfig: { hint: false },
+    registerTool(factory: typeof tools, options: { promptGuidance: string }) { tools = factory; guidance = options.promptGuidance; },
+    on() {},
+  });
+  const router = await readFile('integrations/openclaw/skills/skill-vault/SKILL.md', 'utf8');
+  const search = tools({}).find(row => row.name === 'vault_search')!;
+  for (const text of [guidance, router]) {
+    assert.match(text, /repl(?:y|ies)/i);
+    assert.match(text, /(?:before|now).*?(?:answer|respond)/i);
+    assert.match(text, /casual (?:chat|conversation)/i);
+    assert.match(text, /read.only/i);
+    assert.match(text, /English synonym/i);
+    assert.match(text, /(?:discover|discovery).*?vault_search.*?vault_load/i);
+  }
+  assert.match(search.description, /English synonym/i);
+  assert.match(search.description, /repl(?:y|ies)/i);
+});
 
 type SearchTool = {
   name: string;
