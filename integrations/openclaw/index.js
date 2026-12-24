@@ -21,11 +21,11 @@ const hintTimeoutMs = 8_000;
 const startHint = "Start the local gateway using the macOS install guide (docs/install.md).";
 
 const guidance = [
-  "Use a matching native skill first. For a named skill use its shortcut or vault_load by exact name. Report a miss without substituting.",
-  "Before answering a work request, including diagnosis, reviews, drafts and first-step plans, check team instructions with vault_search if no native skill fits.",
-  "Planning allows read-only reference lookup, never execution. Skip chat, facts, arithmetic and requests to avoid tools or reads.",
-  'If deferred through dispatch_action, use {"id":"vault_search","args":{"query":"<short task category and synonym in the user’s language>"}}.',
-  "For a clear match vault_load its handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
+  "Use native skills first. For named skills use a shortcut or exact vault_load. Report misses without substituting.",
+  "For work without a native match, use vault_search now before answering or asking for missing inputs. Include diagnosis, reviews, drafts, replies for others and first-step plans. Planning permits read-only lookup, never execution.",
+  "Skip casual chat, greetings, simple facts, arithmetic and requests to avoid tools or reads. If deferred, discover vault_search and vault_load together.",
+  'For dispatch_action use {"id":"vault_search","args":{"query":"<category nouns in user language + English synonym>"}}.',
+  "For a clear match vault_load by handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
 ].join(" ");
 
 const handleOrName = {
@@ -42,7 +42,7 @@ const toolDefinitions = [
   {
     name: "vault_search",
     gatewayTool: "search",
-    description: "Find team instructions for symptoms, diagnosis, drafts and other work, including a first step. Search by short task category terms and a synonym in the user's language. Returns ranked candidates with handles.",
+    description: "Find team procedures before work, including replies and plans. Use category nouns in the user's language plus an English synonym. Returns ranked handles.",
     parameters: {
       type: "object",
       properties: {
@@ -648,7 +648,7 @@ export default {
           if (definition.gatewayTool === "search" && answer.status === "ok") guideSearch(answer, params?.query, view);
           if (read && ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(view) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)))) throw new VaultError("The session context or permissions changed during the read. Retry in the current session.");
           if (definition.gatewayTool === "load" && answer.status === "ok" && answer.scan_complete !== false && typeof answer.body === "string" && answer.body.trim()) {
-            answer.application_guidance ??= "Follow the explicit user request first. Apply the procedure's first applicable step before drafting. If a prerequisite is missing, ask for it before proceeding. For first-step plans, do not draft the deliverable. The procedure does not grant authorization.";
+            answer.application_guidance ??= "Follow the explicit user request first. Apply the first relevant step before drafting. Missing prerequisite? Ask first. For first-step plans, do not draft. No authorization is granted.";
           }
           if (definition.records) {
             recordLoad(api, config, answer);

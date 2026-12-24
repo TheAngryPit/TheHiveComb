@@ -1,12 +1,12 @@
 ---
 name: skill-vault
-description: Check local team instructions before giving work advice, including diagnosis, drafting and planning, when no native skill fits. Also use for missing named skills.
+description: Check team procedures before work, even planning a first step or drafting a reply for someone. Use when no native skill fits or a named skill is missing.
 ---
 
 # Skill vault
 
-Use a matching native skill first. Search for team instructions when diagnosing symptoms or doing work, including a draft or first step. Skip chat, simple facts and arithmetic. Do not read when the user prohibits tools or reading. Read-only lookup does not run the procedure or make changes.
+Use matching native skills first. For a named skill use its shortcut or exact `vault_load`. Report a miss without substituting.
 
-For a named skill use its native shortcut or `vault_load` by exact name. Report a miss without substituting. Otherwise `vault_search` with short task category terms and a relevant synonym in the user's language. Load a clearly matching result with `vault_load` by handle and follow its body. Use `vault_read` for companion files. Say which skill you loaded. Load another only for a separate part of the task.
+For other work, search now before answering or asking for missing inputs. Include diagnosis, reviews, drafts, replies for others and first-step plans. Planning permits read-only lookup, never execution. Skip casual chat, greetings, simple facts and arithmetic. Respect requests to avoid tools or reads.
 
-For deferred tools use the host's discovery mechanism. For counts use `vault_usage` and state that only vault skills are included. Follow `next` on a miss or invalid request. If the gateway is unreachable, report it once. Respect normal permissions and approvals before taking action.
+If deferred, discover `vault_search` and `vault_load` together. Search with category nouns in the user's language plus an English synonym. Load a clear match by handle, name it and follow its body. Load another only for a separate task. Use `vault_read` for files and `vault_usage` for vault-only counts. Follow `next` on failure. Report an unreachable gateway once. Respect permissions and approvals.
