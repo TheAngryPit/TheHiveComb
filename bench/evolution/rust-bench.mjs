@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadSuite, loadLibrary } from '../jev-router/lib.mjs';
@@ -19,6 +20,8 @@ async function setup(dist) {
   const { BranchIndex } = await load('gateway/progressive.js');
   const { OwnerVault } = await load('vault/skills.js');
   const { PreloadRouting, decidePreload, shortlistPreloadSkills } = await load('gateway/preload.js');
+  const shortlistIndex = existsSync(resolve(dist, 'src/gateway/shortlist-index.js'))
+    ? new (await load('gateway/shortlist-index.js')).ShortlistIndex() : undefined;
   const library = new OwnerVault(resolve(dir, 'skills'));
   await library.refresh(true);
   const index = new BranchIndex();
@@ -27,7 +30,7 @@ async function setup(dist) {
   const decision = decidePreload(answers, names);
   return {
     vote: () => decidePreload(answers, names),
-    shortlist: t => shortlistPreloadSkills(t.prompt, large).skills.map(s => s.name),
+    shortlist: t => shortlistPreloadSkills(t.prompt, large, shortlistIndex).skills.map(s => s.name),
     rank: t => index.rank(t.prompt, 3).expanded.map(([name]) => name),
     search: t => library.search(t.prompt, 10).candidates.map(s => s.name),
     reuse: t => {

@@ -1,3 +1,4 @@
+import type { ShortlistIndex } from "./shortlist-index.js";
 import type { CountProvider } from "./decision-inference.js";
 import { hintMessageChars } from "./router-skill.js";
 import { structuredDescription, BranchIndex, detailSet, lookupTerms } from "./progressive.js";
@@ -160,11 +161,12 @@ const codexNoFitLongReuseAllowed = (config: PreloadConfig, providerModel: string
  * For an explicitly opted-in oversized library, rank only the visible skill name and description. No SKILL.md body or model is
  * consulted. A tie across the 200-skill boundary is ambiguous and therefore fails closed.
  */
-export function shortlistPreloadSkills(message: string, skills: PreloadSkill[]): { skills: PreloadSkill[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null } {
+export function shortlistPreloadSkills(message: string, skills: PreloadSkill[], index?: ShortlistIndex): { skills: PreloadSkill[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null } {
   if (skills.length <= preloadMaxSkills) return { skills, why: null };
-  const result = engine<{ indices: number[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null }>("shortlist", {
-    query: [...metadataTokens(message)], metadata: skills.map(skill => [...metadataTokens(`${skill.name} ${skill.full}`)]), limit: preloadMaxSkills,
-  });
+  const query = [...metadataTokens(message)];
+  const postings = index?.lookup(query, skills);
+  const input = postings ? { postings } : { query, metadata: skills.map(skill => [...metadataTokens(skill.name + " " + skill.full)]) };
+  const result = engine<{ indices: number[]; why: "no_shortlist_match" | "ambiguous_shortlist" | null }>("shortlist", { ...input, limit: preloadMaxSkills });
   return { skills: result.indices.map(index => skills[index]!), why: result.why };
 }
 
@@ -179,7 +181,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   let candidates = skills;
   if (skills.length > preloadMaxSkills) {
     if (config.shortlist !== true) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
-    const shortlist = shortlistPreloadSkills(message, skills);
+    const shortlist = shortlistPreloadSkills(message, skills, options.shortlistIndex);
     if (shortlist.why !== null) return { status: "no", why: shortlist.why, p_fit: null, p_pick: null };
     candidates = shortlist.skills;
   }
@@ -290,7 +292,7 @@ export async function runPreload(input: Routing & { gatewayDir: string; message:
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
   if (input.host === "codex" && !config.codex) return null;
-  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, count: input.count, fetchImpl: input.fetchImpl, seen: input.seen, host: input.host, companionLoad: input.companionLoad, routing: input.routing, stage: input.stage, scope: input.scope });
+  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, count: input.count, fetchImpl: input.fetchImpl, seen: input.seen, host: input.host, companionLoad: input.companionLoad, routing: input.routing, stage: input.stage, scope: input.scope, shortlistIndex: input.shortlistIndex });
 }
 
 /**
@@ -323,7 +325,7 @@ function completeRejection(answers: Record<string, unknown>, candidates: Preload
   return engine<boolean>("rejection", { fit, a: Object.entries(probabilitiesOf(answers.pick_a)), b: Object.entries(probabilitiesOf(answers.pick_b)), candidates: candidates.map(skill => skill.name) });
 }
 
-type Routing = { companionLoad?: (name: string) => string | undefined; host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
+type Routing = { shortlistIndex?: ShortlistIndex; companionLoad?: (name: string) => string | undefined; host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
 
 export class PreloadRouting {
   readonly index = new BranchIndex();
