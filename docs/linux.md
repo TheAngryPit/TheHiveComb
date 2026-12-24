@@ -1,21 +1,22 @@
 # Linux preview for OpenClaw
 
-Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin **0.1.0-beta.5**. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
+Try the sample vault without building from source. The Linux x86_64 archive includes the Comb gateway, CLI and matching OpenClaw plugin. The companion app, Jev key and separate ClawHub installation are unnecessary. Your existing OpenClaw model can still receive loaded instructions.
 
 The initial test used Ubuntu 24.04 on x86_64 and OpenClaw 2026.12.12. Use Node 26.15.1 or a newer 26.x patch. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
 
-Already using beta.4? Follow the [upgrade and recovery steps](upgrade.md) with your existing gateway directory.
+Upgrading to beta.6 from beta.5? Use the [upgrade and recovery steps](upgrade.md) on an isolated test installation. If you already extracted the verified archive, check its README.txt and continue at [Start the sample gateway](#start-the-sample-gateway).
 
 ## Verify the download
 
-Download the Linux archive, its checksum, the detached signature and the release public key from the [Linux prerelease](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.5) into a new directory. Compare the digest with the GitHub release and [verify the signature](upgrade.md#verify-a-signed-archive) before extraction. Stop if either check fails. Node 26.15.1 or a newer 26.x must be on PATH.
+Download the Linux archive, its checksum, the detached signature and the release public key from the [matching GitHub prerelease](https://github.com/TheAngryPit/TheHiveComb/releases) into a new directory. Compare the digest with the GitHub release and [verify the signature](upgrade.md#verify-a-signed-archive) before extraction. Stop if either check fails. Node 26.15.1 or a newer 26.x must be on PATH. Set VERSION to the exact published version you verified, without the leading v.
 
 ```sh
 uname -m
 node --version
 openclaw --version
-sha256sum -c thehivecomb-0.1.0-beta.5-linux-x64.tar.gz.sha256 &&
-tar -xzf thehivecomb-0.1.0-beta.5-linux-x64.tar.gz &&
+archive="thehivecomb-${VERSION:?Set VERSION to the verified release}-linux-x64.tar.gz" &&
+sha256sum -c "$archive.sha256" &&
+tar -xzf "$archive" &&
 cd thehivecomb &&
 cat README.txt
 ```
