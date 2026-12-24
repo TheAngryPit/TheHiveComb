@@ -7,7 +7,7 @@ description: Verify TheHiveComb benchmark CLI replay, local pre-roll simulation,
 
 ## Launch and doctor
 
-From the repository root use Node 26 or newer. The plugin tests start a disposable loopback gateway; no external service or credentials are needed. Run with native permission for local loopback if sandbox restrictions prevent binding. `node --version` must succeed and the helper checks that the scripts, recorded usage, and `dist/tests/openclaw-plugin.test.js` exist. The plugin test needs a current build; if dist is stale, coordinate rebuilding with the checkout owner before proceeding. Each command runs as a separate child process.
+From the repository root use Node 26 or newer. The plugin tests start a disposable loopback gateway; no external service or credentials are needed. Run with native permission for local loopback if sandbox restrictions prevent binding. `node --version` must succeed and the helper checks that the scripts, recorded usage, and the compiled OpenClaw plugin, discovery and Unicode search tests exist. The plugin test needs a current build; if dist is stale, coordinate rebuilding with the checkout owner before proceeding. Each command runs as a separate child process.
 
 ## Drive
 

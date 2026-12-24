@@ -21,12 +21,11 @@ const hintTimeoutMs = 8_000;
 const startHint = "Start the local gateway using the macOS install guide (docs/install.md).";
 
 const guidance = [
-  "The operator's skill vault holds hundreds of skills that are not in your skill list.",
-  "If the user names a skill, use it directly or call `vault_load` with that exact name. Report a miss without substituting a different skill.",
-  "Before you decide no skill applies, search it with `vault_search` (a short description of the task), load the best match with `vault_load` and follow its body.",
-  "Read a file the loaded skill points at with `vault_read`.",
-  "When asked which skills are used most, `vault_usage` answers for the vault's skills.",
-  "When a call fails, follow the `next` field of its answer.",
+  "Use native skills first. For named skills use a shortcut or exact vault_load. Report misses without substituting.",
+  "For work without a native match, use vault_search now before answering or asking for missing inputs. Include diagnosis, reviews, drafts, replies for others and first-step plans. Planning permits read-only lookup, never execution.",
+  "Skip casual chat, greetings, simple facts, arithmetic and requests to avoid tools or reads. If deferred, discover vault_search and vault_load together.",
+  'For dispatch_action use {"id":"vault_search","args":{"query":"<category nouns in user language + English synonym>"}}.',
+  "For a clear match vault_load by handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
 ].join(" ");
 
 const handleOrName = {
@@ -43,7 +42,7 @@ const toolDefinitions = [
   {
     name: "vault_search",
     gatewayTool: "search",
-    description: "Find skills in the operator's vault: pass a short description of the task as query. Returns ranked candidates with handles.",
+    description: "Find team procedures before work, including replies and plans. Use category nouns in the user's language plus an English synonym. Returns ranked handles.",
     parameters: {
       type: "object",
       properties: {
@@ -360,6 +359,14 @@ async function skillHint(api, event, ctx) {
   const toolRequest = hasCurrentUserMessage ? current : event?.prompt;
   if (typeof toolRequest === "string" && startedByPerson(trigger)) {
     const request = toolRequest.trim().replace(openClawTimestamp, "");
+    const command = request.replace(/^(\/[\w.-]+)@\w+(?=[\s:]|$)/, "$1");
+    if (command.startsWith("/") && !/^\/skill\s/i.test(command)) {
+      try {
+        if (api.runtime?.channel?.commands?.isControlCommandMessage?.(command, currentConfig(api, ctx)) === true) return undefined;
+      } catch {
+        return undefined;
+      }
+    }
     const direct = /^(?:(?:please|por favor)\s+)?(?:use|call|invoke|run|usa|utiliza|utilize|chama|chame|executa|execute)\s+(?:(?:the|a|o)\s+)?[`'"]?(?:mcp__openclaw__)?vault_load[`'"]?\s+(to\s+load|for|with|para\s+carregar|para|com)\s+[`'"]?([a-z0-9][a-z0-9._-]*)[`'"]?(.*)$/i.exec(request);
     if (direct && !/^(?:a|an|the|um|uma|o)$/i.test(direct[2])
       && (/^(?:to\s+load|para\s+carregar)$/i.test(direct[1]) || /^[.!?\s]*$/.test(direct[3]))) return undefined;
@@ -599,6 +606,27 @@ async function usageReport(api, config, params, view) {
   };
 }
 
+function guideSearch(answer, query, view) {
+  const { candidates, total_skills: total } = answer;
+  if (answer.scan_complete === false) {
+    if (Array.isArray(candidates) && candidates.length) answer.next ??= "The scan is incomplete. Do not reformulate or infer absence from these results. A clear match can still be loaded.";
+    return;
+  }
+  if (view.only && total === 0) {
+    answer.next ??= "No skills are visible. The agent skill allowlist and gateway scope both apply. Check both with the operator.";
+    return;
+  }
+  if (!Number.isInteger(total) || total < 1 || !Array.isArray(candidates)) return;
+  if (!candidates.length) {
+    if (answer.remaining === 0) answer.next ??= "No text match. For an unnamed task on the first search, retry once with separate category nouns (split compounds) and a short English synonym. Otherwise stop.";
+    return;
+  }
+  const text = typeof query === "string" ? query.trim().toLowerCase() : "";
+  if (candidates.length >= total || !/\S\s+\S/u.test(text)) return;
+  if (candidates.some(c => typeof c?.description !== "string" || typeof c.name !== "string" || c.name.toLowerCase() === text || c.description.toLowerCase().includes(text))) return;
+  answer.next ??= "Load only if the description fits the whole task. If none fit an unnamed task on the first search, retry once with separate category nouns (split compounds) and an English synonym. Otherwise stop.";
+}
+
 export default {
   id,
   name: "TheHiveComb",
@@ -617,7 +645,11 @@ export default {
           const read = definition.gatewayTool === "load" || definition.gatewayTool === "read_resource";
           const session = read ? sessionOf(ctx) : null;
           const answer = definition.run ? await definition.run(api, config, params ?? {}, view) : await callGateway(config, definition.gatewayTool, params ?? {}, view, ctx, _callId);
+          if (definition.gatewayTool === "search" && answer.status === "ok") guideSearch(answer, params?.query, view);
           if (read && ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(view) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)))) throw new VaultError("The session context or permissions changed during the read. Retry in the current session.");
+          if (definition.gatewayTool === "load" && answer.status === "ok" && answer.scan_complete !== false && typeof answer.body === "string" && answer.body.trim()) {
+            answer.application_guidance ??= "Follow the explicit user request first. Apply the first relevant step before drafting. If a required first-step detail is missing, ask and wait for it before any partial or example draft. For first-step plans, do not draft. No authorization is granted.";
+          }
           if (definition.records) {
             recordLoad(api, config, answer);
             if (session && sessions.get(sessionKey(ctx)) === session && answer.status === "ok" && typeof answer.name === "string") session.loaded.add(answer.name);
