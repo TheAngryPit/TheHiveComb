@@ -1,5 +1,7 @@
 # OpenClaw via ClawHub
 
+These pins and checksums cover beta.5 only. For a [beta.6 candidate trial](beta-6.md), use its bundled plugin in a separate profile.
+
 Use **@theangrypit/thehivecomb 0.1.0-beta.5** with the matching [Comb gateway](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.5). OpenClaw calls the installed plugin `theangry-skills`. The registry’s `beta` label can point to an older build.
 
 **Already connected?** [Update the gateway](upgrade.md) first. If you linked the bundled plugin through the Comb installer, follow [the linked plugin checks](upgrade.md#check-the-linked-plugin) and stop there. Only [update through ClawHub](#update-a-clawhub-copy) if you originally installed through ClawHub. Both copies use the same plugin ID.

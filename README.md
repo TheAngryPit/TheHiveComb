@@ -18,7 +18,7 @@ Our bet is simple. **Your library should grow without every conversation getting
 
 ## Get started
 
-Already on beta.4? [Update or roll back without losing usage history](docs/upgrade.md).
+Testing the [beta.6 candidate](docs/beta-6.md) from beta.5? [Update or roll back without losing usage history](docs/upgrade.md).
 
 On Apple silicon or Linux x86_64, check the [release downloads](https://github.com/TheAngryPit/TheHiveComb/releases) for your platform. If you already installed the gateway from our tap, run `brew update` and `brew upgrade theangrypit/tap/thehivecomb`. Update Node as well with `brew upgrade node@26`. Restart the Comb gateway when idle so the running process picks up the patch. The gateway refreshes eligible linked plugins. [Update a ClawHub copy separately](docs/clawhub.md#update-a-clawhub-copy). Keep your existing vault and profile.
 

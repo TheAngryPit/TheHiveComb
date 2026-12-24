@@ -6,7 +6,7 @@
 
 [Ubuntu 24.04 x86_64 preview](linux.md) · Prebuilt gateway and bundled OpenClaw plugin. No companion app required.
 
-[Update or roll back a beta.4 gateway](upgrade.md) · [Install it yourself](install.md) · [Instructions for an agent](install-agent.md)
+[Update or roll back a beta.5 gateway](upgrade.md) · [Install it yourself](install.md) · [Instructions for an agent](install-agent.md)
 
 | I want to… | Guide |
 | --- | --- |

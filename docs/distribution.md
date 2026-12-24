@@ -30,7 +30,7 @@ The script creates a private staging directory under `.scratch` or the directory
 
 ## Verify upgrades before distribution
 
-On each supported platform, extract the trusted beta.4 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
+On each supported platform, extract the trusted beta.5 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
 
 ```sh
 node scripts/check-gateway-upgrade.mjs "$PREVIOUS/bin/thehivecomb" "$CANDIDATE/bin/thehivecomb"

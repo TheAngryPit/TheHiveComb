@@ -94,7 +94,7 @@ The local installer links a copy of this plugin and accepts its declared convers
 
 For a ClawHub installation, [update through ClawHub](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/clawhub.md#update-a-clawhub-copy). A pinned version can report that it is up to date even when a newer version is available. Check the installed version and preserve the original enrollment.
 
-Starting with the beta.5 gateway, startup updates an unmodified local copy linked by the Comb installer. Check the startup result, then restart OpenClaw when idle. Use the new gateway’s `plugin-rollback` command to preview recovery and add `--apply` to restore the previous plugin. Uninstalling revokes its enrollment. Do not mix the two channels. See the [gateway update guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/upgrade.md) for the beta.4 database and rollback steps.
+Starting with the beta.5 gateway, startup updates an unmodified local copy linked by the Comb installer. Check the startup result, then restart OpenClaw when idle. Use the new gateway’s `plugin-rollback` command to preview recovery and add `--apply` to restore the previous plugin. Uninstalling revokes its enrollment. Do not mix the two channels. See the [gateway update guide](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/upgrade.md) for upgrade and rollback steps.
 
 Upgrade the local Comb gateway first, then the plugin. Keep the same enrollment and vault. Review the [permissions and provider settings](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md#choose-vault-only-or-add-hints) before enabling automatic selection. Use the same installation channel as before. Restart only when the affected services are idle.
 

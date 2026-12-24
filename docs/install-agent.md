@@ -2,7 +2,7 @@
 
 Use this procedure when a person asks you to connect a host. For a guided manual install, use the [macOS instructions](install.md).
 
-For an existing beta.4 installation, follow the [upgrade and recovery steps](upgrade.md). Check a new load in the usage summary before reporting success. Preserve the current database on rollback.
+For an existing beta.5 installation, follow the [upgrade and recovery steps](upgrade.md). Check a new load in the usage summary before reporting success. Preserve the current database on rollback.
 
 ## Establish the target
 
