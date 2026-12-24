@@ -18,7 +18,7 @@ Our bet is simple. **Your library should grow without every conversation getting
 
 ## Get started
 
-Testing the [beta.6 candidate](docs/beta-6.md) from beta.5? [Update or roll back without losing usage history](docs/upgrade.md).
+Trying [beta.6](docs/beta-6.md) from beta.5? [Update or roll back without losing usage history](docs/upgrade.md).
 
 On Apple silicon or Linux x86_64, check the [release downloads](https://github.com/TheAngryPit/TheHiveComb/releases) for your platform. If you already installed the gateway from our tap, run `brew update` and `brew upgrade theangrypit/tap/thehivecomb`. Update Node as well with `brew upgrade node@26`. Restart the Comb gateway when idle so the running process picks up the patch. The gateway refreshes eligible linked plugins. [Update a ClawHub copy separately](docs/clawhub.md#update-a-clawhub-copy). Keep your existing vault and profile.
 
@@ -30,7 +30,7 @@ On Apple silicon or Linux x86_64, check the [release downloads](https://github.c
 
 | Host | How to connect |
 | --- | --- |
-| OpenClaw | Use the [ClawHub plugin guide](docs/clawhub.md) for beta.5, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
+| OpenClaw | Use the [ClawHub plugin guide](docs/clawhub.md) for beta.6, or [install from source](docs/install.md#openclaw). Both require the gateway. Choose one route. |
 | Codex | [Connect Codex](docs/install.md#codex) for vault tools and a router skill. Review and trust the prompt hook separately for hints. |
 | Claude Code | [Connect Claude Code](docs/install.md#claude-code) for vault tools, a router skill and a prompt hook. |
 

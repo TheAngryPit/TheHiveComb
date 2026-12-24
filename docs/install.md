@@ -77,10 +77,10 @@ rustup target add wasm32-unknown-unknown
 
 The packaged CLI runs the embedded WebAssembly module with Node. Users of the built package do not need Cargo.
 
-For beta.5, build the release tag below. Keep this guide open. The checkout includes older install examples for ClawHub and Linux. Follow the [current ClawHub steps](clawhub.md) or [Linux guide](linux.md) instead.
+Build the beta.6 release tag below. For other installation routes, see the [ClawHub steps](clawhub.md) or [Linux guide](linux.md).
 
 ```sh
-git clone --branch v0.1.0-beta.5 https://github.com/TheAngryPit/TheHiveComb.git &&
+git clone --branch v0.1.0-beta.6 https://github.com/TheAngryPit/TheHiveComb.git &&
 cd TheHiveComb &&
 npm ci --ignore-scripts && npm run build
 ```

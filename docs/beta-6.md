@@ -1,4 +1,4 @@
-# TheHiveComb beta.6 candidate
+# TheHiveComb beta.6
 
 Can your agent find a team procedure when you describe the task in your own words? Try it in the language you use at work, especially if you usually write compound words.
 
@@ -10,9 +10,9 @@ Can your agent find a team procedure when you describe the task in your own word
 
 ## Try it in a test profile
 
-Use the candidate gateway and its bundled OpenClaw plugin, both 0.1.0-beta.6. For an existing beta.5 test installation, follow the [update and rollback guide](upgrade.md). For a clean trial, use the sample vault from the candidate checkout and [link the plugin locally](install.md#openclaw). Skip the public beta.5 download commands. Keep hints and preload off for the first pass.
+Use the gateway and its bundled OpenClaw plugin, both 0.1.0-beta.6. For an existing beta.5 test installation, follow the [update and rollback guide](upgrade.md). For a clean trial, use the sample vault from the release checkout and [link the plugin locally](install.md#openclaw). Keep hints and preload off for the first pass.
 
-1. In a fresh session, ask the agent to prepare a meeting without naming the checklist. Check whether it searches, reads the checklist and follows its first instruction. Record each step separately.
+1. In a fresh session, ask “Turn these meeting notes into a checklist. Mina will send the budget by Friday. Someone needs to book a room.” Check whether the agent searches and reads the procedure. Separately, check for two checkboxes, Mina on the budget item and no invented owner for the room.
 2. Repeat in your usual language, then try the explicit load in the install guide. If only the explicit request works, report that difference.
 3. Ask a simple arithmetic question in a new session. Check whether the agent needlessly consults the vault.
 
@@ -20,6 +20,6 @@ Use the candidate gateway and its bundled OpenClaw plugin, both 0.1.0-beta.6. Fo
 
 ## Known limits
 
-Discovery can still fail before the first tool call. A successful load alone tells us nothing about the final answer. [Issue #62](https://github.com/TheAngryPit/TheHiveComb/issues/62) tracks this distinction. The experimental formatting for small models is outside this build.
+Discovery can still fail before the first tool call. A successful load alone tells us nothing about the final answer. See the [Linux reproduction](https://github.com/TheAngryPit/TheHiveComb/pull/66) and follow-ups for [small models](https://github.com/TheAngryPit/TheHiveComb/issues/71) and [extra calls and tokens](https://github.com/TheAngryPit/TheHiveComb/issues/72). The experimental formatting for small models is outside this build.
 
 Thanks to [@holgergruenhagen](https://github.com/TheAngryPit/TheHiveComb/issues/60#issuecomment-7871875494) for testing on Linux with a real skill library and sharing the follow-up that helped us reproduce the discovery problem.
