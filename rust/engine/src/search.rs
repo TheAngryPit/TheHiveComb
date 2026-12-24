@@ -26,7 +26,7 @@ fn variants<'a>(word: &str, documents: &'a HashMap<String, f64>) -> Vec<&'a str>
         return matches;
     }
     let mut consider = |part: &str| {
-        if let Some((key, _)) = documents.get_key_value(part) {
+        if !ACTIONS.contains(&part) && let Some((key, _)) = documents.get_key_value(part) {
             matches.push(key.as_str());
         }
     };
@@ -52,9 +52,10 @@ fn is_software_term(word: &str) -> bool {
     matches!(word, "bug" | "bugs" | "app" | "software" | "debugging" | "troubleshooting")
 }
 
+const ACTIONS: [&str; 3] = ["diagnose", "analyse", "behebung"];
+
 fn action_compound(word: &str) -> Option<(&str, &str)> {
-    ["diagnose", "analyse", "behebung"]
-        .into_iter()
+    ACTIONS.into_iter()
         .find_map(|head| {
             let stem = word.strip_suffix(head)?;
             (stem.chars().count() == 6 && stem.chars().all(char::is_alphabetic))

@@ -168,3 +168,15 @@ test('a complete joined name outranks partial compounds but keeps direct lexical
   assert.equal(vault.search('releasenotes', 1, s => s.name !== 'release-notes').candidates[0]?.name, 'release');
   assert.equal(vault.search('releasenotes rollout', 1).candidates[0]?.name, 'release');
 });
+
+test('a generic action suffix alone cannot select an unrelated procedure', async () => {
+  const vault = new OwnerVault('tests/fixtures/joined-search');
+  await vault.refresh();
+  for (const action of ['diagnose', 'analyse', 'behebung']) {
+    const query = 'Fehler' + action + ' App Absturz';
+    assert.deepEqual(vault.search(query, 10).candidates.map(c => c.name), ['fehler-triage'], query);
+    assert.deepEqual(vault.search(query, 10, s => s.name !== 'fehler-triage').candidates, [], query);
+    assert.deepEqual(vault.search(action, 10).candidates.map(c => c.name), ['labor'], action);
+  }
+  assert.deepEqual(vault.search('Fehleranalyse Laborwerte', 10).candidates.map(c => c.name), ['labor']);
+});
