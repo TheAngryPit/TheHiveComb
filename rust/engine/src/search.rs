@@ -141,7 +141,8 @@ pub fn run(input: Value) -> Value {
                         })
                         .collect();
                     let mut scored = Vec::new();
-                    let mut all_weak = true;
+                    let mut direct = false;
+                    let mut partial = false;
                     let visible = input["visible"].as_array().unwrap();
                     for row in visible {
                         let i = row[0].as_u64().unwrap() as usize;
@@ -155,7 +156,7 @@ pub fn run(input: Value) -> Value {
                             {
                                 score += weight * idf;
                                 if !token.starts_with(['~', '@']) {
-                                    all_weak = false;
+                                    direct = true;
                                 }
                                 continue;
                             }
@@ -167,7 +168,7 @@ pub fn run(input: Value) -> Value {
                                 {
                                     score += weight * idf * 0.4;
                                     if *weight != 0.0 && !token.starts_with(['~', '@']) {
-                                        all_weak = false;
+                                        direct = true;
                                     }
                                     continue;
                                 }
@@ -179,7 +180,7 @@ pub fn run(input: Value) -> Value {
                                     .any(|(token, _)| parts.contains(&token.as_str()))
                             {
                                 score += idf * 0.25;
-                                all_weak = false;
+                                partial = true;
                             }
                         }
                         if score > 0.0 {
@@ -197,7 +198,7 @@ pub fn run(input: Value) -> Value {
                         }
                     }
                     let mut recovered = Vec::new();
-                    if all_weak {
+                    if !direct {
                         for row in visible {
                             let i = row[0].as_u64().unwrap() as usize;
                             if let Some(joined) = &index.entries[i].joined
@@ -207,7 +208,7 @@ pub fn run(input: Value) -> Value {
                             }
                         }
                     }
-                    if all_weak && recovered.is_empty() {
+                    if !direct && !partial && recovered.is_empty() {
                         let stems: Vec<_> = words
                             .iter()
                             .filter_map(|(word, ..)| action_compound(word))

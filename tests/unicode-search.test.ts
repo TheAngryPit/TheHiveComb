@@ -160,3 +160,11 @@ test('ambiguous words in skill names leave compound recovery available unless ex
     assert.deepEqual(vault.search(query.replace('mit', 'MIT'), 10).candidates.map(c => c.name), ['mit-lab'], query);
   }
 });
+
+test('a complete joined name outranks partial compounds but keeps direct lexical matches first', async () => {
+  const vault = new OwnerVault('tests/fixtures/joined-search');
+  await vault.refresh();
+  assert.equal(vault.search('releasenotes', 1).candidates[0]?.name, 'release-notes');
+  assert.equal(vault.search('releasenotes', 1, s => s.name !== 'release-notes').candidates[0]?.name, 'release');
+  assert.equal(vault.search('releasenotes rollout', 1).candidates[0]?.name, 'release');
+});
