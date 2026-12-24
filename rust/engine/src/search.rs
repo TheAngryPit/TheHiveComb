@@ -154,7 +154,7 @@ pub fn run(input: Value) -> Value {
                                 .find(|(token, weight)| token == *word && *weight != 0.0)
                             {
                                 score += weight * idf;
-                                if !(token.starts_with('~') && *weight == 0.05) {
+                                if !token.starts_with(['~', '@']) {
                                     all_weak = false;
                                 }
                                 continue;
@@ -166,7 +166,7 @@ pub fn run(input: Value) -> Value {
                                     .find(|(token, _)| token.starts_with(*word))
                                 {
                                     score += weight * idf * 0.4;
-                                    if *weight != 0.0 && !(token.starts_with('~') && *weight == 0.05) {
+                                    if *weight != 0.0 && !token.starts_with(['~', '@']) {
                                         all_weak = false;
                                     }
                                     continue;

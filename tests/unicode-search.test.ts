@@ -150,3 +150,13 @@ test('German action compounds respect the surrounding context', async () => {
     assert.deepEqual(names(query), ['fehler-triage'], query);
   }
 });
+
+test('ambiguous words in skill names leave compound recovery available unless explicitly capitalized', async () => {
+  const vault = new OwnerVault('tests/fixtures/function-word-search');
+  await vault.refresh();
+  for (const query of ['Fehlertriage mit Kunden', 'Fehlerdiagnose mit App', 'Fehlertriage mit dem Kunden']) {
+    assert.deepEqual(vault.search(query, 10).candidates.map(c => c.name), ['fehler-triage'], query);
+    assert.deepEqual(vault.search(query, 10, s => s.name !== 'fehler-triage').candidates.map(c => c.name), ['mit-lab'], query);
+    assert.deepEqual(vault.search(query.replace('mit', 'MIT'), 10).candidates.map(c => c.name), ['mit-lab'], query);
+  }
+});
