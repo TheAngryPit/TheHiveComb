@@ -134,3 +134,62 @@ test('a warm native manifest never returns the old parent after it changes', asy
     assert.equal(uses, 0);
   } finally { await fs.rm(root, {recursive:true,force:true}); }
 });
+
+test("a folder alias cannot keep an old hint visible when SKILL.md becomes a symlink", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "vault-alias-"));
+  try {
+    const dir = path.join(root, "vault");
+    const entry = path.join(dir, "guide");
+    const source = path.join(root, "source");
+    const replacement = path.join(root, "replacement");
+    for (const folder of [dir, source, replacement]) await fs.mkdir(folder);
+    const file = path.join(source, "SKILL.md");
+    await fs.writeFile(file, "---\nname: guide\n---\noriginal");
+    await fs.symlink(file, path.join(replacement, "SKILL.md"));
+    await fs.symlink(source, entry);
+    const vault = new OwnerVault(dir);
+    await vault.refreshForDecision();
+    assert.deepEqual(vault.hintLibrary().map(s => s.name), ["guide"]);
+    await fs.unlink(entry);
+    await fs.symlink(replacement, entry);
+    await vault.refreshForDecision();
+    assert.deepEqual(vault.hintLibrary(), []);
+    assert.equal(vault.scanComplete(), false);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a scan with eight available file handles keeps every readable skill and attachment", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "vault-batch-"));
+  try {
+    for (let i = 0; i < 40; i++) {
+      const dir = path.join(root, "guide-" + i);
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, "SKILL.md"), "Guide " + i);
+      await fs.writeFile(path.join(dir, "reference.md"), "Example " + i);
+    }
+    const open = fs.open;
+    let active = 0;
+    t.mock.method(fs, "open", async (...args: Parameters<typeof open>) => {
+      if (active >= 8) throw Object.assign(new Error("descriptor limit"), { code: "EMFILE" });
+      active++;
+      const handle = await open(...args);
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        active--;
+      };
+      return handle;
+    });
+    const vault = new OwnerVault(root);
+    await vault.refresh();
+    assert.equal(vault.scanComplete(), true);
+    assert.equal(vault.count(), 40);
+    for (const skill of vault.all()) {
+      assert.deepEqual(skill.resources.map(r => r.path), ["reference.md"]);
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

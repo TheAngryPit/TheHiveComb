@@ -34,7 +34,7 @@
     "src/vault/model-runners.ts": 2,
     "src/vault/names.ts": 4,
     "src/vault/overrides.ts": 1,
-    "src/vault/skills.ts": 37,
+    "src/vault/skills.ts": 36,
     "src/vault/terms.ts": 2,
     "src/vault/type-store.ts": 5,
     "tests/classify-command.test.ts": 10,

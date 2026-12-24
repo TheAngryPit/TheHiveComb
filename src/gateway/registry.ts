@@ -51,16 +51,29 @@ export async function assertTrustedGatewayDir(gatewayDir: string): Promise<void>
     const sticky = (stat.mode & 0o1000) !== 0;
     return !ownedByUsOrRoot(stat.uid) || ((stat.mode & 0o022) !== 0 && !(sticky && stat.uid === 0));
   };
+  const checkPaths = async (paths: string[], written: boolean) => {
+    for (let i = 0; i < paths.length; i += 8) {
+      const results = await Promise.allSettled(paths.slice(i, i + 8).map((part) => fs.lstat(part)));
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+        const stat = result.value;
+        if (written && stat.isSymbolicLink() ? stat.uid !== 0 : untrustedDirectory(stat)) throw new Error("gateway_dir_untrusted");
+      }
+    }
+  };
   let prefix = path.parse(resolved).root;
+  const written: string[] = [];
   for (const part of ["", ...resolved.slice(prefix.length).split(path.sep).filter(Boolean)]) {
     prefix = path.join(prefix, part);
-    const stat = await fs.lstat(prefix);
-    if (stat.isSymbolicLink() ? stat.uid !== 0 : untrustedDirectory(stat)) throw new Error("gateway_dir_untrusted");
+    written.push(prefix);
   }
+  await checkPaths(written, true);
+  const actual: string[] = [];
   for (let current = await fs.realpath(resolved); ; current = path.dirname(current)) {
-    if (untrustedDirectory(await fs.lstat(current))) throw new Error("gateway_dir_untrusted");
+    actual.push(current);
     if (current === path.dirname(current)) break;
   }
+  await checkPaths(actual, false);
 }
 
 /** Creates the gateway directory if needed and proves it is trusted; other gateway files (install receipts) live under it. */
