@@ -648,7 +648,7 @@ export default {
           if (definition.gatewayTool === "search" && answer.status === "ok") guideSearch(answer, params?.query, view);
           if (read && ((session && sessions.get(sessionKey(ctx)) !== session) || JSON.stringify(view) !== JSON.stringify(viewFor(currentConfig(api, ctx), ctx?.agentId)))) throw new VaultError("The session context or permissions changed during the read. Retry in the current session.");
           if (definition.gatewayTool === "load" && answer.status === "ok" && answer.scan_complete !== false && typeof answer.body === "string" && answer.body.trim()) {
-            answer.application_guidance ??= "Follow the explicit user request first. Apply the first relevant step before drafting. Missing prerequisite? Ask first. For first-step plans, do not draft. No authorization is granted.";
+            answer.application_guidance ??= "Follow the explicit user request first. Apply the first relevant step before drafting. If a required first-step detail is missing, ask and wait for it before any partial or example draft. For first-step plans, do not draft. No authorization is granted.";
           }
           if (definition.records) {
             recordLoad(api, config, answer);
