@@ -61,3 +61,92 @@ test('a short shared suffix alone cannot surface an unrelated script', async () 
   await vault.refresh();
   assert.deepEqual(vault.search('javascript', 10).candidates, []);
 });
+
+test('search recovers the complete joined name only on a visible miss', async () => {
+  const vault = new OwnerVault('tests/fixtures/joined-search');
+  await vault.refresh();
+  const query = 'App-Absturz beim Speichern Fehlertriage Kundenmeldung erster Diagnoseschritt';
+  const names = (text: string) => vault.search(text, 10).candidates.map(c => c.name);
+  assert.deepEqual(names(query), ['fehler-triage']);
+  assert.deepEqual(names('ClientBrief'), ['client-brief']);
+  assert.deepEqual(vault.search(query, 10, s => s.name !== 'fehler-triage').candidates, []);
+  assert.equal(vault.search('Fehlertriage', 0).remaining, 1);
+  assert.deepEqual(names('Fehlertriage rollout'), ['release']);
+  const restricted = vault.search('Fehlertriage rollout', 10, s => s.name !== 'release');
+  assert.deepEqual(restricted.candidates.map(c => c.name), ['fehler-triage']);
+  assert.deepEqual(names('Fehlerrechnung mathematische Statistik'), []);
+  assert.deepEqual(names('Fehlertriag'), []);
+  assert.deepEqual(names('triagefehler'), []);
+  assert.deepEqual(names('briefclient'), []);
+  assert.ok('closest' in vault.byName('fehlertriage'));
+});
+
+test('a German function word cannot alone admit an unrelated result in a longer query', async () => {
+  const vault = new OwnerVault('tests/fixtures/function-word-search');
+  await vault.refresh();
+  const names = (query: string) => vault.search(query, 10).candidates.map(c => c.name);
+  assert.deepEqual(names('Fehlerdiagnose Vorgehen Software-Absturz Schritt für Schritt'), ['fehler-triage']);
+  assert.deepEqual(names('Bug für Diagnose'), ['fehler-triage', 'unrelated']);
+  assert.deepEqual(names('Bug Schritt für Schritt'), ['fehler-triage']);
+  assert.deepEqual(names('Fehlerrechnung mathematische Statistik'), []);
+  for (const query of ['Fehlerdiagnose für App', 'Fehlertriage für Kunden']) {
+    assert.deepEqual(names(query), ['fehler-triage'], query);
+    assert.deepEqual(vault.search(query, 10, s => s.name !== 'fehler-triage').candidates.map(c => c.name), ['unrelated'], query);
+  }
+});
+
+test('German action compounds recover only related visible entries on a lexical miss', async () => {
+  const vault = new OwnerVault('tests/fixtures/function-word-search');
+  await vault.refresh();
+  const names = (query: string) => vault.search(query, 10).candidates.map(c => c.name);
+  for (const query of [
+    'crash speichern Fehlerdiagnose app crash save diagnosis',
+    'Fehleranalyse',
+    'Fehlerbehebung',
+  ]) {
+    assert.deepEqual(names(query), ['fehler-triage'], query);
+    assert.deepEqual(vault.search(query, 10, s => s.name !== 'fehler-triage').candidates, [], query);
+  }
+  for (const query of [
+    'Fehlerrechnung mathematische Statistik',
+    'Fehlerfunktion Gaußsche Verteilung',
+    'Fehlerkultur Unterricht',
+  ]) {
+    assert.deepEqual(names(query), [], query);
+  }
+  assert.deepEqual(names('Fehlerdiagnose releases'), ['unrelated']);
+});
+
+test('German compound recovery requires evidence in the same entry', async () => {
+  const vault = new OwnerVault('tests/fixtures/compound-search');
+  await vault.refresh();
+  const names = (query: string) => vault.search(query, 10).candidates.map(c => c.name);
+  assert.deepEqual(names('Serverdiagnose'), ['server-wartung']);
+  assert.deepEqual(names('Serverdiagnose Software'), []);
+  assert.deepEqual(names('Dienstreisen Amsterdam'), []);
+  assert.deepEqual(names('Sensoranalyse'), []);
+});
+
+test('German action compounds respect the surrounding context', async () => {
+  const vault = new OwnerVault('tests/fixtures/function-word-search');
+  await vault.refresh();
+  const names = (query: string) => vault.search(query, 10).candidates.map(c => c.name);
+  for (const query of [
+    'Fehleranalyse mathematische Statistik',
+    'Fehlerdiagnose Rechtschreibunterricht',
+    'Fehleranalyse Laborwerte',
+    'Fehlerdiagnose Mechanik',
+    'Fehlerbehebung Orthografie',
+    'Fehleranalyse Flugzeug Absturz',
+    'Fehlerdiagnose Börse Crash',
+  ]) {
+    assert.deepEqual(names(query), [], query);
+  }
+  for (const query of [
+    'Fehleranalyse App Absturz',
+    'Fehleranalyse Bugdiagnose Absturz Troubleshooting',
+    'Fehlerdiagnose App stürzt beim Speichern ab',
+  ]) {
+    assert.deepEqual(names(query), ['fehler-triage'], query);
+  }
+});
