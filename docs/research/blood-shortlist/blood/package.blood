@@ -1,0 +1,5 @@
+Package {
+ name: "resident"
+ version: "0.1.0"
+ ffi: Ffi { symbols: ["select_rows"] }
+}

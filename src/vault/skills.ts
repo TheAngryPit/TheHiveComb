@@ -14,6 +14,8 @@ export const vaultSchema = "theangryskills.owner-vault.v1";
 export const vaultLabel = { mode: "owner_vault", governed: false, certified: false } as const;
 
 const maxSkills = 2000;
+const scanBatchSize = 32;
+const maxOpenEntries = 8;
 const maxEntriesExamined = 20000;
 const maxSkillBytes = 1024 * 1024;
 const maxResourceBytes = 1024 * 1024;
@@ -224,8 +226,8 @@ export class OwnerVault {
   async refreshForDecision(): Promise<void> {
     if (Date.now() - this.scannedAt >= rescanAfterMs) return this.refresh();
     const entries = this.all();
-    for (let start = 0; start < entries.length; start += 32) {
-      const changed = await Promise.all(entries.slice(start, start + 32).map(async skill => {
+    for (let start = 0; start < entries.length; start += scanBatchSize) {
+      const changed = await Promise.all(entries.slice(start, start + scanBatchSize).map(async skill => {
         const stamp = await this.stamp(path.join(this.root, skill.folder, "SKILL.md"));
         return !stamp || stamp !== this.stamps.get(skill);
       }));
@@ -234,7 +236,10 @@ export class OwnerVault {
   }
 
   private stamp(file: string) {
-    return fs.stat(file, { bigint: true }).then(s => [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].join(":"), () => null);
+    return fs.lstat(file, { bigint: true }).then(
+      s => s.isFile() ? [s.dev, s.ino, s.ctimeNs, s.mtimeNs, s.size].join(":") : null,
+      (error: NodeJS.ErrnoException) => error.code === "ENOENT" ? undefined : null,
+    );
   }
 
   private async scan(): Promise<void> {
@@ -255,16 +260,21 @@ export class OwnerVault {
     }
     const names = listing.filter((name) => !name.startsWith(".")).sort();
     if (names.length > maxEntriesExamined) complete = false;
-    const readEntry = async (entry: string): Promise<VaultSkill | null> => {
+    const inspectEntry = async (entry: string) => {
       const lexical = path.join(this.root, entry);
       const dir = await fs.realpath(lexical).catch(() => null);
       const info = dir ? await fs.stat(dir).catch(() => null) : null;
       if (!dir || !info) { complete = false; return null; }
       if (!info.isDirectory()) return null;
       const skillFile = path.join(dir, "SKILL.md");
-      const exists = await fs.lstat(skillFile).then(() => true, (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? false : null));
-      if (exists === false) return null; // a folder with no SKILL.md is plainly not a skill
       const stamp = await this.stamp(skillFile);
+      if (stamp === undefined) return null;
+      if (stamp === null) { complete = false; return null; }
+      return { entry, dir, skillFile, stamp };
+    };
+    const readEntry = async (file: Awaited<ReturnType<typeof inspectEntry>>): Promise<VaultSkill | null> => {
+      if (!file) return null;
+      const { entry, dir, skillFile, stamp } = file;
       const body = await readInside(dir, skillFile, maxSkillBytes);
       if (!body) { complete = false; return null; }
       const meta = parseFrontmatter(body.toString("utf8"));
@@ -285,14 +295,23 @@ export class OwnerVault {
         // A word counts once per field, so a long repetitive name or description cannot outscore a precise one.
         for (const word of new Set(words(text))) skill.tokens.set(word, (skill.tokens.get(word) ?? 0) + weight);
       }
-      if (stamp) this.stamps.set(skill, stamp);
+      this.stamps.set(skill, stamp);
       return skill;
     };
     const limit = Math.min(names.length, maxEntriesExamined);
     for (let start = 0; start < limit;) {
       if (skills.size >= maxSkills) { complete = false; break; }
-      const end = Math.min(start + 8, start + maxSkills - skills.size, limit);
-      const batch = await Promise.all(names.slice(start, end).map(readEntry));
+      const end = Math.min(start + scanBatchSize, start + maxSkills - skills.size, limit);
+      const files = names.slice(start, end).map(inspectEntry);
+      const batch: (VaultSkill | null)[] = new Array(files.length);
+      let next = 0;
+      const readNext = async () => {
+        while (next < files.length) {
+          const index = next++;
+          batch[index] = await readEntry(await files[index]);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(maxOpenEntries, files.length) }, readNext));
       start = end;
       for (const skill of batch) {
         if (!skill) continue;

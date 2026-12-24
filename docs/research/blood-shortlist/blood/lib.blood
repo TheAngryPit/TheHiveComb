@@ -1,0 +1,98 @@
+@export("select_rows")
+pub fn select_rows(offsets: [u64], postings: [u64], query: [u64], count: u64, limit: u64, mut out: [u64], mut scratch: [u64]) -> i32 {
+    let qlen = query.len()
+    if qlen == 1 {
+        let start = offsets[query[0]]
+        let end = offsets[query[0] + 1]
+        let len = end - start
+        if len == 0 { return -1 }
+        if limit == 0 { return 0 }
+        if len > limit { return -2 }
+        let j: u64 = 0
+        while j < len { out[j] = postings[start + j]; j += 1 }
+        return len.to_i32()
+    }
+    let ids = qlen
+    let scores = ids + count
+    let buckets = scores + count
+    let i: u64 = 0
+    while i <= qlen { scratch[buckets + i] = 0; i += 1 }
+    let q: u64 = 0
+    let maxlen: u64 = 0
+    let extra: u64 = 0
+    while q < qlen {
+        let start = offsets[query[q]]
+        let plen = offsets[query[q] + 1] - start
+        scratch[q] = start
+        if plen > maxlen {
+            if maxlen >= limit - extra { extra = limit } else { extra += maxlen }
+            maxlen = plen
+        } else {
+            if plen >= limit - extra { extra = limit } else { extra += plen }
+        }
+        q += 1
+    }
+    if limit > 0 && maxlen > limit && extra < limit { return -2 }
+    let len: u64 = 0
+    if qlen == 2 || qlen == 3 {
+        let c0 = scratch[0]
+        let c1 = scratch[1]
+        let c2 = if qlen == 3 { scratch[2] } else { 0 }
+        let e0 = offsets[query[0] + 1]
+        let e1 = offsets[query[1] + 1]
+        let e2 = if qlen == 3 { offsets[query[2] + 1] } else { 0 }
+        let more = true
+        while more {
+            let a = if c0 < e0 { postings[c0] } else { count }
+            let b = if c1 < e1 { postings[c1] } else { count }
+            let c = if c2 < e2 { postings[c2] } else { count }
+            let next = a
+            if b < next { next = b }
+            if c < next { next = c }
+            if next == count { more = false } else {
+                let score: u64 = 0
+                if a == next { c0 += 1; score += 1 }
+                if b == next { c1 += 1; score += 1 }
+                if c == next { c2 += 1; score += 1 }
+                scratch[ids + len] = next
+                scratch[scores + len] = score
+                scratch[buckets + score] += 1
+                len += 1
+            }
+        }
+    } else {
+    let more = true
+    while more {
+        let next = count
+        let j: u64 = 0
+        while j < qlen {
+            if scratch[j] < offsets[query[j] + 1] && postings[scratch[j]] < next { next = postings[scratch[j]] }
+            j += 1
+        }
+        if next == count { more = false } else {
+            let score: u64 = 0
+            let k: u64 = 0
+            while k < qlen {
+                if scratch[k] < offsets[query[k] + 1] && postings[scratch[k]] == next { scratch[k] += 1; score += 1 }
+                k += 1
+            }
+            scratch[ids + len] = next
+            scratch[scores + len] = score
+            scratch[buckets + score] += 1
+            len += 1
+        }
+    }
+    }
+    if len == 0 { return -1 }
+    let n: u64 = 0
+    let score = qlen
+    while score > 0 {
+        let bucket = scratch[buckets + score]
+        if n == limit { return n.to_i32() }
+        if n + bucket > limit { return -2 }
+        let j: u64 = 0
+        while j < len { if scratch[scores + j] == score { out[n] = scratch[ids + j]; n += 1 }; j += 1 }
+        score -= 1
+    }
+    n.to_i32()
+}
