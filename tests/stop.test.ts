@@ -60,7 +60,7 @@ async function assertExited(pid: number) {
   assert.equal(alive(pid), false);
 }
 
-async function cleanMachine(t: TestContext, launchctl = refusingLaunchctl): Promise<Machine> {
+async function cleanMachine(t: TestContext, launchctl = refusingLaunchctl, cleanupPid = true): Promise<Machine> {
   const scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'stop-')));
   const home = path.join(scratch, 'home');
   const bin = path.join(scratch, 'bin');
@@ -77,7 +77,7 @@ async function cleanMachine(t: TestContext, launchctl = refusingLaunchctl): Prom
   };
   t.after(async () => {
     const pid = Number(await fs.readFile(path.join(machine.gateway, 'init-gateway.pid'), 'utf8').catch(() => ''));
-    if (Number.isInteger(pid) && pid > 0) { try { process.kill(pid); } catch { } }
+    if (cleanupPid && Number.isInteger(pid) && pid > 0) { try { process.kill(pid); } catch { } }
     await fs.rm(scratch, { recursive: true, force: true });
   });
   return machine;
@@ -188,22 +188,55 @@ test('stop ends a process whose command line is our exact serve command', async 
 });
 
 test('stop answers unavailable and keeps the pid file when it cannot read the command line of the process', { skip: process.platform !== 'linux' }, async (t) => {
-  const machine = await cleanMachine(t);
+  const machine = await cleanMachine(t, refusingLaunchctl, false);
   await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
-  const parent = spawn('sh', ['-c', 'sh -c "exit 0" & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  t.after(() => { parent.kill(); });
-  const printed = await new Promise<string>((resolve) => parent.stdout.once('data', (chunk) => resolve(String(chunk))));
-  const pid = Number(printed.trim());
-  assert.ok(Number.isInteger(pid) && pid > 1, printed);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(await fs.readFile(`/proc/${pid}/cmdline`, 'utf8'), '', 'a defunct process has no command line to read');
-  await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
+  const parent = spawn('python3', ['-I', '-B', '-c', `
+import os, sys
+pid = os.fork()
+if pid == 0:
+    os._exit(0)
+os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+print(pid, flush=True)
+sys.stdin.read()
+os.waitpid(pid, 0)
+`], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const exited = new Promise<number | null>((resolve) => parent.once('close', resolve));
+  let exitCode: number | null = null;
+  let stderr = '';
+  parent.stderr.on('data', (chunk) => { stderr += String(chunk); });
+  parent.stdin.on('error', () => {});
+  try {
+    const printed = await new Promise<string>((resolve, reject) => {
+      let output = '';
+      const timer = setTimeout(() => reject(new Error('zombie fixture readiness timed out')), 10_000);
+      parent.once('error', (error) => { clearTimeout(timer); reject(error); });
+      parent.once('close', () => { clearTimeout(timer); reject(new Error(`zombie fixture exited before readiness: ${stderr}`)); });
+      parent.stdout.on('data', (chunk) => {
+        output += String(chunk);
+        if (output.includes('\n')) { clearTimeout(timer); resolve(output.split('\n')[0] ?? ''); }
+      });
+    });
+    const pid = Number(printed.trim());
+    assert.ok(Number.isInteger(pid) && pid > 1, printed);
+    assert.equal(await fs.readFile(`/proc/${pid}/cmdline`, 'utf8'), '', 'a defunct process has no command line to read');
+    await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
 
-  const result = stop(machine);
-  assert.equal(result.body.status, 'unavailable', JSON.stringify(result.body));
-  assert.equal(result.body.reason, 'process_identity_unreadable');
-  assert.deepEqual(result.body.background, { state: 'unverifiable', pid });
-  assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), true, 'the pid file stays');
+    const result = stop(machine);
+    assert.equal(result.body.status, 'unavailable', JSON.stringify(result.body));
+    assert.equal(result.body.reason, 'process_identity_unreadable');
+    assert.deepEqual(result.body.background, { state: 'unverifiable', pid });
+    assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), true, 'the pid file stays');
+  } finally {
+    try {
+      await fs.rm(path.join(machine.gateway, 'init-gateway.pid'), { force: true });
+    } finally {
+      parent.stdin.end();
+      const timer = setTimeout(() => parent.kill('SIGKILL'), 10_000);
+      exitCode = await exited;
+      clearTimeout(timer);
+    }
+  }
+  assert.equal(exitCode, 0, stderr);
 });
 
 test('stop never signals a process that is not our gateway, even if the pid file names it', async (t) => {
