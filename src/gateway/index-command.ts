@@ -59,6 +59,21 @@ export async function indexVault(options: IndexOptions, apply: boolean): Promise
       : { status: "unavailable", reason: "terms_store_unavailable" };
   }
   try {
+    const preflightStore = store;
+    try {
+      store = await readTerms(options.gatewayDir);
+    } catch {
+      return { status: "blocked", reason: "terms_store_unreadable", store: termsPath(options.gatewayDir) };
+    }
+    if (eligible.some(skill => preflightStore.has(skill.hash) && !store.has(skill.hash))) {
+      return { status: "blocked", reason: "terms_store_changed", store: termsPath(options.gatewayDir) };
+    }
+    const pending = items.filter(item => !store.has(item.hash));
+    Object.assign(plan, {
+      to_index: pending.length, already_indexed: eligible.filter(skill => store.has(skill.hash)).length,
+      calls_needed: planBatches(pending, batchSize).length,
+    });
+    if (pending.length === 0) return { status: "ok", reason: "nothing_to_index", ...plan, calls: 0 };
     let runner;
     try {
       runner = await provider.create(model, options.providerBin ?? undefined);
@@ -66,7 +81,7 @@ export async function indexVault(options: IndexOptions, apply: boolean): Promise
       return { status: "blocked", reason: (error as Error).message === "model_invalid" ? "model_invalid" : "provider_not_installed", ...plan };
     }
     const modelId = `${runner.provider}:${runner.model}`;
-    const outcome = await termBatches(items, runner, {
+    const outcome = await termBatches(pending, runner, {
       batchSize, maxCalls,
       onProgress: async (results) => {
         for (const [hash, terms] of results) if (!store.has(hash)) store.set(hash, { terms, model: modelId, at: Date.now() });
