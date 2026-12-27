@@ -373,16 +373,20 @@ export class UsageStore {
       SELECT *, ROW_NUMBER() OVER (PARTITION BY host, harness, agent, session_id, run_id, skill_id, skill_revision ORDER BY at, receipt_id) AS occurrence
       FROM eligible
     )`;
-    const rawCounts = this.db.prepare(`${scoped} SELECT COUNT(*) AS receipts,
+    const results = this.db.prepare(`${scoped} SELECT 'counts' AS kind, COUNT(*) AS receipts,
       SUM(evidence_state = 'undelivered') AS undelivered, SUM(evidence_state = 'incomplete_revision') AS incomplete_revision,
       SUM(evidence_state = 'missing_run') AS missing_run, SUM(evidence_state = 'unfinished_run') AS unfinished_run,
       SUM(evidence_state = 'eligible') AS eligible_rows,
-      (SELECT COUNT(*) FROM ranked WHERE occurrence > 1) AS duplicate FROM scoped`).get({ harness, sinceMs, nowMs });
-    const rows = this.db.prepare(`${scoped} SELECT skill_id AS skill, skill_revision AS revision,
-      SUM(power(2.0, -MAX(0, :now - at) / :halfLife)) AS score, COUNT(*) AS runs
-      FROM ranked WHERE occurrence = 1 GROUP BY skill_id, skill_revision`).all({ now: nowMs, halfLife: scoreHalfLifeMs, harness, sinceMs, nowMs });
-    const validRows = rows.filter((row): row is typeof row & { skill: string; revision: string; score: number; runs: number } =>
-      typeof row.skill === "string" && typeof row.revision === "string" && typeof row.score === "number" && typeof row.runs === "number");
+      (SELECT COUNT(*) FROM ranked WHERE occurrence > 1) AS duplicate,
+      NULL AS skill, NULL AS revision, NULL AS score, NULL AS runs FROM scoped
+      UNION ALL SELECT 'score', NULL, NULL, NULL, NULL, NULL, NULL, NULL, skill_id, skill_revision,
+      SUM(power(2.0, -MAX(0, :now - at) / :halfLife)), COUNT(*)
+      FROM ranked WHERE occurrence = 1 GROUP BY skill_id, skill_revision`)
+      .all({ now: nowMs, halfLife: scoreHalfLifeMs, harness, sinceMs, nowMs });
+    const rawCounts = results.find((row) => row.kind === "counts");
+    const validRows = results.filter((row): row is typeof row & { skill: string; revision: string; score: number; runs: number } =>
+      row.kind === "score" && typeof row.skill === "string" && typeof row.revision === "string" && typeof row.score === "number" && typeof row.runs === "number")
+      .map(({ skill, revision, score, runs }) => Object.assign(Object.create(null), { skill, revision, score, runs }));
     const number = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) ? value : 0;
     const counts = rawCounts ?? {};
     const duplicates = number(counts.duplicate);
