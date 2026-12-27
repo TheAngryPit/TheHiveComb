@@ -14,7 +14,11 @@ import urllib.request
 _REVERSE_VETO = re.compile(r'\b(?:tools?|skills?|network|external|rede|ferramentas?|werkzeuge?|netzwerk)\b[^.!?\n]{0,48}\b(?:forbidden|disabled|not allowed|proibid\w*|nicht|verboten)\b|(?:スキル|ツール|ネットワーク|外部サービス)[^。！？\n]{0,40}(?:使わない|使用しない|利用しない|禁止)|\b(?:offline|sem rede|sin red|sans réseau)\b', re.I)
 _VETO = re.compile(r"\b(?:no|without|avoid|sem|sin|sans|ohne|kein\w*|nicht|não|nao|nunca|never|do not|don't)\b[^.!?\n]{0,64}\b(?:tools?|skills?|procedures?|network|external|rede|ferramentas?|procedimentos?|werkzeuge?|netzwerk|serviços? externos?|vault|thehivecomb|comb|providers?|sharing|sending|cloud|api)\b", re.I)
 
-_PROVIDER_MENTION = re.compile(r"\b(?:jev|type[\s_.‐‑–-]*safe)\b", re.I)
+_PROVIDER_OR_CREDENTIAL = re.compile(
+    r"jev|type[\W_]*safe|(?:api|private|secret)[\W_]*key|(?:access|auth|bearer|refresh)[\W_]*token"
+    r"|password|passphrase|credentials?|senha|palavra[- ]passe|passwort",
+    re.I,
+)
 
 _LOCAL_ONLY = re.compile(
     r"\b(?:local(?:ly|mente|es|s)?|locais|lokal\w*|on[- ]device|on[- ]premises|(?:only|keep)\b[^.!?\n]{0,80}\bon (?:this|my) (?:machine|device|computer|laptop)"
@@ -196,7 +200,7 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
     text = unicodedata.normalize("NFKC", user_message).replace('’', "'")
     if (re.search(r'[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]', user_message) or user_message.lstrip().startswith(('/', '$', '[IMPORTANT:'))
             or _VETO.search(text) or _REVERSE_VETO.search(text)
-            or _NEGATION.search(text) or _LOCAL_ONLY.search(text) or _PROVIDER_MENTION.search(text)):
+            or _NEGATION.search(text) or _LOCAL_ONLY.search(text) or _PROVIDER_OR_CREDENTIAL.search(text)):
         return None
     try:
         from tools.cronjob_consent import turn_user_request
