@@ -405,32 +405,36 @@ export class OwnerVault {
   }
 
   async bundleRevision(skill: VaultSkill): Promise<string | null> {
-    return this.revisionOf(skill, await this.files(skill, maxResourceBytes));
+    const lines = await this.revisionLines(skill);
+    return this.revisionOf(lines ?? await this.revisionLines(skill, true));
   }
 
-  private async revisionOf(skill: VaultSkill, files: Array<{ path: string; bytes: Buffer }> | null): Promise<string> {
-    const lines = files
-      ? files.map((file) => `${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`)
-      : [`SKILL.md\0${createHash("sha256").update(skill.body).digest("hex")}\n`];
-    if (!files) {
-      for (const resource of skill.resources) {
-        const bytes = await readInside(skill.dir, path.join(skill.dir, ...resource.path.split("/")), maxResourceBytes);
-        const digest = bytes ? createHash("sha256").update(bytes).digest("hex") : "size:" + resource.size;
-        lines.push(resource.path + "\0" + digest + "\n");
-      }
+  private revisionLines(skill: VaultSkill, fallback: true): Promise<string[]>;
+  private revisionLines(skill: VaultSkill, fallback?: false): Promise<string[] | null>;
+  private async revisionLines(skill: VaultSkill, fallback = false): Promise<string[] | null> {
+    const lines = [`SKILL.md\0${createHash("sha256").update(skill.body).digest("hex")}\n`];
+    for (const resource of skill.resources) {
+      const bytes = await readInside(skill.dir, path.join(skill.dir, ...resource.path.split("/")), maxResourceBytes);
+      if (!bytes && !fallback) return null;
+      const digest = bytes ? createHash("sha256").update(bytes).digest("hex") : "size:" + resource.size;
+      lines.push(resource.path + "\0" + digest + "\n");
     }
+    return lines;
+  }
+
+  private revisionOf(lines: string[]): string {
     return `sha256:${createHash("sha256").update(lines.sort().join("")).digest("hex")}`;
   }
 
   async revisionEvidence(skill: VaultSkill): Promise<{ revision: string | null; revisionStatus: "complete" | "partial" | "unknown" }> {
     try {
       const before = await listResources(skill.dir, skill.handle);
-      const files = await this.files(skill, maxResourceBytes);
+      const lines = await this.revisionLines(skill);
       const after = await listResources(skill.dir, skill.handle);
-      const revision = await this.revisionOf(skill, files);
+      const revision = this.revisionOf(lines ?? await this.revisionLines(skill, true));
       const matches = (current: typeof before) => current.complete && current.resources.length === skill.resources.length
         && current.resources.every((resource, index) => resource.path === skill.resources[index]?.path && resource.size === skill.resources[index]?.size);
-      return { revision, revisionStatus: files && skill.resourcesComplete && matches(before) && matches(after) ? "complete" : "partial" };
+      return { revision, revisionStatus: lines && skill.resourcesComplete && matches(before) && matches(after) ? "complete" : "partial" };
     } catch {
       return { revision: null, revisionStatus: "unknown" };
     }
