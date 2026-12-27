@@ -95,25 +95,31 @@ export async function build(vault: OwnerVault, skill: VaultSkill): Promise<Built
   if (!root || !skill.dir.startsWith(root + nodePath.sep)) return { unfit: "outside_vault" };
   // the scan stops listing a folder's files at this many, so a manifest built from a full list may be missing some
   if (skill.resources.length >= maxResources) return { unfit: "too_many_files" };
-  const read = await vault.files(skill, maxSkillBytes);
-  if (!read || !await vault.stillCurrent(skill)) return { unfit: "unreadable" };
   let text = 0;
   let total = 0;
-  const files: File[] = [];
-  for (const { path, bytes } of read) {
+  const retained: Array<{ path: string; bytes: Buffer }> = [];
+  let invalid: { unfit: Unfit; file?: string } | undefined;
+  const consume = (path: string, bytes: Buffer) => {
+    if (invalid) return;
     const segments = path.split("/");
     const base = segments.at(-1)!;
     const counted = !unscanned.test(base) && !lockFiles.has(base);
     total += bytes.length;
     if (counted) {
-      if (!isText(bytes)) return { unfit: "binary_file", file: path };
-      if (segments.slice(0, -1).some((segment) => buildFolders.has(segment))) return { unfit: "build_output", file: path };
-      if (bytes.length > maxTextFileBytes) return { unfit: "file_too_large", file: path };
+      if (!isText(bytes)) invalid = { unfit: "binary_file", file: path };
+      else if (segments.slice(0, -1).some((segment) => buildFolders.has(segment))) invalid = { unfit: "build_output", file: path };
+      else if (bytes.length > maxTextFileBytes) invalid = { unfit: "file_too_large", file: path };
       text += bytes.length;
     }
-    files.push({ path, uri: path === "SKILL.md" ? skillUri(skill.folder) : fileUri(skill.folder, path), bytes });
-  }
+    if (invalid || text > maxSkillTextBytes || total > maxSkillBytes) retained.length = 0;
+    else retained.push({ path, bytes });
+  };
+  consume("SKILL.md", skill.body);
+  const read = await vault.consumeResources(skill, maxSkillBytes, consume);
+  if (!read || !await vault.stillCurrent(skill)) return { unfit: "unreadable" };
+  if (invalid) return invalid;
   if (text > maxSkillTextBytes || total > maxSkillBytes) return { unfit: "skill_too_large" };
+  const files: File[] = retained.map(({ path, bytes }) => ({ path, bytes, uri: path === "SKILL.md" ? skillUri(skill.folder) : fileUri(skill.folder, path) }));
   return {
     files,
     served: {
