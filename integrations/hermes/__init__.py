@@ -15,21 +15,23 @@ _REVERSE_VETO = re.compile(r'\b(?:tools?|skills?|network|external|rede|ferrament
 _VETO = re.compile(r"\b(?:no|without|avoid|sem|sin|sans|ohne|kein\w*|nicht|não|nao|nunca|never|do not|don't)\b[^.!?\n]{0,64}\b(?:tools?|skills?|procedures?|network|external|rede|ferramentas?|procedimentos?|werkzeuge?|netzwerk|serviços? externos?|vault|thehivecomb|comb|providers?|sharing|sending|cloud|api)\b", re.I)
 
 _PROVIDER_OR_CREDENTIAL = re.compile(
-    r"jev|type[\W_]*safe|(?:api|private|secret)[\W_]*key|(?:access|auth|bearer|refresh)[\W_]*token"
-    r"|password|passphrase|credentials?|senha|palavra[- ]passe|passwort",
+    r"jev|type[\W_]*safe|authorization|authorisation|api[\W_]*key|bearer|token|password|passphrase"
+    r"|credentials?|senha|palavra[- ]passe|passwort|secret|private|confidential|vertraulich|privad\w*|confidencial",
     re.I,
 )
 
 _LOCAL_ONLY = re.compile(
-    r"\b(?:local(?:ly|mente|es|s)?|locais|lokal\w*|on[- ]device|on[- ]premises|(?:only|keep)\b[^.!?\n]{0,80}\bon (?:this|my) (?:machine|device|computer|laptop)"
-    r"|(?:neste|no|nesta|na) (?:computador|dispositivo|máquina)|nur auf (?:diesem|meinem) (?:gerät|rechner|computer)"
-    r"|no\s+(?:remote|outbound|online|external|internet|third[- ]party|egress|uploads?|calls?|data|information|content|text|messages?|requests?|off[- ]device)"
-    r"|nothing(?: else)?\s+(?:leaves?|goes out)"
-    r"|(?:keep|stay|stays|process|run|work|remain|remains)\b[^.!?\n]{0,64}\b(?:locally|local|on (?:this|my) (?:machine|device|computer|laptop))"
-    r"|(?:só|somente|apenas)\s+(?:local(?:mente)?|nest[ae] (?:máquina|computador|dispositivo))"
-    r"|nada (?:sai|pode sair)|nur lokal|bleib\w* (?:lokal|auf (?:diesem|meinem) (?:gerät|rechner|computer)))\b",
+    r"\b(?:local\w*|locais|lokal\w*|on[- ]device|on[- ]premises|keep|stay\w*|remain\w*|nothing|off[- ]device"
+    r"|only|(?:on|within|inside) (?:this|my|our)|(?:só|somente|apenas|nada|neste|nesta|ficam?|mantém|manter)"
+    r"|nur|bleib\w*|ausschließlich|auf (?:diesem|meinem)|remote|outbound|online|external|internet|third[- ]party"
+    r"|egress|upload\w*|cloud|network|provider\w*|rede|extern\w*|netzwerk|no (?:calls?|data|information|content|text|messages?|requests?))\b",
     re.I,
 )
+
+def _plain_request(text):
+    return not re.search(r"[\w-]{32,}", text) and all(
+        ch.isalpha() or ch.isdecimal() or ch in " .,'?!–—-" for ch in text
+    )
 
 _NEGATION = re.compile(r"\b(?:not|never|don't|without|avoid|não|nao|nunca|sem|sin|sans|pas|jamais|ohne|kein\w*|nicht|niemals|neither|nenhum\w*|ning[uú]n\w*)\b", re.I)
 
@@ -198,7 +200,7 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
     if not isinstance(turn_id, str) or not turn_id or not isinstance(user_message, str) or not user_message.strip() or len(user_message) > 4000:
         return None
     text = unicodedata.normalize("NFKC", user_message).replace('’', "'")
-    if (re.search(r'[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]', user_message) or user_message.lstrip().startswith(('/', '$', '[IMPORTANT:'))
+    if (not _plain_request(text)
             or _VETO.search(text) or _REVERSE_VETO.search(text)
             or _NEGATION.search(text) or _LOCAL_ONLY.search(text) or _PROVIDER_OR_CREDENTIAL.search(text)):
         return None
