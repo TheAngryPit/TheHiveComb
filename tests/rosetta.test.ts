@@ -173,6 +173,24 @@ test("an incidental number alone cannot select a numbered procedure in free text
   assert.equal(vault.search("459", 1).candidates[0]?.name, "form-459");
 });
 
+test("descriptive searches distinguish otherwise identical numbered procedures", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "comb-numbered-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const name of ["form-459", "form-460"]) {
+    await mkdir(join(dir, name));
+    await writeFile(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: City permits procedure.\n---\n`);
+  }
+  const vault = new OwnerVault(dir, undefined, undefined, true);
+  await vault.refresh(true);
+  for (const name of ["form-459", "form-460"]) {
+    const number = name.slice(-3);
+    assert.equal(vault.search(`city permits form ${number}`, 1).candidates[0]?.name, name);
+    assert.deepEqual(vault.search(`city permits form ${number}`, 10, s => s.name !== name).candidates.map(s => s.name),
+      [name === "form-459" ? "form-460" : "form-459"]);
+  }
+  assert.deepEqual(vault.search("unrelated 460", 10).candidates, []);
+});
+
 test("partial scans block indexing before planning any provider calls", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "partial-index-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -557,6 +557,11 @@ export class OwnerVault {
     };
     let rows = engine<Array<[number, number | null]> | null>("search", input);
     if (rows === null) { put(); rows = engine<Array<[number, number | null]>>("search", input); }
+    if (freeText && input.words.length && input.words.length < queryTerms.length && rows.length) {
+      const withNumbers = engine<Array<[number, number | null]>>("search", {...input, words: queryTerms});
+      const scores = new Map(withNumbers);
+      rows = rows.map(([i, score]) => [i, scores.get(i) ?? score]);
+    }
     const scored = rows.map(([i, score]) => ({skill:all[i]!, score:score ?? NaN}));
     if (rows.some(([, score]) => score === null)) scored.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
     if (this.rosetta) {

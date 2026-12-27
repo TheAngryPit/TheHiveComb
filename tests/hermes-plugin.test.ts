@@ -77,6 +77,9 @@ with tempfile.NamedTemporaryFile() as f:
  call();assert not requests and not count
  ctx.host_feature_refusal=lambda *a:None
  for msg in ('Don’t use tools','Do not use TheHiveComb','Não uses o TheHiveComb','Do not send this to any provider',
+             'No TypeSafe calls. Review these meeting notes.', 'Skip TypeSafe and check the notes.',
+             'Keep this off Jev.', 'TypeSafe is disabled.', 'Type Safe está desligado.',
+             'Type-Safe ist gesperrt.', 'No external calls.', 'No third party services.',
              'No remote calls. Review these meeting notes.', 'No data leaves this machine.',
              'Only process this locally.', 'Keep the notes on this device.', 'Local-only review.',
              'Nothing leaves my laptop.', 'Review locally, no uploads.', 'Só neste computador.',

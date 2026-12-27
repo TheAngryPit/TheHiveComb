@@ -7,11 +7,14 @@ import os
 from pathlib import Path
 import re
 import stat
+import unicodedata
 import urllib.parse
 import urllib.request
 
 _REVERSE_VETO = re.compile(r'\b(?:tools?|skills?|network|external|rede|ferramentas?|werkzeuge?|netzwerk)\b[^.!?\n]{0,48}\b(?:forbidden|disabled|not allowed|proibid\w*|nicht|verboten)\b|(?:スキル|ツール|ネットワーク|外部サービス)[^。！？\n]{0,40}(?:使わない|使用しない|利用しない|禁止)|\b(?:offline|sem rede|sin red|sans réseau)\b', re.I)
-_VETO = re.compile(r"\b(?:no|without|avoid|sem|sin|sans|ohne|kein\w*|nicht|não|nao|nunca|never|do not|don't)\b[^.!?\n]{0,64}\b(?:tools?|skills?|procedures?|network|external|rede|ferramentas?|procedimentos?|werkzeuge?|netzwerk|serviços? externos?|vault|thehivecomb|comb|jev|providers?|sharing|sending|cloud|api)\b", re.I)
+_VETO = re.compile(r"\b(?:no|without|avoid|sem|sin|sans|ohne|kein\w*|nicht|não|nao|nunca|never|do not|don't)\b[^.!?\n]{0,64}\b(?:tools?|skills?|procedures?|network|external|rede|ferramentas?|procedimentos?|werkzeuge?|netzwerk|serviços? externos?|vault|thehivecomb|comb|providers?|sharing|sending|cloud|api)\b", re.I)
+
+_PROVIDER_MENTION = re.compile(r"\b(?:jev|type[\s_.‐‑–-]*safe)\b", re.I)
 
 _LOCAL_ONLY = re.compile(
     r"\b(?:no\s+(?:remote|outbound|online|external|internet|third[- ]party|egress|uploads?|calls?|data|information|content|text|messages?|requests?|off[- ]device)"
@@ -187,10 +190,10 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
         return None
     if not isinstance(turn_id, str) or not turn_id or not isinstance(user_message, str) or not user_message.strip() or len(user_message) > 4000:
         return None
-    text = user_message.replace('’', "'")
+    text = unicodedata.normalize("NFKC", user_message).replace('’', "'")
     if (re.search(r'[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]', user_message) or user_message.lstrip().startswith(('/', '$', '[IMPORTANT:'))
             or _VETO.search(text) or _REVERSE_VETO.search(text)
-            or _NEGATION.search(text) or _LOCAL_ONLY.search(text)):
+            or _NEGATION.search(text) or _LOCAL_ONLY.search(text) or _PROVIDER_MENTION.search(text)):
         return None
     try:
         from tools.cronjob_consent import turn_user_request
