@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, lstatSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkNativePaths } from "./check-native-paths.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const linux = process.platform === "linux" && process.arch === "x64";
@@ -57,8 +58,11 @@ function built(dir) {
 for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md"]) copy(file);
 if (linux) copy("docs/linux.md");
 built("dist/src");
-copy("dist/src/native/comb_engine.wasm");
-copy(`dist/src/native/comb-hook-${process.platform}-${process.arch}`);
+for (const name of ["comb_engine.wasm", `comb-hook-${process.platform}-${process.arch}`]) {
+  const relative = `dist/src/native/${name}`;
+  copy(relative);
+  checkNativePaths(path.join(stage, relative));
+}
 const seen = new Set();
 for (const [crate, target] of [["hook", linux ? "x86_64-unknown-linux-gnu" : process.arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin"], ["engine", "wasm32-unknown-unknown"]]) {
   const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", target], { cwd: path.join(root, "rust", crate), encoding: "utf8" }));

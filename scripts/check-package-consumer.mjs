@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { accessSync, constants, mkdtempDisposableSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { checkNativePaths } from "./check-native-paths.mjs";
 import { installConsumer, pluginFiles } from "./package-consumer.mjs";
 
 using work = mkdtempDisposableSync(path.join(os.tmpdir(), "thehivecomb-package-"));
@@ -20,7 +21,10 @@ accessSync(path.join(installed, "scripts/set-typesafe-key.sh"), constants.X_OK);
 const nativeDir = path.join(installed, "dist/src/native");
 assert.ok(WebAssembly.validate(readFileSync(path.join(nativeDir, "comb_engine.wasm"))));
 if (["darwin", "linux"].includes(process.platform)) {
-  accessSync(path.join(nativeDir, `comb-hook-${process.platform}-${process.arch}`), constants.X_OK);
+  const hook = path.join(nativeDir, `comb-hook-${process.platform}-${process.arch}`);
+  accessSync(hook, constants.X_OK);
+  checkNativePaths(hook);
+  checkNativePaths(path.join(nativeDir, "comb_engine.wasm"));
 }
 for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml"]) {
   accessSync(path.join(installed, relative));
