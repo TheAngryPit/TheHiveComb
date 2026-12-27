@@ -76,6 +76,7 @@ export async function reviewSelectiveIndex(gatewayDir: string, root: string, nam
       || Object.keys(raw).some(key => !['only', 'except', 'model_invocable', 'user_invocable', 'agent'].includes(key))) return blocked('invalid_view');
     const view = parseView({ _meta: { [viewKey]: raw } });
     if (!view || view === 'invalid') return blocked('invalid_view');
+    if (view.identities && registration?.host !== 'hermes') return blocked('invalid_view');
     parsedView = view;
   }
   const { readTerms } = await import('../vault/terms.js');

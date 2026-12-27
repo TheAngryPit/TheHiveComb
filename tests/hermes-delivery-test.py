@@ -51,7 +51,7 @@ class DeliveryTest(unittest.TestCase):
             with patch.dict(sys.modules, {'tools': tools, 'tools.context': context, 'tools.skills_tool': skills,
                                           'tools.cronjob_consent': types.SimpleNamespace(turn_user_request=lambda: 'help')}), \
                  patch.dict(os.environ, env, clear=True), \
-                 patch.object(plugin, '_eligible_names', return_value=['sample']), \
+                 patch.object(plugin, '_eligible_revisions', return_value={'sample': plugin.hashlib.sha256(body.encode()).hexdigest()}), \
                  patch.object(plugin.urllib.request, 'build_opener', return_value=Opener()):
                 def call():
                     return plugin._pre_llm(session_id='s', turn_id='t', user_message='help', is_first_turn=True, platform='cli')

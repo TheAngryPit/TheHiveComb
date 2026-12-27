@@ -75,6 +75,14 @@ test('Hermes excludes ambiguous declared names and preview uses the same view', 
     const preview = cli(['index', '--gateway-dir', env.gatewayDir, '--vault-root', env.vault, '--skill', 'alpha-design', '--harness-id', enrolled.body.harness_id, '--view-json', JSON.stringify(view)]);
     assert.equal(preview.exit, 0, preview.body.reason);
     assert.equal(preview.body.automatic_skills, 1);
+    const { createHash } = await import('node:crypto');
+    const bytes = await fs.readFile(path.join(env.vault, 'alpha-design', 'SKILL.md'));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const identity = { only: [['alpha-design', digest]], model_invocable: true };
+    const previewIdentity = (candidate: object, harness = enrolled.body.harness_id) => cli(['index', '--gateway-dir', env.gatewayDir, '--vault-root', env.vault, '--skill', 'alpha-design', '--harness-id', harness, '--view-json', JSON.stringify(candidate)]);
+    assert.equal(previewIdentity(identity).body.automatic_skills, 1);
+    assert.equal(previewIdentity({ only: [['alpha-design', '0'.repeat(64)]], model_invocable: true }).body.reason, 'unique_automatic_skill_required');
+    assert.equal(previewIdentity(identity, env.ids.claude).body.reason, 'invalid_view');
   });
 });
 
@@ -91,5 +99,78 @@ test('Hermes cannot prove a declared name unique from a partial scan', async (t)
     const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: { only: ['alpha-design'] } } }), { token: enrolled.body.token });
     assert.notEqual(reply.json.result.skill, 'alpha-design');
     assert.ok(!JSON.stringify(env.model.seen).includes('alpha-design'));
+  });
+});
+
+test('Hermes identity view checks exact bytes before provider and response', async (t) => {
+  const { promises: fs } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const path = await import('node:path');
+  const old = process.env.THEHIVECOMB_ROSETTA;
+  t.after(() => { if (old === undefined) delete process.env.THEHIVECOMB_ROSETTA; else process.env.THEHIVECOMB_ROSETTA = old; });
+  process.env.THEHIVECOMB_ROSETTA = '1';
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95 } }, async (env) => {
+    const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
+    const bytes = await fs.readFile(path.join(env.vault, 'alpha-design', 'SKILL.md'));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const otherDigest = createHash('sha256').update(Buffer.concat([bytes, Buffer.from('different')])).digest('hex');
+    const ask = async (only: unknown) => (await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: { only, model_invocable: true } } }), { token: enrolled.body.token })).json.result;
+    const mismatch = await ask([['alpha-design', otherDigest]]);
+    assert.ok(!JSON.stringify(mismatch).includes('alpha-design'));
+    assert.ok(!JSON.stringify(env.model.seen).includes('alpha-design'));
+    const valid = await ask([['alpha-design', digest]]);
+    assert.equal(valid.skill, 'alpha-design');
+    assert.ok(!JSON.stringify(valid).includes(digest));
+    const nonHint = await post(env.port, rpc('skills/list', { _meta: { [viewKey]: { only: [['alpha-design', digest]], model_invocable: true } } }), { token: enrolled.body.token });
+    assert.ok(!JSON.stringify(nonHint.json).includes('alpha-design'));
+    const otherHost = await env.call('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: { only: [['alpha-design', digest]], model_invocable: true } } });
+    assert.ok(!JSON.stringify(otherHost.json).includes('alpha-design'));
+    for (const bad of [[['alpha-design', digest], 'beta-security'], [['alpha-design', digest], ['alpha-design', digest]], [['alpha-design', digest.toUpperCase()]], [['alpha-design', digest], ['alpha-design', otherDigest]], Array.from({ length: 4001 }, () => ['alpha-design', digest])]) {
+      const count = env.model.seen.length;
+      const result = await ask(bad);
+      assert.ok(!JSON.stringify(result).includes('alpha-design'));
+      assert.equal(env.model.seen.length, count);
+    }
+    await ask([['alpha-design', digest]]);
+    await fs.mkdir(path.join(env.vault, 'new-duplicate'));
+    await fs.writeFile(path.join(env.vault, 'new-duplicate', 'SKILL.md'), '---\nname: alpha-design\ndescription: SECRET-NEW-DUPLICATE\n---\nother body');
+    const beforeDuplicate = env.model.seen.length;
+    const duplicate = await ask([['alpha-design', digest]]);
+    assert.ok(!JSON.stringify(duplicate).includes('alpha-design'));
+    assert.equal(env.model.seen.length, beforeDuplicate);
+    assert.ok(!JSON.stringify(env.model.seen).includes('SECRET-NEW-DUPLICATE'));
+  });
+});
+
+test('Hermes identity excludes duplicate declared names and rechecks during a decision', async (t) => {
+  const { promises: fs } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const path = await import('node:path');
+  const { setTimeout: pause } = await import('node:timers/promises');
+  const old = process.env.THEHIVECOMB_ROSETTA;
+  t.after(() => { if (old === undefined) delete process.env.THEHIVECOMB_ROSETTA; else process.env.THEHIVECOMB_ROSETTA = old; });
+  process.env.THEHIVECOMB_ROSETTA = '1';
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, hold } }, async (env) => {
+    const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
+    const bytes = await fs.readFile(path.join(env.vault, 'alpha-design', 'SKILL.md'));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const request = () => post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: { only: [['alpha-design', digest]], model_invocable: true } } }), { token: enrolled.body.token });
+    const pending = request();
+    try {
+      for (let i = 0; i < 100 && !env.model.seen.length; i++) await pause(10);
+      assert.ok(env.model.seen.length);
+      await fs.mkdir(path.join(env.vault, 'duplicate'));
+      await fs.writeFile(path.join(env.vault, 'duplicate', 'SKILL.md'), '---\nname: alpha-design\ndescription: SECRET-OTHER-PROFILE\n---\nSECRET-OTHER-BODY');
+    } finally { release(); }
+    const result = await pending;
+    assert.equal(result.json.result.reason, 'skill_changed');
+    assert.ok(!JSON.stringify(result.json).includes('alpha-design'));
+    const count = env.model.seen.length;
+    const duplicate = await request();
+    assert.ok(!JSON.stringify(duplicate.json).includes('alpha-design'));
+    assert.equal(env.model.seen.length, count);
+    assert.ok(!JSON.stringify(env.model.seen).includes('SECRET-OTHER'));
   });
 });

@@ -24,6 +24,7 @@ skills._is_package_owned_markdown=lambda p,r:False
 tools.skills_tool=skills;sys.modules.update({'tools':tools,'tools.context':ctx,'tools.skills_tool':skills})
 r={'skill':'sample','text':'Preloaded.\\n\\n'+body}
 assert m._native_body(r)==body
+assert m._native_body({**r,'text':'Preloaded.\\n\\nExtra warning\\n\\n'+body}) is None
 assert m._native_body({**r,'text':'Preloaded.\\n\\nchanged'}) is None
 assert m._native_body({**r,'skill':'missing'}) is None
 skills._skill_catalog=lambda:[]
@@ -49,7 +50,7 @@ skills._skill_catalog=lambda: count.append(1) or [{'name':'sample','load_name':'
 skills.skill_search_dirs=lambda:([(1,__import__('pathlib').Path('/tmp/skills'))],__import__('pathlib').Path('/tmp/skills'))
 skills._skills_dir=lambda:__import__('pathlib').Path('/tmp/skills')
 skills.skill_revocation=types.SimpleNamespace(_has_hub_lock=lambda *a:False,load_refusal=lambda *a:'')
-m._candidate_index=lambda roots,active,skills,catalog:({'sample':{__import__('pathlib').Path('/secret/path')}},{__import__('pathlib').Path('/secret/path'):True})
+m._candidate_index=lambda roots,active,skills,catalog:({'sample':{__import__('pathlib').Path('/secret/path')}},{__import__('pathlib').Path('/secret/path'):m.hashlib.sha256(b'body').hexdigest()})
 skills.locate_skill=lambda *a:(None,None,'/secret/path')
 skills._read_skill_text=lambda p:'body'
 skills._safe_frontmatter=lambda **kw:{'name':'sample'}
@@ -77,6 +78,8 @@ with tempfile.NamedTemporaryFile() as f:
  call();assert not requests and not count
  ctx.host_feature_refusal=lambda *a:None
  for msg in ('Don’t use tools','Do not use TheHiveComb','Não uses o TheHiveComb','Do not send this to any provider',
+             'Use local models only. Review these meeting notes.', 'Keep everything on-device. Review these notes.',
+             'Only run on my computer.', 'Mantém isto no dispositivo.', 'Nur auf meinem Gerät.',
              'No TypeSafe calls. Review these meeting notes.', 'Skip TypeSafe and check the notes.',
              'Keep this off Jev.', 'TypeSafe is disabled.', 'Type Safe está desligado.',
              'Type-Safe ist gesperrt.', 'No external calls.', 'No third party services.',
@@ -91,7 +94,7 @@ with tempfile.NamedTemporaryFile() as f:
   call(source=source);assert not requests and not count, source
  call();assert len(requests)==1 and len(count)==1
  p=requests[0]['params'];assert p['session_id']!='raw-session' and '/secret/path' not in json.dumps(p)
- assert p['_meta']['theangryskills/view']=={'only':['sample'],'model_invocable':True}
+ assert p['_meta']['theangryskills/view']=={'only':[['sample',m.hashlib.sha256(b'body').hexdigest()]],'model_invocable':True}
  call();assert requests[1]['params']['session_id']==p['session_id']
  assert len(p['session_id'])==64
  call('No balcão foi devolvido um instrumento danificado. Como proceder?')
@@ -115,7 +118,7 @@ skills.skill_search_dirs=lambda:([(1,pathlib.Path('/tmp/skills'))],pathlib.Path(
 skills._skills_dir=lambda:pathlib.Path('/tmp/skills')
 skills.skill_revocation=types.SimpleNamespace(_has_hub_lock=lambda *a:False,load_refusal=lambda *a:'')
 original_index=m._candidate_index
-m._candidate_index=lambda roots,active,skills,catalog:({r['name']:{r['path']} for r in rows},{p:('disable-model-invocation' not in meta and bool(meta.get('name'))) for p,(body,meta) in bodies.items()})
+m._candidate_index=lambda roots,active,skills,catalog:({r['name']:{r['path']} for r in rows},{p:m.hashlib.sha256(body.encode()).hexdigest() for p,(body,meta) in bodies.items() if 'disable-model-invocation' not in meta and meta.get('name')})
 skills.locate_skill=lambda name,*a:(None,None,paths.get(name))
 skills._read_skill_text=lambda path:bodies[path][0]
 skills._safe_frontmatter=lambda **kw:next((meta for body,meta in bodies.values() if body==kw['content']),{})
@@ -153,7 +156,7 @@ with tempfile.NamedTemporaryFile() as f:
  rows[:]=[row('good'),row('manual'),row('dup'),row('dup'),row('missing')];bodies[pathlib.Path('/manual')][1]['disable-model-invocation']=True;bodies[pathlib.Path('/missing')][1].pop('name')
  response.update(status='ok',action='hint',skill='good')
  assert call() is not None
- assert requests[-1]['params']['_meta']['theangryskills/view']['only']==['good']
+ assert requests[-1]['params']['_meta']['theangryskills/view']['only']==[['good',m.hashlib.sha256(b'body good').hexdigest()]]
  response['skill']='manual';assert call() is None
  response['skill']='good';skills.skill_matches_platform=lambda meta:not meta.get('unsupported')
  after.append(lambda:bodies[pathlib.Path('/good')][1].update({'unsupported':True}));assert call() is None
@@ -194,7 +197,7 @@ with tempfile.TemporaryDirectory() as tmp:
  response.update(status='ok',action='hint',why='preload',skill='doc-6',text='Preloaded.\n\nbody doc-6')
  assert call() is not None
  only=requests[-1]['params']['_meta']['theangryskills/view']['only']
- assert len(only)==69 and 'doc-7' not in only
+ assert len(only)==69 and 'doc-7' not in dict(only) and dict(only)['doc-6']==m.hashlib.sha256(b'body doc-6').hexdigest()
  assert resolved==['doc-6'], 'one native load check for the returned identity'
  after.append(lambda:refused.add(paths['doc-6']))
  assert call() is None
@@ -228,12 +231,12 @@ with tempfile.TemporaryDirectory() as tmp:
  p=a/'category'/'actual'/'SKILL.md';p.parent.mkdir(parents=True);p.write_text('sample')
  row=dict(name='sample',load_name='sample',status='unique',path=p,root=a,revoked='')
  skills.locate_skill=lambda *args:(_ for _ in ()).throw(AssertionError('per-row lookup'))
- assert m._eligible_names([row])==['sample']
+ assert list(m._eligible_revisions([row]))==['sample']
  skills.skill_revocation.load_refusal=lambda *args:'blocked'
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  skills.skill_revocation.load_refusal=lambda *args:''
  legacy=b/'nested'/'sample.md';legacy.parent.mkdir();legacy.write_text('legacy')
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  calls=[]
  m._catalog=lambda:[row]
  m.urllib.request.build_opener=lambda *args: calls.append('network')
@@ -241,22 +244,22 @@ with tempfile.TemporaryDirectory() as tmp:
  assert m._pre_llm(platform='cli',session_id='s',turn_id='1',user_message='help',is_first_turn=True) is None
  assert not calls
  legacy.unlink(); q=b/'nested'/'sample'/'SKILL.md';q.parent.mkdir();q.write_text('different')
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  q.unlink();q.parent.rmdir();q=b/'nested'/'other'/'SKILL.md';q.parent.mkdir();q.write_text('disabled')
  old_read=skills._read_skill_text
  skills._read_skill_text=lambda path: (_ for _ in ()).throw(AssertionError('hidden body read')) if path==q else old_read(path)
  skills.MAX_NAME_LENGTH=100
  skills._skill_catalog=lambda **kwargs:[row,dict(name='disabled',path=q)]
- assert m._eligible_names([row])==['sample']
+ assert list(m._eligible_revisions([row]))==['sample']
  skills._skill_catalog=lambda **kwargs:[row,dict(name='sample',path=q)]
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  skills._skill_catalog=lambda **kwargs:[row,dict(name='disabled',path=q)]
  (b/'sample.md').write_text('legacy')
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  (b/'sample.md').unlink()
- assert m._eligible_names([row])==['sample']
+ assert list(m._eligible_revisions([row]))==['sample']
  skills._skill_catalog=lambda **kwargs:[row]
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  os.environ['THEHIVECOMB_HERMES_PRELOAD']='1'
  m._catalog=lambda:(_ for _ in ()).throw(AssertionError('catalog reached'))
  for platform in ('', 'cron','automated','unknown',None):
@@ -288,15 +291,15 @@ with tempfile.TemporaryDirectory() as tmp:
  root=pathlib.Path(tmp);p=root/'sample'/'SKILL.md';p.parent.mkdir();p.write_text('x'*4100+'platforms: other')
  skills.skill_search_dirs=lambda:([(1,root)],root)
  row=dict(name='sample',load_name='sample',path=p,root=root,status='unique',revoked='')
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
  p.write_text('renamed')
- assert m._eligible_names([row])==[], 'catalog name cannot stand in for changed full metadata'
+ assert list(m._eligible_revisions([row]))==[], 'catalog name cannot stand in for changed full metadata'
  p.write_bytes(bytes([255]))
- assert m._eligible_names([row])==[], 'malformed metadata is not evidence of an eligible skill'
+ assert list(m._eligible_revisions([row]))==[], 'malformed metadata is not evidence of an eligible skill'
  p.write_text('ok');ref=p.parent/'references';ref.mkdir();(ref/'sample.md').write_text('owned');(ref/'nested').mkdir();(ref/'nested'/'SKILL.md').write_text('owned')
- assert m._eligible_names([row])==['sample']
+ assert list(m._eligible_revisions([row]))==['sample']
  p.write_bytes(b'x'*262145)
- assert m._eligible_names([row])==[]
+ assert list(m._eligible_revisions([row]))==[]
 `;
 test("Hermes checks full platform metadata and ignores package-owned support files", () => {
   const result = spawnSync("python3", ["-B", "-c", fullHeader, "integrations/hermes/__init__.py"], { encoding: "utf8" });

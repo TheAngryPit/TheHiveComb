@@ -248,7 +248,8 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       // the calling agent's own view, when its harness sends one, narrows the scope further
       const carriedParams = message && typeof message === "object" && "params" in message ? message.params : undefined;
       const view = parseView(carriedParams);
-      const allow = view === null ? scoped : narrow(scoped ?? everything, view);
+      const allow = view && view !== "invalid" && view.identities
+        ? nothing : view === null ? scoped : narrow(scoped ?? everything, view);
       const agent = agentOf(carriedParams);
       const trigger = triggerOf(carriedParams);
       const stillAuthorized = async () => {
@@ -260,7 +261,8 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       };
       if (isHint(message)) {
         const selectiveEnabled = process.env.THEHIVECOMB_ROSETTA_SELECTIVE === "1" && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && vault.rosetta;
-        await vault.refreshForDecision();
+        if (view && view !== "invalid" && view.identities) await vault.refresh(true);
+        else await vault.refreshForDecision();
         if (!await stillAuthorized()) return revoked;
         const effectiveView = () => current.host === "hermes"
           ? narrowHermesHint(scoped ?? everything, view, vault.all(), vault.scanComplete())
@@ -287,6 +289,12 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const automatic = vault.rosetta ? (s: VaultSkill) => s.modelInvocable && (hintAllow ?? everything)(s) : hintAllow;
         return { [hintWork]: {
           generation, scanComplete: vault.scanComplete(), focus, ranked,
+          recheckIdentity: async (skill: VaultSkill) => {
+            if (!view || view === "invalid" || !view.identities) return true;
+            await vault.refresh(true);
+            const currentSkill = vault.all().find(candidate => candidate.handle === skill.handle);
+            return !!currentSkill && (effectiveView() ?? nothing)(currentSkill);
+          },
           selectiveRows: selectiveEnabled ? vault.selectiveRows(hintAllow) : null,
           refreshSelective: async () => {
             await vault.refresh(true);
@@ -379,7 +387,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { scanComplete: boolean; focus: string[]; ranked: ReturnType<OwnerVault["discover"]>; selectiveRows: SelectiveRow[] | null; refreshSelective: () => Promise<SelectiveRow[] | null>; shortlistIndex?: ShortlistIndex; categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { scanComplete: boolean; focus: string[]; ranked: ReturnType<OwnerVault["discover"]>; selectiveRows: SelectiveRow[] | null; refreshSelective: () => Promise<SelectiveRow[] | null>; shortlistIndex?: ShortlistIndex; categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; recheckIdentity: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -445,7 +453,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const latestRows = preloaded?.status === "preload" && preloaded.local && selective ? await work.refreshSelective() : null;
         const selectiveChanged = preloaded?.status === "preload" && preloaded.local && selective && (!latestRows || !indexDigest || selectiveIndexDigest(latestRows) !== indexDigest);
         const evidence = chosen ? await work.vault.revisionEvidence(chosen).catch(() => unknownRevision) : unknownRevision;
-        if (preloaded?.status === "preload" && (selectiveChanged || !chosen || !await work.unchanged(chosen)
+        if (preloaded?.status === "preload" && (selectiveChanged || !chosen || !await work.recheckIdentity(chosen) || !await work.unchanged(chosen)
           || (preloaded.local && (!preliminary || evidence.revisionStatus !== "complete" || evidence.revision !== preliminary.revision || !await advisoryAllowed(options.gatewayDir, preliminary.revision, preliminary.indexDigest))))) {
           preloadMeter?.report("unavailable", !!preloaded.cached, false);
           return changed();
@@ -521,7 +529,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
             for (const name of names) {
               if (!name) continue;
               const selected = work.skillOf(folders.get(name) ?? "");
-              if (!selected || !await work.unchanged(selected)) return changed();
+              if (!selected || !await work.recheckIdentity(selected) || !await work.unchanged(selected)) return changed();
             }
           }
           if (!await work.stillAuthorized()) return denied(response, 401, "token_required");

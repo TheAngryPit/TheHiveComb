@@ -1,4 +1,5 @@
 """Offline native Hermes integration check in a disposable profile."""
+import hashlib
 import importlib.util
 import json
 import os
@@ -40,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp:
     class Opener:
         def open(self, request, timeout):
             request_data = json.loads(request.data)
-            assert request_data['params']['_meta']['theangryskills/view']['only'] == ['sample']
+            assert request_data['params']['_meta']['theangryskills/view']['only'] == [['sample', hashlib.sha256(body.encode()).hexdigest()]]
             return Response()
     from agent.subagent_lifecycle import bind_subagent_parent
     from types import SimpleNamespace
