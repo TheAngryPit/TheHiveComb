@@ -555,7 +555,7 @@ export class OwnerVault {
     };
     if (this.searchDirty) put();
     const queryTerms = searchWords(query);
-    const freeText = this.rosetta && /\s/u.test(query.trim());
+    const freeText = this.rosetta && /\s/u.test(exact) && !/^[\p{N}\s]+$/u.test(exact);
     const input = {
       action: "rank", id: this.searchId, visible, scope_statistics: this.rosetta,
       words: freeText ? queryTerms.filter(term => !/^\p{N}+$/u.test(term)) : queryTerms,

@@ -81,7 +81,7 @@ test("Hermes only exposes unique declared names to the router", async (t) => {
     await fs.writeFile(path.join(vault, 'sample', 'SKILL.md'), '---\nname: disabled-other\ndescription: SECRET-EXCLUDED-METADATA\n---\nSECRET-EXCLUDED-BODY');
   } }, async (env) => {
     const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
-    const result = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design']) } }), { token: enrolled.body.token });
+    const result = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design', 'sample']) } }), { token: enrolled.body.token });
     assert.equal(result.json.result.skill, 'alpha-design');
     assert.ok(!JSON.stringify(env.model.seen).includes('SECRET-EXCLUDED'));
     assert.ok(!JSON.stringify(env.model.seen).includes('disabled-other'));
@@ -109,7 +109,7 @@ test('Hermes excludes ambiguous declared names and preview uses the same view', 
   } }, async (env) => {
     const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
     const view = { only: ['sample', 'beta-security', 'alpha-design'] };
-    const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design', 'beta-security']) } }), { token: enrolled.body.token });
+    const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design', 'beta-security', 'sample']) } }), { token: enrolled.body.token });
     assert.equal(reply.json.result.skill, 'alpha-design');
     assert.ok(!JSON.stringify(env.model.seen).includes('SECRET-'));
     assert.ok(!JSON.stringify(env.model.seen).includes('beta-security'));

@@ -189,6 +189,9 @@ test("descriptive searches distinguish otherwise identical numbered procedures",
       [name === "form-459" ? "form-460" : "form-459"]);
   }
   assert.deepEqual(vault.search("unrelated 460", 10).candidates, []);
+  assert.deepEqual(vault.search("459 460", 10).candidates.map(s => s.name).sort(), ["form-459", "form-460"]);
+  assert.deepEqual(vault.search("459 460", 10, s => s.name !== "form-459").candidates.map(s => s.name), ["form-460"]);
+  assert.deepEqual(vault.search("459 + 460", 10).candidates, []);
 });
 
 test("translated searches use the number only within permitted text matches", async (t) => {
