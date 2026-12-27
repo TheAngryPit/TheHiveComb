@@ -3,7 +3,7 @@ import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { writePreloadConfig } from '../src/gateway/preload.js';
-import { bundleRevision, withGateway } from './fixtures/preload-env.js';
+import { bundleRevision, withGateway, writeVault } from './fixtures/preload-env.js';
 
 test('opt-in arithmetic is quiet without inference, but task text is not arithmetic', async (t) => {
   const old = { ...process.env };
@@ -57,24 +57,32 @@ test('fast arithmetic requires both flags and progressive configuration', async 
   });
 });
 
-test('approved exact descriptive request preloads locally; negation falls back', async (t) => {
+function exactVault({vault}: {vault: string}) {
+  return writeVault(vault, {alphaDescription: 'Polish landing page typography and layout.'});
+}
+
+test('only a complete approved description preloads locally', async (t) => {
   const old = { ...process.env };
   t.after(() => { for (const name of ['THEHIVECOMB_ROSETTA', 'THEHIVECOMB_ROSETTA_FAST']) {
     if (old[name] === undefined) delete process.env[name]; else process.env[name] = old[name];
   } });
   process.env.THEHIVECOMB_ROSETTA = '1';
   process.env.THEHIVECOMB_ROSETTA_FAST = '1';
-  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 } }, async (env) => {
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 }, before: ({vault}) => writeVault(vault, {
+    alphaDescription: 'Polish landing page typography and layout. Only for approved mockups.',
+  }) }, async (env) => {
     await writePreloadConfig(env.gatewayDir, { keyFile: env.keyFile, baseUrl: env.model.url, progressive: true });
     const revision = await bundleRevision(path.join(env.vault, 'alpha-design'));
     await fs.writeFile(path.join(env.gatewayDir, 'rosetta-advisory.json'), JSON.stringify({ version: 1, hashes: [revision] }), { mode: 0o600 });
-    const result = await env.hint({ message: 'Polish landing page typography and layout' });
+    const result = await env.hint({ message: 'Polish landing page typography and layout. Only for approved mockups.' });
     assert.equal(result.why, 'preload');
     assert.equal(result.skill, 'alpha-design');
     assert.equal(result.calls, 0);
     assert.equal(env.model.seen.length, 0);
-    await env.hint({ message: 'Do not polish landing page typography and layout' });
-    assert.equal(env.model.seen.length, 1);
+    await env.hint({ message: 'Polish landing page typography and layout' });
+    assert.equal(env.model.seen.length, 1, 'the first sentence omits a condition');
+    await env.hint({ message: 'Do not polish landing page typography and layout. Only for approved mockups.' });
+    assert.equal(env.model.seen.length, 2);
   });
 });
 
@@ -86,15 +94,16 @@ test('local delivery requires an approved current bundle and respects the view',
   } });
   process.env.THEHIVECOMB_ROSETTA = '1';
   process.env.THEHIVECOMB_ROSETTA_FAST = '1';
-  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 } }, async (env) => {
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 }, before: exactVault }, async (env) => {
     await writePreloadConfig(env.gatewayDir, { keyFile: env.keyFile, baseUrl: env.model.url, progressive: true });
     const request = 'Polish landing page typography and layout';
     await env.hint({ message: request });
     assert.equal(env.model.seen.length, 1);
     const revision = await bundleRevision(path.join(env.vault, 'alpha-design'));
     await fs.writeFile(path.join(env.gatewayDir, 'rosetta-advisory.json'), JSON.stringify({ version: 1, hashes: [revision] }), { mode: 0o600 });
+    assert.equal((await env.hint({ message: request, session: 'approved' })).calls, 0);
     await fs.writeFile(path.join(env.vault, 'alpha-design', 'refs', 'guide.md'), 'changed companion');
-    await env.hint({ message: request });
+    await env.hint({ message: request, session: 'changed' });
     assert.equal(env.model.seen.length, 2);
     const result = await env.hint({ message: request, _meta: { 'theangryskills/view': { agent: 'limited', except: ['alpha-design'] } } });
     assert.notEqual(result.skill, 'alpha-design');
@@ -109,7 +118,7 @@ test('corrupt and unsupported advisory manifests never authorize local delivery'
   } });
   process.env.THEHIVECOMB_ROSETTA = '1';
   process.env.THEHIVECOMB_ROSETTA_FAST = '1';
-  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 } }, async (env) => {
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 }, before: exactVault }, async (env) => {
     await writePreloadConfig(env.gatewayDir, { keyFile: env.keyFile, baseUrl: env.model.url, progressive: true });
     const revision = await bundleRevision(path.join(env.vault, 'alpha-design'));
     for (const data of ['{', JSON.stringify({ version: 2, hashes: [revision] }), JSON.stringify({ version: 1, hashes: [revision, 'bad'] })]) {
@@ -129,6 +138,7 @@ test('partial bundle evidence cannot authorize local delivery', async (t) => {
   process.env.THEHIVECOMB_ROSETTA = '1';
   process.env.THEHIVECOMB_ROSETTA_FAST = '1';
   await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95, anyFits: 0.95 }, before: async ({ vault }) => {
+    await exactVault({vault});
     const dir = path.join(vault, 'alpha-design', 'refs');
     await Promise.all(Array.from({ length: 205 }, (_, i) => fs.writeFile(path.join(dir, `extra-${i}`), 'x')));
   } }, async (env) => {
@@ -195,11 +205,10 @@ test('partial decision scan cannot make a no-fit answer definitive', async (t) =
   });
 });
 
-test('partial scan skips an otherwise approved selective index', async (t) => {
+test('only the full approved situation can use local advice on a complete scan', async (t) => {
   const { OwnerVault } = await import('../src/vault/skills.js');
   const { readTerms, writeTerms } = await import('../src/vault/terms.js');
   const { selectiveIndexDigest } = await import('../src/gateway/rosetta-selective.js');
-  const { writeVault } = await import('./fixtures/preload-env.js');
   const flags = ['THEHIVECOMB_ROSETTA', 'THEHIVECOMB_ROSETTA_FAST', 'THEHIVECOMB_ROSETTA_SELECTIVE'] as const;
   const old = flags.map(name => process.env[name]);
   t.after(() => flags.forEach((name, i) => { if (old[i] === undefined) delete process.env[name]; else process.env[name] = old[i]; }));
@@ -219,12 +228,16 @@ test('partial scan skips an otherwise approved selective index', async (t) => {
     const revision = await bundleRevision(path.join(env.vault, 'alpha-design'));
     await fs.writeFile(path.join(env.gatewayDir, 'rosetta-advisory.json'), JSON.stringify({ version: 1, hashes: [revision], selectiveIndices: [selectiveIndexDigest(rows)] }), { mode: 0o600 });
     const message = `${description} What should I do?`;
-    assert.equal((await env.hint({ message, session: 'complete' })).calls, 0);
+    const exact = await env.hint({ message, session: 'complete' });
+    assert.equal(exact.calls, 0);
+    assert.equal(exact.skill, 'alpha-design');
+    await env.hint({ message: 'A library card was returned with a broken stripe. What should I do?', session: 'partial-wording' });
+    assert.equal(env.model.seen.length, 1, 'a partial description still needs selection');
     await fs.symlink(path.join(env.vault, 'missing'), path.join(env.vault, 'unreadable'));
     const skillFile = path.join(env.vault, 'alpha-design', 'SKILL.md');
     await fs.writeFile(skillFile, await fs.readFile(skillFile));
     await env.hint({ message, session: 'partial' });
-    assert.equal(env.model.seen.length, 1, 'partial scan must not use the approved selective index');
+    assert.equal(env.model.seen.length, 2, 'partial scan must not use the approved selective index');
   });
 });
 

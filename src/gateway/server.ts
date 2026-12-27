@@ -409,7 +409,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const loadHandle = (handle: string) => resourceCalls?.loadHandle(handle) ?? `vault_load ${JSON.stringify({ handle })}`;
         const top = work.ranked[0];
         const normalized = (text: string) => text.normalize("NFC").toLowerCase().replace(/[.!?]+$/u, "").trim();
-        const descriptive = top?.skill.description.split(/(?<=[.!?])\s/u)[0] ?? "";
+        const descriptive = top?.skill.description ?? "";
         const terms = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []));
         const title = terms(top?.skill.name ?? "");
         const description = terms(descriptive);

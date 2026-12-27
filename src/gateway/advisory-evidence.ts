@@ -49,9 +49,8 @@ const topicQuestions = [
 ];
 
 const compound = /,|(?<!\p{L})(?:and|or|but|while|also|e|ou|mas|enquanto|também|und|oder|aber|während|auch)(?!\p{L})/iu;
-const articles = new Set("a an the our my was were is has been at o os as um uma foi foram ein einem eine der die das den wurde wurden".split(" "));
 
-function situation(text: string, row: SelectiveRow): string | null {
+function situation(text: string): string | null {
   const clean = text.normalize("NFC").trim();
   if (clean.length > 500 || !/^[\p{L}\p{N} ,.\-]+\?[\p{L} ,.-]*$/u.test(clean) || excluded.test(clean) || blocked.test(clean)) return null;
   const [before, after] = clean.split("?");
@@ -67,50 +66,26 @@ function situation(text: string, row: SelectiveRow): string | null {
     topic = parts[0];
   }
   if (!topic || compound.test(topic)) return null;
-  const phrases = [row.description ?? "", ...row.aliases].map(words);
-  const subject = words(topic);
-  if (directed(subject) || directed(phrases[0]!)) {
-    return phrases.some(phrase => phrase.join(" ") === subject.join(" ")) ? topic : null;
-  }
-  const known = new Set(phrases.flat());
-  return subject.every(word => articles.has(word) || known.has(word)) ? topic : null;
+  return topic;
 }
 
-function directed(terms: string[]) {
-  return terms.some(w => /^(from|de|da|do|das|dos|von|vom|aus)$/u.test(w))
-    && terms.some(w => /^(to|into|para|ao|à|até|nach|zu|zum|zur|in)$/u.test(w));
+function wording(text: string) {
+  return text.normalize("NFC").toLowerCase().trim().replace(/\.$/u, "").replace(/\s+/gu, " ");
 }
 
-function support(query: string[], row: SelectiveRow): { hits: number; overlaps: number; pairs: number; ordered: number; displaced: boolean; shared: number } {
-  const matches = new Map<string, number>();
-  let pairs = 0, strongestAlias = 0, aliasConflict = false;
-  const q = new Set(query);
+function support(query: string[], row: SelectiveRow) {
+  const relevant = (text: string) => [...new Set(tokens(text))].filter(w => query.includes(w));
+  const hits = new Set(relevant(row.description ?? ""));
+  let corroboration = 0, conflict = false;
   for (const phrase of new Set(row.aliases)) {
-    const common = [...new Set(tokens(phrase))].filter(w => q.has(w));
-    if (common.length >= 3 && common.length >= strongestAlias) {
-      const reversed = common.some((w, i) => i > 0 && query.indexOf(w) < query.indexOf(common[i - 1]!));
-      aliasConflict = reversed || (common.length === strongestAlias && aliasConflict);
-      strongestAlias = common.length;
-    }
-    for (const w of common) matches.set(w, (matches.get(w) ?? 0) + 1);
-    if (common.length >= 2 && common.some((w,i) => i > 0 && query.indexOf(w) > query.indexOf(common[i-1]!))) pairs++;
+    const common = relevant(phrase);
+    for (const w of common) hits.add(w);
+    if (common.length < 2) continue;
+    const reversed = common.some((w, i) => i > 0 && query.indexOf(w) < query.indexOf(common[i - 1]!));
+    if (!reversed) corroboration++;
+    else if (common.length === query.length) conflict = true;
   }
-  const description = new Set(tokens(row.description ?? ""));
-  const inOrder = [...new Set(query.filter(w => description.has(w)))];
-  const positions = [...description].filter(w => q.has(w)).map(w => inOrder.indexOf(w));
-  let next = -1, ordered = 0, middle = -1, displaced = false;
-  for (const [i, position] of positions.entries()) {
-    if (Math.abs(i - position) > 2 || position < middle) displaced = true;
-    if (position > next) { next = position; ordered++; }
-    else middle = Math.max(middle, position);
-  }
-  return {
-    hits: new Set([...matches.keys(), ...inOrder]).size,
-    overlaps: [...matches].filter(([w,n]) => n >= 2 || description.has(w)).length,
-    pairs,
-    ordered, shared: inOrder.length,
-    displaced: displaced || (inOrder.length < 3 && aliasConflict),
-  };
+  return { hits: hits.size, corroboration, conflict };
 }
 
 export function selectiveAdvice(message: string, ranked: readonly Rank[], rows: readonly SelectiveRow[]): boolean {
@@ -119,14 +94,11 @@ export function selectiveAdvice(message: string, ranked: readonly Rank[], rows: 
     (ranked[1]?.score ?? 0) >= best.score * 0.72) return false;
   const row = rows.find(candidate => candidate.folder === best.skill.folder);
   if (!row?.description) return false;
-  const scope = situation(message, row);
-  if (scope === null) return false;
+  const scope = situation(message);
+  if (scope === null || wording(scope) !== wording(row.description)) return false;
   const query = [...new Set(tokens(scope))];
   if (query.length < 3 || query.length > 36) return false;
   const evidence = support(query, row);
-  if (evidence.displaced || evidence.hits < 3 || evidence.hits * 3 < query.length) return false;
-  const aligned = best.strong && best.corroborated && evidence.ordered >= 3 && evidence.ordered >= query.length * 0.80;
-  const overlaps = evidence.overlaps >= 2 && evidence.pairs >= 1 && (evidence.hits * 2 >= query.length || evidence.pairs >= 3 || evidence.overlaps >= 3);
-  if (!aligned && !overlaps) return false;
-  return !rows.some(other => other !== row && support(query, other).hits >= evidence.hits * 0.75);
+  if (evidence.conflict || (!(best.strong && best.corroborated) && evidence.corroboration < 2)) return false;
+  return !rows.some(other => other !== row && support(query, other).hits >= query.length * 0.75);
 }
