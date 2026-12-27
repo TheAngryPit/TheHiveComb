@@ -14,7 +14,7 @@ Use `openclaw plugins inspect theangry-skills` in the same profile. For an exact
 Source: clawhub
 Spec: clawhub:@theangrypit/thehivecomb@0.1.0-beta.7
 Version: 0.1.0-beta.7
-ClawPack sha256: 0d9888aa5ac9724367ea14ad75fcc081ff35deb6e95cf5f30db3c4fc1ced689b
+ClawPack sha256: 787c8a0498c8f5f4030916f68adf894b406c025f1d7185e64d15905d91a8e3c8
 ```
 
 A normal update may keep the original version selector in `Spec`. Check that it still identifies the same package and publisher. Verify the installed `Version` and ClawPack hash independently of that selector. Stop if the source, publisher, installed version or hash differs or cannot be verified. OpenClaw can report `provenance-invalid` for this community plugin. ClawHub links the package to source but provides no build attestation. A matching hash identifies the package. If your policy requires official provenance, leave the plugin disabled.
