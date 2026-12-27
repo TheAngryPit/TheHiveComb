@@ -48,3 +48,14 @@ export function narrow(allow: Allow, view: View | null | "invalid"): Allow {
     && (view.only === null || named(view.only, skill))
     && !named(view.except, skill);
 }
+
+/** Restrict a Hermes hint to uniquely declared names; folder aliases never widen its only list. */
+export function narrowHermesHint(allow: Allow, view: View | null | "invalid", skills: readonly VaultSkill[], scanComplete: boolean): Allow {
+  const narrowed = narrow(allow, view);
+  if (!view || view === "invalid" || view.only === null) return narrowed;
+  if (!scanComplete) return nothing;
+  const counts = new Map<string, number>();
+  for (const skill of skills) counts.set(skill.name, (counts.get(skill.name) ?? 0) + 1);
+  const only = view.only;
+  return skill => narrowed(skill) && only.has(skill.name) && counts.get(skill.name) === 1;
+}

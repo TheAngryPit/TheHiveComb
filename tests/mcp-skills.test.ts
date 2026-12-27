@@ -223,3 +223,28 @@ test('an alias folder never hides the skill it points at; text is judged by UTF-
     await fs.symlink(elsewhere, path.join(vault, 'outside'));
   });
 });
+
+test('modern clients receive private freshness metadata on tools/list without changing legacy tools', async () => {
+  await withGateway(async ({ port, token }) => {
+    const current = (await post(port, modern('tools/list'), { token })).json.result;
+    const legacy = (await post(port, rpc('tools/list'), { token })).json.result;
+    assert.equal(current.resultType, 'complete');
+    assert.equal(current.cacheScope, 'private');
+    assert.equal(current.ttlMs, 60_000);
+    assert.deepEqual(legacy, { tools: current.tools });
+  });
+});
+
+test('modern resource discovery keeps skill files behind their manifests', async () => {
+  await withGateway(async ({ port, token }) => {
+    for (const [method, key] of [['resources/list', 'resources'], ['resources/templates/list', 'resourceTemplates']] as const) {
+      const current = await post(port, modern(method), { token });
+      assert.equal(current.status, 200);
+      assert.deepEqual(current.json.result, { resultType: 'complete', cacheScope: 'private', ttlMs: 60_000, [key]: [] });
+      const legacy = await post(port, rpc(method), { token });
+      assert.deepEqual(legacy.json.result, { [key]: [] });
+      assert.equal((await post(port, modern(method), { token: 'revoked' })).status, 401);
+    }
+    assert.equal((await post(port, modern('resources/unknown'), { token })).status, 404);
+  });
+});

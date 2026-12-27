@@ -27,7 +27,7 @@ async function withEnv(run: (env: Env) => Promise<void>) {
   } finally {
     daemon.child.kill('SIGTERM');
     await new Promise((resolve) => daemon.child.once('exit', resolve));
-    await fs.rm(base, { recursive: true, force: true });
+    await fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
@@ -604,6 +604,7 @@ test('an .env that other users can read is refused, and so is one that ends up r
   await withEnv(async (env) => {
     await fs.mkdir(env.home, { recursive: true });
     await fs.writeFile(envFile(env), 'OPENAI_API_KEY=sk-keep-me\n', { mode: 0o644 });
+    await fs.chmod(envFile(env), 0o644);
     const refused = apply(env);
     assert.equal(refused.body.reason, 'env_file_readable_by_others');
     assert.equal(await envText(env), 'OPENAI_API_KEY=sk-keep-me\n');

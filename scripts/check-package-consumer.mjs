@@ -11,6 +11,9 @@ const installed = path.join(consumer, "node_modules", "thehivecomb");
 const run = (bin, ...args) => execFileSync(path.join(consumer, "node_modules", ".bin", bin), args, { cwd: consumer, env, encoding: "utf8" });
 
 assert.match(run("thehivecomb", "--help"), /thehivecomb init/);
+const version = JSON.parse(readFileSync(path.join(installed, "integrations/openclaw/package.json"), "utf8")).version;
+assert.equal(run("thehivecomb", "--version").trim(), version);
+assert.ok(readFileSync(path.join(installed, "integrations/hermes/plugin.yaml"), "utf8").includes(`version: "${version}"`));
 assert.match(run("theangry-skills", "bench", "suite", "--suite", "v1"), /^v1:/);
 assert.match(run("thehivecomb", "bench", "suite", "--suite", "v2"), /^v2:/);
 accessSync(path.join(installed, "scripts/set-typesafe-key.sh"), constants.X_OK);
@@ -18,6 +21,9 @@ const nativeDir = path.join(installed, "dist/src/native");
 assert.ok(WebAssembly.validate(readFileSync(path.join(nativeDir, "comb_engine.wasm"))));
 if (["darwin", "linux"].includes(process.platform)) {
   accessSync(path.join(nativeDir, `comb-hook-${process.platform}-${process.arch}`), constants.X_OK);
+}
+for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml"]) {
+  accessSync(path.join(installed, relative));
 }
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));

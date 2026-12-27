@@ -22,6 +22,8 @@ body:
     attributes:
       label: Where did you start?
       options:
+        - Homebrew
+        - GitHub macOS Apple silicon archive
         - ClawHub plugin
         - GitHub Linux x86_64 archive
         - GitHub source
@@ -33,6 +35,22 @@ body:
       description: Include the host, OS, CPU architecture and Node versions, plus the plugin version and TheHiveComb tag or short commit if you have it.
     validations:
       required: true
+  - type: input
+    id: language
+    attributes:
+      label: What language did you use for the request and for the skill?
+      description: For example, German request and English skill. Leave out the actual text.
+  - type: dropdown
+    id: delivery
+    attributes:
+      label: How did the instructions reach the agent?
+      options:
+        - Native skill or shortcut
+        - Vault tool
+        - Automatic preload
+        - Optional Hermes first-turn adapter
+        - Several routes
+        - No delivery or unsure
   - type: input
     id: minutes
     attributes:

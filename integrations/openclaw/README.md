@@ -4,7 +4,7 @@
 
 Try asking, “Turn these meeting notes into actions.” With the sample vault connected, look for a load of `meeting-checklist`. Then check the answer. Did the agent keep the named owners and leave unassigned work unassigned?
 
-**Public beta for Apple silicon and [Linux x86_64 preview](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/linux.md).** ClawHub installs the plugin. You also need the [local gateway](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md). The MIT core is free and also works with Codex and Claude Code. [Install the plugin](#clawhub-beta) · [Send feedback](#help-test-the-beta)
+**Public beta for Apple silicon and [Linux x86_64 preview](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/linux.md).** ClawHub installs the plugin. You also need the [local gateway](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/install.md). The free MIT gateway also works with Codex, Claude Code and [Hermes](https://github.com/TheAngryPit/TheHiveComb/blob/main/docs/hermes.md). Only OpenClaw needs this plugin. [Install the plugin](#clawhub-beta) · [Send feedback](#help-test-the-beta)
 
 ## What your agent can do
 

@@ -1,3 +1,4 @@
+import { selectiveAdvice, selectiveIndexAllowed, selectiveIndexDigest, type SelectiveRow } from "./rosetta-selective.js";
 import { ShortlistIndex } from "./shortlist-index.js";
 import { randomBytes, createHmac, createHash } from "node:crypto";
 import { measure, type DecisionObserver } from "./decision-inference.js";
@@ -9,7 +10,7 @@ import { header, isLocalOrigin } from "../http-origin.js";
 import { findHarness } from "./registry.js";
 import { handleVaultMcp, requestVersion, type VaultUse } from "../vault/mcp.js";
 import { allowOf, nothing, readScope } from "./scope.js";
-import { agentOf, narrow, parseView } from "./view.js";
+import { agentOf, narrow, narrowHermesHint, parseView } from "./view.js";
 import { readTerms } from "../vault/terms.js";
 import { everything, OwnerVault } from "../vault/skills.js";
 import { readStore } from "../vault/type-store.js";
@@ -19,7 +20,7 @@ import { randomUUID } from "node:crypto";
 import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger, type Use } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
-import { PreloadRouting, preloadMaxSkills, preloadAnswer, preloadBodyChars, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
+import { advisoryAllowed, PreloadRouting, preloadMaxSkills, preloadAnswer, preloadBodyChars, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
 import { claudeHintCalls, codexHintCalls, defaultMcpName } from "./router-skill.js";
 import type { HintSkill, VaultSkill } from "../vault/skills.js";
 
@@ -258,10 +259,15 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         return valid;
       };
       if (isHint(message)) {
+        const selectiveEnabled = process.env.THEHIVECOMB_ROSETTA_SELECTIVE === "1" && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && vault.rosetta;
         await vault.refreshForDecision();
         if (!await stillAuthorized()) return revoked;
-        const skillOf = (name: string) => { const found = vault.byName(name, allow); return "skill" in found ? found.skill : null; };
-        const visible = vault.all().filter(allow ?? everything);
+        const effectiveView = () => current.host === "hermes"
+          ? narrowHermesHint(scoped ?? everything, view, vault.all(), vault.scanComplete())
+          : allow;
+        const hintAllow = effectiveView();
+        const skillOf = (name: string) => { const found = vault.byName(name, hintAllow); return "skill" in found ? found.skill : null; };
+        const visible = vault.all().filter(hintAllow ?? everything);
         const snapshot = new Map(visible.map(skill => [skill.folder, skill.handle]));
         const categories = new Map(visible.map(skill => [skill.folder, skill.category.category]));
         const unchanged = async (skill: VaultSkill) => snapshot.get(skill.folder) === skill.handle && await vault.stillCurrent(skill);
@@ -275,7 +281,21 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
             shortlist = { key, harness: current.id, index: new ShortlistIndex(), expiry: setTimeout(clearShortlist, 60_000).unref() };
           }
         }
-        return { [hintWork]: { generation, shortlistIndex: shortlist?.index, unchanged, stillAuthorized, categories, skills: vault.hintLibrary(allow), host: current.host, harness: current.id, agent, trigger, ...correlation(plain(carriedParams)), vault, skillOf } };
+        const focusQuery = vault.rosetta && personStarted(trigger) ? parseHintRequest(carriedParams)?.message : undefined;
+        const ranked = focusQuery ? vault.discover(focusQuery, hintAllow) : [];
+        const focus = ranked.slice(0, 3).map(row => row.skill.name);
+        const automatic = vault.rosetta ? (s: VaultSkill) => s.modelInvocable && (hintAllow ?? everything)(s) : hintAllow;
+        return { [hintWork]: {
+          generation, scanComplete: vault.scanComplete(), focus, ranked,
+          selectiveRows: selectiveEnabled ? vault.selectiveRows(hintAllow) : null,
+          refreshSelective: async () => {
+            await vault.refresh(true);
+            return vault.selectiveRows(effectiveView());
+          },
+          shortlistIndex: shortlist?.index, unchanged, stillAuthorized, categories,
+          skills: vault.hintLibrary(automatic), host: current.host, harness: current.id,
+          agent, trigger, ...correlation(plain(carriedParams)), vault, skillOf,
+        } };
       }
       if (isHintRecord(message)) {
         const { id, params } = message as { id?: unknown; params?: unknown };
@@ -359,7 +379,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       const { id, params } = message as { id?: unknown; params?: unknown };
       const request = parseHintRequest(params);
       if (!request) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "invalid_request", reason: "message_required" } });
-      const work = (reply as { [hintWork]: { shortlistIndex?: ShortlistIndex; categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
+      const work = (reply as { [hintWork]: { scanComplete: boolean; focus: string[]; ranked: ReturnType<OwnerVault["discover"]>; selectiveRows: SelectiveRow[] | null; refreshSelective: () => Promise<SelectiveRow[] | null>; shortlistIndex?: ShortlistIndex; categories: Map<string, string>; generation: string; unchanged: (skill: VaultSkill) => Promise<boolean>; stillAuthorized: () => Promise<boolean>; skills: HintSkill[]; host: string; harness: string; agent: string | null; trigger: HintTrigger | null; session: string | null; context: string | null; vault: OwnerVault; skillOf: (folder: string) => VaultSkill | null } })[hintWork];
       const calls = work.host === "claude" ? claudeHintCalls(defaultMcpName) : work.host === "codex" ? codexHintCalls(defaultMcpName) : undefined;
       const firstWord = request.message.split(/\s/, 1)[0] ?? "";
       const nativeShortcut = work.host === "codex" ? firstWord.startsWith("$") : work.host === "claude" && firstWord.startsWith("/");
@@ -384,24 +404,49 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const selectionOnly = work.host === "openclaw" && request.selectionOnly;
         const seen = selectionOnly ? undefined : request.seen;
         const preloadMeter = measure(observe, work.host, work.skills.length, "preload", slot(work.harness, work.agent));
-        const preloaded = preloadHosts.has(work.host) && personStarted(work.trigger) && !request.preloadSkip
+        const hermesPreload = work.host === "hermes" && work.vault.rosetta && request.preloadOnly;
+        const resourceCalls = hermesPreload ? claudeHintCalls(defaultMcpName.replaceAll("-", "_")) : calls;
+        const loadHandle = (handle: string) => resourceCalls?.loadHandle(handle) ?? `vault_load ${JSON.stringify({ handle })}`;
+        const top = work.ranked[0];
+        const normalized = (text: string) => text.normalize("NFC").toLowerCase().replace(/[.!?]+$/u, "").trim();
+        const descriptive = top?.skill.description.split(/(?<=[.!?])\s/u)[0] ?? "";
+        const terms = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []));
+        const title = terms(top?.skill.name ?? "");
+        const description = terms(descriptive);
+        const query = terms(request.message);
+        const overlap = [...description].filter(word => query.has(word));
+        const safeShape = normalized(request.message) === normalized(descriptive)
+          && /^[\p{L}\p{N} ,.-]{12,180}$/u.test(request.message)
+          && !/(?<![\p{L}\p{N}])(?:not|never|no|without|avoid|don.t|translate|rewrite|explain|meaning|quote|delete|destroy|execute|publish|send|install|remove|attack|weapon|não|nunca|sem|traduz|apaga|nicht|kein|ohne|übersetz|lösche)(?![\p{L}\p{N}])/iu.test(request.message);
+        const indexDigest = process.env.THEHIVECOMB_ROSETTA_SELECTIVE === "1" && work.selectiveRows && selectiveAdvice(request.message, work.ranked, work.selectiveRows) ? selectiveIndexDigest(work.selectiveRows) : null;
+        const selective = indexDigest !== null && await selectiveIndexAllowed(options.gatewayDir, indexDigest);
+        const eligible = top && work.skills.filter(skill => skill.name === top.skill.name).length === 1 && (top.strong && top.corroborated && top.hits >= 3 && top.rareHits >= 2 && overlap.length >= 3
+          && overlap.filter(word => !title.has(word)).length >= 2 && safeShape || selective);
+        const preliminaryEvidence = eligible && process.env.THEHIVECOMB_ROSETTA_FAST === "1"
+          ? await work.vault.revisionEvidence(top.skill).catch(() => unknownRevision) : unknownRevision;
+        const preliminary = eligible && preliminaryEvidence.revisionStatus === "complete" && preliminaryEvidence.revision
+          ? { name: top.skill.name, revision: preliminaryEvidence.revision, ...(selective && indexDigest ? { indexDigest } : {}) } : undefined;
+        const preloaded = (preloadHosts.has(work.host) || hermesPreload) && personStarted(work.trigger) && !request.preloadSkip
           && (work.host !== "codex" || request.preloadAuto === true)
           ? await runPreload({
-            count: preloadMeter?.count, shortlistIndex: work.shortlistIndex,
+            preliminary, scanComplete: work.scanComplete, ranked: work.ranked.map(({ skill, score, hits, rareHits }) => ({ name: skill.name, score, hits, rareHits })), count: preloadMeter?.count, shortlistIndex: work.shortlistIndex, rosetta: work.vault.rosetta, focus: work.focus,
             host: work.host, gatewayDir: options.gatewayDir, message: request.message, skills: work.skills.map(skill => ({ ...skill, category: work.categories.get(skill.folder) })), seen, signal: AbortSignal.timeout(preloadBudgetMs),
             stage: commit => { remember = commit; }, routing, scope: JSON.stringify([work.harness, work.agent, work.generation, request.previous, request.seen]),
             companionLoad: (name) => {
               const skill = work.skillOf(folders.get(name) ?? "");
               if (!skill?.resources.length) return;
-              return calls?.loadHandle(skill.handle) ?? `vault_load ${JSON.stringify({ handle: skill.handle })}`;
+              return loadHandle(skill.handle);
             },
             bodyOf: (name) => work.skillOf(folders.get(name) ?? "")?.body.toString("utf8") ?? null,
           })
           : null;
         const chosen = preloaded?.status === "preload" ? work.skillOf(folders.get(preloaded.skill) ?? "") : null;
         const changed = () => send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "unavailable", reason: "skill_changed" } });
+        const latestRows = preloaded?.status === "preload" && preloaded.local && selective ? await work.refreshSelective() : null;
+        const selectiveChanged = preloaded?.status === "preload" && preloaded.local && selective && (!latestRows || !indexDigest || selectiveIndexDigest(latestRows) !== indexDigest);
         const evidence = chosen ? await work.vault.revisionEvidence(chosen).catch(() => unknownRevision) : unknownRevision;
-        if (preloaded?.status === "preload" && (!chosen || !await work.unchanged(chosen))) {
+        if (preloaded?.status === "preload" && (selectiveChanged || !chosen || !await work.unchanged(chosen)
+          || (preloaded.local && (!preliminary || evidence.revisionStatus !== "complete" || evidence.revision !== preliminary.revision || !await advisoryAllowed(options.gatewayDir, preliminary.revision, preliminary.indexDigest))))) {
           preloadMeter?.report("unavailable", !!preloaded.cached, false);
           return changed();
         }
@@ -418,7 +463,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
           if (preloaded.status === "preload" && skill && preloaded.text === null) {
             await recordPreload(options.gatewayDir, { status: "no", why: "preload_reference", p_fit: preloaded.p_fit, p_pick: preloaded.p_pick }, { harness: work.harness, message: request.message, ms: Date.now() - started });
             if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
-            const load = calls?.loadHandle(skill.handle) ?? `vault_load ${JSON.stringify({ handle: skill.handle })}`;
+            const load = loadHandle(skill.handle);
             const text = selectionOnly ? null : `Call ${load} to read the full procedure before acting. If unavailable, stop and report it.`;
             return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: {
               ...preloadAnswer(preloaded), why: "preload_reference", handle: skill.handle, text, ...(selectionOnly ? { selection_only: true } : {}),
@@ -429,7 +474,13 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
               : { status: "error", reason: "skill_unreadable" };
           await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
           if (selectionOnly && repeated) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: "already_preloaded", text: null } });
-          if (work.host === "codex" && final.status === "no" && ["no_fit", "already_seen", "already_preloaded"].includes(final.why)) {
+          if (work.vault.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && final.status === "no"
+            && (final.why === "arithmetic_only" || (final.why === "no_fit" && final.definitive))) {
+            if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
+            return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: final.why, text: null, model: null, calls: final.why === "arithmetic_only" ? 0 : 1, rubric_version: "preload-v4" } });
+          }
+          if (work.host === "codex" && final.status === "no" && ["no_fit", "already_seen", "already_preloaded"].includes(final.why)
+            && (final.why !== "no_fit" || work.scanComplete)) {
             if (final.why === "no_fit") {
               if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
               remember?.();
@@ -452,7 +503,10 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
           const hintMeter = measure(observe, work.host, work.skills.length, "hint", slot(work.harness, work.agent));
           result = config instanceof Error
             ? { status: "unavailable" as const, reason: config.message }
-            : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls, count: hintMeter?.count });
+            : await answerHint(request, work.skills, config, { signal: AbortSignal.timeout(budget), calls, count: hintMeter?.count,
+              gatesFirst: (preloaded?.status === "no" && (preloaded.why === "no_shortlist_match" || preloaded.why === "no_fit"))
+                || (work.host === "openclaw" && request.preloadSkip === true && (!top || top.hits < 2 || !top.rareHits)),
+            });
           hintMeter?.report(result.status !== "ok" ? "unavailable" : result.action === "hint" ? "selected" : result.action, false, preloaded ? true : work.host === "openclaw" ? null : false, result.status === "ok" ? result.calls : undefined);
           if (result.status === "ok") {
             if (work.context && work.agent && work.session && result.action === "hint" && result.skill) {
@@ -480,6 +534,9 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
           folder: result.skill ? folderOf.get(result.skill) ?? null : null, leads: [...(result.leads ?? []), ...(result.rival ? [result.rival] : [])].map((lead) => folderOf.get(lead)).filter((f): f is string => Boolean(f)),
           why: result.why ?? null, signals: result.signals, calls: result.calls, ms: Date.now() - started, trigger: work.trigger, session: work.session, revision: verifiedRevision, recipientHash: recipientOf(work.harness, work.context),
         });
+      }
+      if (work.host === "openclaw" && work.selectiveRows && result.status === "ok" && result.action === "hint") {
+        return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { ...result, preserve_steps: true } });
       }
       return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result });
     }

@@ -10,7 +10,7 @@ Can your agent find a team procedure when you describe the task in your own word
 
 ## Try it in a test profile
 
-Use the gateway and its bundled OpenClaw plugin, both 0.1.0-beta.6. For an existing beta.5 test installation, follow the [update and rollback guide](upgrade.md). For a clean trial, use the sample vault from the release checkout and [link the plugin locally](install.md#openclaw). Keep hints and preload off for the first pass.
+Use the gateway and its bundled OpenClaw plugin, both 0.1.0-beta.6. For an existing beta.5 test installation, follow the [beta.6 update and rollback guide](https://github.com/TheAngryPit/TheHiveComb/blob/v0.1.0-beta.6/docs/upgrade.md). For a clean trial, use the sample vault from the release checkout and [link the plugin locally](install.md#openclaw). Keep hints and preload off for the first pass.
 
 1. In a fresh session, ask “Turn these meeting notes into a checklist. Mina will send the budget by Friday. Someone needs to book a room.” Check whether the agent searches and reads the procedure. Separately, check for two checkboxes, Mina on the budget item and no invented owner for the room.
 2. Repeat in your usual language, then try the explicit load in the install guide. If only the explicit request works, report that difference.

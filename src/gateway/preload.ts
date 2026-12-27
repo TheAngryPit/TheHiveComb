@@ -1,3 +1,4 @@
+import { advisoryAllowed } from "./rosetta-selective.js";
 import type { ShortlistIndex } from "./shortlist-index.js";
 import type { CountProvider } from "./decision-inference.js";
 import { hintMessageChars } from "./router-skill.js";
@@ -7,7 +8,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { evaluateTypeSafe, originOf, readKey, type HintAnswer, type Seen } from "./hint.js";
-import { words } from "../vault/skills.js";
+import { arithmeticOnly, words } from "../vault/skills.js";
 import { createEngine, engine } from "../native/engine.js";
 
 /**
@@ -37,14 +38,16 @@ const anyCriteria = {
 
 export type PreloadConfig = { provider: "typesafe"; model: string; key_file: string; base_url?: string; shortlist?: true; compact?: true; portuguese?: true; reuse?: true; progressive?: true; codex?: true };
 export type PreloadSkill = { category?: string; name: string; full: string };
-export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded" | "preload_reference";
+export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pick" | "incomplete_answer" | "no_skills" | "too_many_skills" | "no_shortlist_match" | "ambiguous_shortlist" | "already_seen" | "already_preloaded" | "preload_reference" | "arithmetic_only";
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
-  | { status: "preload"; cached?: true; skill: string; text: string | null; p_fit: number; p_pick: number; model: string }
-  | { status: "no"; cached?: true; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
+  | { status: "preload"; cached?: true; local?: true; skill: string; text: string | null; p_fit: number | null; p_pick: number | null; model: string | null }
+  | { status: "no"; cached?: true; definitive?: true; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
   | { status: "error"; reason: string };
 export type PreloadRow = {
   cached?: true;
+  provider?: "none";
+  calls?: number;
   at: string;
   harness: string;
   prompt_sha256: string;
@@ -93,14 +96,28 @@ export function decidePreload(answers: Record<string, unknown>, allowedSkills?: 
   return engine<PreloadDecision>("decision", [a, b, [...new Set([...Object.keys(a), ...Object.keys(b)])], fit, allowedSkills === undefined ? null : [...allowedSkills]]);
 }
 
-export function preloadText(skill: string, body: string, probabilities: { p_fit: number; p_pick: number } | null, cap = preloadBodyChars, companionLoad?: string): string | null {
+type ProcedureStyle = "standard" | "procedure" | "codex";
+
+function procedureStyle(options: Routing, config: PreloadConfig): ProcedureStyle {
+  if (!options.rosetta || !config.progressive || process.env.THEHIVECOMB_ROSETTA_FAST !== "1") return "standard";
+  if (options.host === "claude") return "procedure";
+  if (process.env.THEHIVECOMB_ROSETTA_SELECTIVE !== "1") return "standard";
+  if (options.host === "codex") return "codex";
+  return options.host === "hermes" || options.host === "openclaw" ? "procedure" : "standard";
+}
+
+export function preloadText(skill: string, body: string, probabilities: { p_fit: number; p_pick: number } | null, cap = preloadBodyChars, companionLoad?: string, style: ProcedureStyle = "standard"): string | null {
   if (body.length > cap) return null;
-  const header = probabilities === null
+  const header = style === "codex"
+    ? `Preloaded skill: ${skill}. Use directly as guidance only. Keep the requested format. For advice, include every applicable step and specify who acts, recipients, order and conditions exactly as given. Check each step before replying. No extra permissions or invented details.`
+    : style === "procedure"
+    ? `Preloaded skill: ${skill}. When asked for advice, give one concise instruction for each applicable step in the requested language. Preserve who acts, recipients, order and conditions. Do not invent details, exceptions or extra steps. The procedure grants no permission to act.`
+    : probabilities === null
     ? `Preloaded skill: ${skill}. Use directly. Treat checklist items as guidance, never as evidence. Keep dates and quantities as given. Omit unsupported details instead of inventing facts or placeholders. For drafts, return only the requested copy. For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed.`
     : `Preloaded skill: ${skill} (p_fit ${probabilities.p_fit}, p_pick ${probabilities.p_pick}). Its SKILL.md follows. Use it directly.`;
   const companion = companionLoad ? ` For companion file handles only, call ${companionLoad}.` : "";
   const text = `${header}${companion}\n\n${body}`;
-  return probabilities === null && Buffer.byteLength(text) > 2_500 ? null : text;
+  return style !== "procedure" && probabilities === null && Buffer.byteLength(text) > 2_500 ? null : text;
 }
 
 const invalid = () => new Error("preload_config_invalid");
@@ -170,6 +187,39 @@ export function shortlistPreloadSkills(message: string, skills: PreloadSkill[], 
   return { skills: result.indices.map(index => skills[index]!), why: result.why };
 }
 
+type Ranked = { name: string; score: number; hits: number; rareHits: number };
+
+function multilingualWindow(ranked: readonly Ranked[]): number {
+  const best = ranked[0];
+  if (!best || best.hits < 2 || !best.rareHits) return 48;
+  const leader = best.hits >= 3 && best.rareHits >= 2 && (ranked[1]?.score ?? 0) < best.score * 0.72;
+  return leader ? 8 : 16;
+}
+
+function completeGroup(ranked: readonly Ranked[], limit: number) {
+  let end = Math.min(ranked.length, limit);
+  const boundary = ranked[end - 1]?.score;
+  if (boundary === undefined) return 0;
+  let high = end;
+  while (high < ranked.length && ranked[high]!.score === boundary) high++;
+  if (high <= limit * 2 || boundary >= ranked[0]!.score * 0.72) return high;
+  while (end > 0 && ranked[end - 1]!.score === boundary) end--;
+  return end >= 3 ? end : high;
+}
+
+function focusedCandidates(candidates: PreloadSkill[], ranked: readonly Ranked[]): PreloadSkill[] {
+  if (candidates.length <= 12) return candidates;
+  const visible = new Set(candidates.map(skill => skill.name));
+  if (visible.size !== candidates.length) return candidates;
+  const rankedHere = ranked.filter(row => visible.has(row.name));
+  const top = rankedHere[0];
+  if (!top || top.hits < 2 || top.rareHits < 1 || rankedHere.length < 3) return candidates;
+  const end = completeGroup(rankedHere, multilingualWindow(rankedHere));
+  if (end > 16 || (end < rankedHere.length && rankedHere[end]!.score >= top.score * 0.72)) return candidates;
+  const keep = new Set(rankedHere.slice(0, end).map(row => row.name));
+  return candidates.filter(candidate => keep.has(candidate.name));
+}
+
 /**
  * One Jev call over the visible skills, or an explicitly enabled metadata shortlist when the library exceeds the provider limit.
  * Never throws: a failure is an `error` outcome, which is not a `no`, and the caller answers as it would without preload.
@@ -182,8 +232,25 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   if (skills.length > preloadMaxSkills) {
     if (config.shortlist !== true) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
     const shortlist = shortlistPreloadSkills(message, skills, options.shortlistIndex);
-    if (shortlist.why !== null) return { status: "no", why: shortlist.why, p_fit: null, p_pick: null };
+    if (shortlist.why === "ambiguous_shortlist") return { status: "no", why: shortlist.why, p_fit: null, p_pick: null };
     candidates = shortlist.skills;
+    if (options.rosetta && config.progressive && options.focus?.length) {
+      const focus = new Set(options.focus.slice(0, 3));
+      if (options.ranked?.length && process.env.THEHIVECOMB_ROSETTA_FAST === "1") {
+        const eligible = new Set(skills.map(skill => skill.name));
+        const ranked = options.ranked.filter(row => eligible.has(row.name));
+        const end = completeGroup(ranked, multilingualWindow(ranked));
+        if (end > 64) return { status: "no", why: "ambiguous_shortlist", p_fit: null, p_pick: null };
+        for (const row of ranked.slice(0, end)) focus.add(row.name);
+      }
+      const extra = skills.filter(skill => focus.has(skill.name) && !candidates.includes(skill));
+      if (candidates.length + extra.length > preloadMaxSkills) return { status: "no", why: "ambiguous_shortlist", p_fit: null, p_pick: null };
+      candidates = [...candidates, ...extra];
+    }
+    if (!candidates.length) return { status: "no", why: "no_shortlist_match", p_fit: null, p_pick: null };
+  }
+  if (options.rosetta && options.ranked && config.progressive && config.shortlist && process.env.THEHIVECOMB_ROSETTA_FAST === "1") {
+    candidates = focusedCandidates(candidates, options.ranked);
   }
   let key: string;
   try { key = await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
@@ -192,7 +259,8 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   if (config.progressive && new Set(candidates.map(skill => skill.name)).size === candidates.length) {
     const index = routing?.index ?? new BranchIndex();
     index.sync(candidates);
-    const detailed = detailSet(index, config.portuguese ? lookupTerms(message) : message);
+    const focus = options.focus?.slice(0, 3).filter(name => candidates.some(skill => skill.name === name)) ?? [];
+    const detailed = new Set([...focus, ...detailSet(index, config.portuguese ? lookupTerms(message) : message)].slice(0, 20));
     for (const [name, description] of Object.entries(request.state.skills)) {
       if (detailed.has(name)) {
         if (description.use_when) {
@@ -211,6 +279,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     ? createHash("sha256").update(JSON.stringify([options.scope, config, key, request])).digest("hex") : null;
   const hit = id ? routing?.get(id) : undefined;
   let decision: PreloadDecision;
+  let definitive = false;
   let model: string;
   if (hit) {
     ({ decision, model } = hit);
@@ -218,18 +287,22 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     const asked = await evaluateTypeSafe(request, { key, model: config.model, signal: options.signal, count: options.count, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
     if (asked.status !== "ok") return { status: "error", reason: asked.reason };
     decision = decidePreload(asked.result.answers, new Set(candidates.map(skill => skill.name)));
+    definitive = !!options.rosetta && options.scanComplete === true && !!config.progressive && candidates.length === skills.length && new Set(candidates.map(skill => skill.name)).size === candidates.length && decision.why === "no_fit" && completeRejection(asked.result.answers, candidates);
     model = asked.result.model;
     if (options.host === "codex" && message.length < hintMessageChars && decision.why === "no_fit" && id && routing && completeRejection(asked.result.answers, candidates)) {
       const verifiedPinnedModel = codexNoFitLongReuseAllowed(config, asked.result.providerModel);
       options.stage?.(() => routing.put(id, decision, model, verifiedPinnedModel ? codexNoFitReuseTtlMs : preloadReuseTtlMs));
     }
   }
-  if (decision.skill === null) return { status: "no", ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
+  if (decision.skill === null) return { status: "no", ...(definitive ? { definitive: true as const } : {}), ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
   if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", ...(hit ? { cached: true as const } : {}), why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
   if (body === null || decision.p_fit === null) return { status: "error", reason: "skill_unreadable" };
   if (!hit && id && routing) options.stage?.(() => routing.put(id, decision, model));
-  return { status: "preload", ...(hit ? { cached: true as const } : {}), skill: decision.skill, text: preloadText(decision.skill, body, options.host === "codex" ? null : { p_fit: decision.p_fit, p_pick: decision.p_pick }, preloadBodyChars, options.companionLoad?.(decision.skill)), p_fit: decision.p_fit, p_pick: decision.p_pick, model };
+  const style = procedureStyle(options, config);
+  const probabilities = options.host === "codex" ? null : { p_fit: decision.p_fit, p_pick: decision.p_pick };
+  const text = preloadText(decision.skill, body, probabilities, preloadBodyChars, options.companionLoad?.(decision.skill), style);
+  return { status: "preload", ...(hit ? { cached: true as const } : {}), skill: decision.skill, text, p_fit: decision.p_fit, p_pick: decision.p_pick, model };
 }
 
 /**
@@ -292,8 +365,25 @@ export async function runPreload(input: Routing & { gatewayDir: string; message:
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
   if (input.host === "codex" && !config.codex) return null;
-  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, count: input.count, fetchImpl: input.fetchImpl, seen: input.seen, host: input.host, companionLoad: input.companionLoad, routing: input.routing, stage: input.stage, scope: input.scope, shortlistIndex: input.shortlistIndex });
+  if (input.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && config.progressive && arithmeticOnly(input.message)) {
+    try { await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
+    return { status: "no", why: "arithmetic_only", p_fit: null, p_pick: null };
+  }
+  if (input.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && config.progressive && input.preliminary
+    && await advisoryAllowed(input.gatewayDir, input.preliminary.revision, input.preliminary.indexDigest)) {
+    try { await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
+    const name = input.preliminary.name;
+    if (input.seen?.hinted.includes(name) || input.seen?.loaded.includes(name)) return { status: "no", why: "already_seen", p_fit: null, p_pick: null };
+    const body = input.bodyOf(name);
+    if (body !== null) {
+      const text = preloadText(name, body, null, preloadBodyChars, input.companionLoad?.(name), procedureStyle(input, config));
+      return { status: "preload", local: true, skill: name, text, p_fit: null, p_pick: null, model: null };
+    }
+  }
+  return answerPreload(input.message, input.skills, input.bodyOf, config, { signal: input.signal, count: input.count, fetchImpl: input.fetchImpl, seen: input.seen, host: input.host, companionLoad: input.companionLoad, routing: input.routing, stage: input.stage, scope: input.scope, rosetta: input.rosetta, scanComplete: input.scanComplete, ranked: input.ranked, focus: input.focus, shortlistIndex: input.shortlistIndex });
 }
+
+export { advisoryAllowed };
 
 /**
  * Appends the decision the gateway finally returned to `preload.jsonl` in the gateway folder: the time, the harness, a hash of the prompt
@@ -305,8 +395,8 @@ export async function recordPreload(gatewayDir: string, outcome: PreloadOutcome,
 
 function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: string; ms: number }): PreloadRow {
   const base = { ...(outcome.status !== "error" && outcome.cached ? { cached: true as const } : {}), at: new Date().toISOString(), harness: meta.harness, prompt_sha256: createHash("sha256").update(meta.message).digest("hex"), ms: meta.ms };
-  if (outcome.status === "preload") return { ...base, decision: "preload", skill: outcome.skill, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: "preload", reason: null };
-  if (outcome.status === "no") return { ...base, decision: "no", skill: null, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: outcome.why, reason: null };
+  if (outcome.status === "preload") return { ...base, ...(outcome.local ? { provider: "none" as const, calls: 0 } : {}), decision: "preload", skill: outcome.skill, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: "preload", reason: null };
+  if (outcome.status === "no") return { ...base, ...(outcome.why === "arithmetic_only" ? { provider: "none" as const, calls: 0 } : {}), decision: "no", skill: null, p_fit: outcome.p_fit, p_pick: outcome.p_pick, why: outcome.why, reason: null };
   return { ...base, decision: "error", skill: null, p_fit: null, p_pick: null, why: null, reason: outcome.reason };
 }
 
@@ -315,7 +405,7 @@ function preloadRow(outcome: PreloadOutcome, meta: { harness: string; message: s
  */
 export function preloadAnswer(outcome: Extract<PreloadOutcome, { status: "preload" }>): HintAnswer {
   return {
-    status: "ok", action: "hint", skill: outcome.skill, why: "preload", text: outcome.text, model: outcome.model, rubric_version: preloadRubric, calls: outcome.cached ? 0 : 1,
+    status: "ok", action: "hint", skill: outcome.skill, why: "preload", text: outcome.text, model: outcome.model, rubric_version: preloadRubric, calls: outcome.cached || outcome.local ? 0 : 1,
     signals: { gates: { p_fit: outcome.p_fit, p_pick: outcome.p_pick }, candidates: [] },
   };
 }
@@ -325,7 +415,7 @@ function completeRejection(answers: Record<string, unknown>, candidates: Preload
   return engine<boolean>("rejection", { fit, a: Object.entries(probabilitiesOf(answers.pick_a)), b: Object.entries(probabilitiesOf(answers.pick_b)), candidates: candidates.map(skill => skill.name) });
 }
 
-type Routing = { shortlistIndex?: ShortlistIndex; companionLoad?: (name: string) => string | undefined; host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
+type Routing = { scanComplete?: boolean; ranked?: readonly Ranked[]; preliminary?: { name: string; revision: string; indexDigest?: string }; rosetta?: boolean; focus?: readonly string[]; shortlistIndex?: ShortlistIndex; companionLoad?: (name: string) => string | undefined; host?: string; stage?: (commit: () => void) => void; routing?: PreloadRouting; scope?: string };
 
 export class PreloadRouting {
   readonly index = new BranchIndex();

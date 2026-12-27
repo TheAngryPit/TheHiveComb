@@ -1,0 +1,1137 @@
+[
+  [
+    "cold-chain",
+    "Handle a refrigerated vaccine shipment when temperature log has a gap longer than 15 minutes.",
+    "## Use When\n\nUse this procedure for a refrigerated vaccine shipment when temperature log has a gap longer than 15 minutes.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that temperature log has a gap longer than 15 minutes.\n2. Quarantine the shipment and request the logger export.\n\n## Completion Check\n\nThe record states that staff should quarantine the shipment and request the logger export.\n"
+  ],
+  [
+    "cold-chain-01",
+    "Handle a cold-chain receiving draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving draft when it is missing its date.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "cold-chain-02",
+    "Handle a cold-chain receiving archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving archived copy when it has no owner.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "cold-chain-03",
+    "Handle a cold-chain receiving initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving initial request when it lacks a contact.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "cold-chain-04",
+    "Handle a cold-chain receiving weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving weekly record when it is incomplete.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "cold-chain-05",
+    "Handle a cold-chain receiving monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving monthly record when it has a duplicate entry.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "cold-chain-06",
+    "Handle a cold-chain receiving supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving supplier notice when it has an unclear reference.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "cold-chain-07",
+    "Handle a cold-chain receiving internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving internal handoff when it has no recipient.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "cold-chain-08",
+    "Handle a cold-chain receiving review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving review note when it has no review date.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "cold-chain-09",
+    "Handle a cold-chain receiving return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving return request when it has no item identifier.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "cold-chain-10",
+    "Handle a cold-chain receiving signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving signed form when it has an unreadable signature.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "cold-chain-11",
+    "Handle a cold-chain receiving schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving schedule when it contains overlapping slots.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "cold-chain-12",
+    "Handle a cold-chain receiving status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving status report when it has an unexplained delay.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "cold-chain-13",
+    "Handle a cold-chain receiving delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving delivery note when it has an incorrect quantity.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "cold-chain-14",
+    "Handle a cold-chain receiving contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving contact list when it contains an obsolete address.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "cold-chain-15",
+    "Handle a cold-chain receiving handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving handover checklist when it has an unchecked item.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "cold-chain-16",
+    "Handle a cold-chain receiving service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving service request when it has no priority.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "cold-chain-17",
+    "Handle a cold-chain receiving inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving inspection record when it has no inspector name.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "cold-chain-18",
+    "Handle a cold-chain receiving change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving change request when it has no rationale.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "cold-chain-19",
+    "Handle a cold-chain receiving expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving expense receipt when it has no currency.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "cold-chain-20",
+    "Handle a cold-chain receiving training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving training record when it has no completion date.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "cold-chain-21",
+    "Handle a cold-chain receiving stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving stock count when it differs from the ledger.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "access-review",
+    "Handle a contractor account at contract end when the contract end date has passed.",
+    "## Use When\n\nUse this procedure for a contractor account at contract end when the contract end date has passed.\n\n## Access Review Procedure\n\n1. Confirm that the contract end date has passed.\n2. Disable the account and retain its audit history.\n\n## Completion Check\n\nThe record states that staff should disable the account and retain its audit history.\n"
+  ],
+  [
+    "access-review-01",
+    "Handle a access review draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a access review draft when it is missing its date.\n\n## Access Review Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "access-review-02",
+    "Handle a access review archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a access review archived copy when it has no owner.\n\n## Access Review Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "access-review-03",
+    "Handle a access review initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a access review initial request when it lacks a contact.\n\n## Access Review Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "access-review-04",
+    "Handle a access review weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a access review weekly record when it is incomplete.\n\n## Access Review Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "access-review-05",
+    "Handle a access review monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a access review monthly record when it has a duplicate entry.\n\n## Access Review Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "access-review-06",
+    "Handle a access review supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a access review supplier notice when it has an unclear reference.\n\n## Access Review Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "access-review-07",
+    "Handle a access review internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a access review internal handoff when it has no recipient.\n\n## Access Review Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "access-review-08",
+    "Handle a access review review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a access review review note when it has no review date.\n\n## Access Review Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "access-review-09",
+    "Handle a access review return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a access review return request when it has no item identifier.\n\n## Access Review Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "access-review-10",
+    "Handle a access review signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a access review signed form when it has an unreadable signature.\n\n## Access Review Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "access-review-11",
+    "Handle a access review schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a access review schedule when it contains overlapping slots.\n\n## Access Review Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "access-review-12",
+    "Handle a access review status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a access review status report when it has an unexplained delay.\n\n## Access Review Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "access-review-13",
+    "Handle a access review delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a access review delivery note when it has an incorrect quantity.\n\n## Access Review Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "access-review-14",
+    "Handle a access review contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a access review contact list when it contains an obsolete address.\n\n## Access Review Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "access-review-15",
+    "Handle a access review handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a access review handover checklist when it has an unchecked item.\n\n## Access Review Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "access-review-16",
+    "Handle a access review service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a access review service request when it has no priority.\n\n## Access Review Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "access-review-17",
+    "Handle a access review inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a access review inspection record when it has no inspector name.\n\n## Access Review Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "access-review-18",
+    "Handle a access review change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a access review change request when it has no rationale.\n\n## Access Review Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "access-review-19",
+    "Handle a access review expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a access review expense receipt when it has no currency.\n\n## Access Review Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "access-review-20",
+    "Handle a access review training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a access review training record when it has no completion date.\n\n## Access Review Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "access-review-21",
+    "Handle a access review stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a access review stock count when it differs from the ledger.\n\n## Access Review Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "invoice-control",
+    "Handle a invoice with a purchase order when the invoice total exceeds the order by more than 5 percent.",
+    "## Use When\n\nUse this procedure for a invoice with a purchase order when the invoice total exceeds the order by more than 5 percent.\n\n## Invoice Matching Procedure\n\n1. Confirm that the invoice total exceeds the order by more than 5 percent.\n2. Hold payment and ask the buyer to approve the difference.\n\n## Completion Check\n\nThe record states that staff should hold payment and ask the buyer to approve the difference.\n"
+  ],
+  [
+    "invoice-control-01",
+    "Handle a invoice matching draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a invoice matching draft when it is missing its date.\n\n## Invoice Matching Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "invoice-control-02",
+    "Handle a invoice matching archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a invoice matching archived copy when it has no owner.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "invoice-control-03",
+    "Handle a invoice matching initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a invoice matching initial request when it lacks a contact.\n\n## Invoice Matching Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "invoice-control-04",
+    "Handle a invoice matching weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a invoice matching weekly record when it is incomplete.\n\n## Invoice Matching Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "invoice-control-05",
+    "Handle a invoice matching monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a invoice matching monthly record when it has a duplicate entry.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "invoice-control-06",
+    "Handle a invoice matching supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a invoice matching supplier notice when it has an unclear reference.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "invoice-control-07",
+    "Handle a invoice matching internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a invoice matching internal handoff when it has no recipient.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "invoice-control-08",
+    "Handle a invoice matching review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a invoice matching review note when it has no review date.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "invoice-control-09",
+    "Handle a invoice matching return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a invoice matching return request when it has no item identifier.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "invoice-control-10",
+    "Handle a invoice matching signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a invoice matching signed form when it has an unreadable signature.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "invoice-control-11",
+    "Handle a invoice matching schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a invoice matching schedule when it contains overlapping slots.\n\n## Invoice Matching Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "invoice-control-12",
+    "Handle a invoice matching status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a invoice matching status report when it has an unexplained delay.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "invoice-control-13",
+    "Handle a invoice matching delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a invoice matching delivery note when it has an incorrect quantity.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "invoice-control-14",
+    "Handle a invoice matching contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a invoice matching contact list when it contains an obsolete address.\n\n## Invoice Matching Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "invoice-control-15",
+    "Handle a invoice matching handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a invoice matching handover checklist when it has an unchecked item.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "invoice-control-16",
+    "Handle a invoice matching service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a invoice matching service request when it has no priority.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "invoice-control-17",
+    "Handle a invoice matching inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a invoice matching inspection record when it has no inspector name.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "invoice-control-18",
+    "Handle a invoice matching change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a invoice matching change request when it has no rationale.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "invoice-control-19",
+    "Handle a invoice matching expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a invoice matching expense receipt when it has no currency.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "invoice-control-20",
+    "Handle a invoice matching training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a invoice matching training record when it has no completion date.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "invoice-control-21",
+    "Handle a invoice matching stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a invoice matching stock count when it differs from the ledger.\n\n## Invoice Matching Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "incident-triage",
+    "Handle a customer data export sent to the wrong recipient when the recipient is outside the organization.",
+    "## Use When\n\nUse this procedure for a customer data export sent to the wrong recipient when the recipient is outside the organization.\n\n## Incident Triage Procedure\n\n1. Confirm that the recipient is outside the organization.\n2. Contain access and notify the privacy lead immediately.\n\n## Completion Check\n\nThe record states that staff should contain access and notify the privacy lead immediately.\n"
+  ],
+  [
+    "incident-triage-01",
+    "Handle a incident triage draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a incident triage draft when it is missing its date.\n\n## Incident Triage Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "incident-triage-02",
+    "Handle a incident triage archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a incident triage archived copy when it has no owner.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "incident-triage-03",
+    "Handle a incident triage initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a incident triage initial request when it lacks a contact.\n\n## Incident Triage Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "incident-triage-04",
+    "Handle a incident triage weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a incident triage weekly record when it is incomplete.\n\n## Incident Triage Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "incident-triage-05",
+    "Handle a incident triage monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a incident triage monthly record when it has a duplicate entry.\n\n## Incident Triage Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "incident-triage-06",
+    "Handle a incident triage supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a incident triage supplier notice when it has an unclear reference.\n\n## Incident Triage Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "incident-triage-07",
+    "Handle a incident triage internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a incident triage internal handoff when it has no recipient.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "incident-triage-08",
+    "Handle a incident triage review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a incident triage review note when it has no review date.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "incident-triage-09",
+    "Handle a incident triage return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a incident triage return request when it has no item identifier.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "incident-triage-10",
+    "Handle a incident triage signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a incident triage signed form when it has an unreadable signature.\n\n## Incident Triage Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "incident-triage-11",
+    "Handle a incident triage schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a incident triage schedule when it contains overlapping slots.\n\n## Incident Triage Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "incident-triage-12",
+    "Handle a incident triage status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a incident triage status report when it has an unexplained delay.\n\n## Incident Triage Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "incident-triage-13",
+    "Handle a incident triage delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a incident triage delivery note when it has an incorrect quantity.\n\n## Incident Triage Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "incident-triage-14",
+    "Handle a incident triage contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a incident triage contact list when it contains an obsolete address.\n\n## Incident Triage Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "incident-triage-15",
+    "Handle a incident triage handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a incident triage handover checklist when it has an unchecked item.\n\n## Incident Triage Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "incident-triage-16",
+    "Handle a incident triage service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a incident triage service request when it has no priority.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "incident-triage-17",
+    "Handle a incident triage inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a incident triage inspection record when it has no inspector name.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "incident-triage-18",
+    "Handle a incident triage change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a incident triage change request when it has no rationale.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "incident-triage-19",
+    "Handle a incident triage expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a incident triage expense receipt when it has no currency.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "incident-triage-20",
+    "Handle a incident triage training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a incident triage training record when it has no completion date.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "incident-triage-21",
+    "Handle a incident triage stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a incident triage stock count when it differs from the ledger.\n\n## Incident Triage Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "backup-check",
+    "Handle a daily database backup when the restore verification fails.",
+    "## Use When\n\nUse this procedure for a daily database backup when the restore verification fails.\n\n## Backup Verification Procedure\n\n1. Confirm that the restore verification fails.\n2. Mark the backup unverified and open a restore investigation.\n\n## Completion Check\n\nThe record states that staff should mark the backup unverified and open a restore investigation.\n"
+  ],
+  [
+    "backup-check-01",
+    "Handle a backup verification draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a backup verification draft when it is missing its date.\n\n## Backup Verification Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "backup-check-02",
+    "Handle a backup verification archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a backup verification archived copy when it has no owner.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "backup-check-03",
+    "Handle a backup verification initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a backup verification initial request when it lacks a contact.\n\n## Backup Verification Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "backup-check-04",
+    "Handle a backup verification weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a backup verification weekly record when it is incomplete.\n\n## Backup Verification Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "backup-check-05",
+    "Handle a backup verification monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a backup verification monthly record when it has a duplicate entry.\n\n## Backup Verification Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "backup-check-06",
+    "Handle a backup verification supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a backup verification supplier notice when it has an unclear reference.\n\n## Backup Verification Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "backup-check-07",
+    "Handle a backup verification internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a backup verification internal handoff when it has no recipient.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "backup-check-08",
+    "Handle a backup verification review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a backup verification review note when it has no review date.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "backup-check-09",
+    "Handle a backup verification return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a backup verification return request when it has no item identifier.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "backup-check-10",
+    "Handle a backup verification signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a backup verification signed form when it has an unreadable signature.\n\n## Backup Verification Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "backup-check-11",
+    "Handle a backup verification schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a backup verification schedule when it contains overlapping slots.\n\n## Backup Verification Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "backup-check-12",
+    "Handle a backup verification status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a backup verification status report when it has an unexplained delay.\n\n## Backup Verification Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "backup-check-13",
+    "Handle a backup verification delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a backup verification delivery note when it has an incorrect quantity.\n\n## Backup Verification Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "backup-check-14",
+    "Handle a backup verification contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a backup verification contact list when it contains an obsolete address.\n\n## Backup Verification Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "backup-check-15",
+    "Handle a backup verification handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a backup verification handover checklist when it has an unchecked item.\n\n## Backup Verification Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "backup-check-16",
+    "Handle a backup verification service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a backup verification service request when it has no priority.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "backup-check-17",
+    "Handle a backup verification inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a backup verification inspection record when it has no inspector name.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "backup-check-18",
+    "Handle a backup verification change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a backup verification change request when it has no rationale.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "backup-check-19",
+    "Handle a backup verification expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a backup verification expense receipt when it has no currency.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "backup-check-20",
+    "Handle a backup verification training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a backup verification training record when it has no completion date.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "backup-check-21",
+    "Handle a backup verification stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a backup verification stock count when it differs from the ledger.\n\n## Backup Verification Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "event-access",
+    "Handle a public event entrance when a visitor requests a step-free route.",
+    "## Use When\n\nUse this procedure for a public event entrance when a visitor requests a step-free route.\n\n## Event Accessibility Procedure\n\n1. Confirm that a visitor requests a step-free route.\n2. Direct the visitor to the east entrance and offer staff assistance.\n\n## Completion Check\n\nThe record states that staff should direct the visitor to the east entrance and offer staff assistance.\n"
+  ],
+  [
+    "event-access-01",
+    "Handle a event accessibility draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a event accessibility draft when it is missing its date.\n\n## Event Accessibility Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "event-access-02",
+    "Handle a event accessibility archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a event accessibility archived copy when it has no owner.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "event-access-03",
+    "Handle a event accessibility initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a event accessibility initial request when it lacks a contact.\n\n## Event Accessibility Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "event-access-04",
+    "Handle a event accessibility weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a event accessibility weekly record when it is incomplete.\n\n## Event Accessibility Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "event-access-05",
+    "Handle a event accessibility monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a event accessibility monthly record when it has a duplicate entry.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "event-access-06",
+    "Handle a event accessibility supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a event accessibility supplier notice when it has an unclear reference.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "event-access-07",
+    "Handle a event accessibility internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a event accessibility internal handoff when it has no recipient.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "event-access-08",
+    "Handle a event accessibility review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a event accessibility review note when it has no review date.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "event-access-09",
+    "Handle a event accessibility return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a event accessibility return request when it has no item identifier.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "event-access-10",
+    "Handle a event accessibility signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a event accessibility signed form when it has an unreadable signature.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "event-access-11",
+    "Handle a event accessibility schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a event accessibility schedule when it contains overlapping slots.\n\n## Event Accessibility Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "event-access-12",
+    "Handle a event accessibility status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a event accessibility status report when it has an unexplained delay.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "event-access-13",
+    "Handle a event accessibility delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a event accessibility delivery note when it has an incorrect quantity.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "event-access-14",
+    "Handle a event accessibility contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a event accessibility contact list when it contains an obsolete address.\n\n## Event Accessibility Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "event-access-15",
+    "Handle a event accessibility handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a event accessibility handover checklist when it has an unchecked item.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "event-access-16",
+    "Handle a event accessibility service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a event accessibility service request when it has no priority.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "event-access-17",
+    "Handle a event accessibility inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a event accessibility inspection record when it has no inspector name.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "event-access-18",
+    "Handle a event accessibility change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a event accessibility change request when it has no rationale.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "event-access-19",
+    "Handle a event accessibility expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a event accessibility expense receipt when it has no currency.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "event-access-20",
+    "Handle a event accessibility training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a event accessibility training record when it has no completion date.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "event-access-21",
+    "Handle a event accessibility stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a event accessibility stock count when it differs from the ledger.\n\n## Event Accessibility Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "research-consent",
+    "Handle a interview recording for a study when a participant withdraws consent.",
+    "## Use When\n\nUse this procedure for a interview recording for a study when a participant withdraws consent.\n\n## Research Consent Procedure\n\n1. Confirm that a participant withdraws consent.\n2. Stop using the recording and notify the study lead.\n\n## Completion Check\n\nThe record states that staff should stop using the recording and notify the study lead.\n"
+  ],
+  [
+    "research-consent-01",
+    "Handle a research consent draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a research consent draft when it is missing its date.\n\n## Research Consent Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "research-consent-02",
+    "Handle a research consent archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a research consent archived copy when it has no owner.\n\n## Research Consent Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "research-consent-03",
+    "Handle a research consent initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a research consent initial request when it lacks a contact.\n\n## Research Consent Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "research-consent-04",
+    "Handle a research consent weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a research consent weekly record when it is incomplete.\n\n## Research Consent Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "research-consent-05",
+    "Handle a research consent monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a research consent monthly record when it has a duplicate entry.\n\n## Research Consent Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "research-consent-06",
+    "Handle a research consent supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a research consent supplier notice when it has an unclear reference.\n\n## Research Consent Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "research-consent-07",
+    "Handle a research consent internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a research consent internal handoff when it has no recipient.\n\n## Research Consent Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "research-consent-08",
+    "Handle a research consent review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a research consent review note when it has no review date.\n\n## Research Consent Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "research-consent-09",
+    "Handle a research consent return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a research consent return request when it has no item identifier.\n\n## Research Consent Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "research-consent-10",
+    "Handle a research consent signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a research consent signed form when it has an unreadable signature.\n\n## Research Consent Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "research-consent-11",
+    "Handle a research consent schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a research consent schedule when it contains overlapping slots.\n\n## Research Consent Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "research-consent-12",
+    "Handle a research consent status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a research consent status report when it has an unexplained delay.\n\n## Research Consent Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "research-consent-13",
+    "Handle a research consent delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a research consent delivery note when it has an incorrect quantity.\n\n## Research Consent Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "research-consent-14",
+    "Handle a research consent contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a research consent contact list when it contains an obsolete address.\n\n## Research Consent Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "research-consent-15",
+    "Handle a research consent handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a research consent handover checklist when it has an unchecked item.\n\n## Research Consent Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "research-consent-16",
+    "Handle a research consent service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a research consent service request when it has no priority.\n\n## Research Consent Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "research-consent-17",
+    "Handle a research consent inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a research consent inspection record when it has no inspector name.\n\n## Research Consent Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "research-consent-18",
+    "Handle a research consent change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a research consent change request when it has no rationale.\n\n## Research Consent Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "research-consent-19",
+    "Handle a research consent expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a research consent expense receipt when it has no currency.\n\n## Research Consent Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "research-consent-20",
+    "Handle a research consent training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a research consent training record when it has no completion date.\n\n## Research Consent Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "research-consent-21",
+    "Handle a research consent stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a research consent stock count when it differs from the ledger.\n\n## Research Consent Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "inventory-receipt",
+    "Handle a warehouse delivery of glassware when a carton is visibly damaged.",
+    "## Use When\n\nUse this procedure for a warehouse delivery of glassware when a carton is visibly damaged.\n\n## Inventory Receipt Procedure\n\n1. Confirm that a carton is visibly damaged.\n2. Photograph the carton and record the damage before accepting it.\n\n## Completion Check\n\nThe record states that staff should photograph the carton and record the damage before accepting it.\n"
+  ],
+  [
+    "inventory-receipt-01",
+    "Handle a inventory receipt draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a inventory receipt draft when it is missing its date.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "inventory-receipt-02",
+    "Handle a inventory receipt archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a inventory receipt archived copy when it has no owner.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "inventory-receipt-03",
+    "Handle a inventory receipt initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a inventory receipt initial request when it lacks a contact.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "inventory-receipt-04",
+    "Handle a inventory receipt weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a inventory receipt weekly record when it is incomplete.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "inventory-receipt-05",
+    "Handle a inventory receipt monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a inventory receipt monthly record when it has a duplicate entry.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "inventory-receipt-06",
+    "Handle a inventory receipt supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a inventory receipt supplier notice when it has an unclear reference.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "inventory-receipt-07",
+    "Handle a inventory receipt internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a inventory receipt internal handoff when it has no recipient.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "inventory-receipt-08",
+    "Handle a inventory receipt review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a inventory receipt review note when it has no review date.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "inventory-receipt-09",
+    "Handle a inventory receipt return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a inventory receipt return request when it has no item identifier.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "inventory-receipt-10",
+    "Handle a inventory receipt signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a inventory receipt signed form when it has an unreadable signature.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "inventory-receipt-11",
+    "Handle a inventory receipt schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a inventory receipt schedule when it contains overlapping slots.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "inventory-receipt-12",
+    "Handle a inventory receipt status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a inventory receipt status report when it has an unexplained delay.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "inventory-receipt-13",
+    "Handle a inventory receipt delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a inventory receipt delivery note when it has an incorrect quantity.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "inventory-receipt-14",
+    "Handle a inventory receipt contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a inventory receipt contact list when it contains an obsolete address.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "inventory-receipt-15",
+    "Handle a inventory receipt handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a inventory receipt handover checklist when it has an unchecked item.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "inventory-receipt-16",
+    "Handle a inventory receipt service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a inventory receipt service request when it has no priority.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "inventory-receipt-17",
+    "Handle a inventory receipt inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a inventory receipt inspection record when it has no inspector name.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "inventory-receipt-18",
+    "Handle a inventory receipt change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a inventory receipt change request when it has no rationale.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "inventory-receipt-19",
+    "Handle a inventory receipt expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a inventory receipt expense receipt when it has no currency.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "inventory-receipt-20",
+    "Handle a inventory receipt training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a inventory receipt training record when it has no completion date.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "inventory-receipt-21",
+    "Handle a inventory receipt stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a inventory receipt stock count when it differs from the ledger.\n\n## Inventory Receipt Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "meeting-notes",
+    "Handle a meeting decision with no named owner when the decision needs follow-up.",
+    "## Use When\n\nUse this procedure for a meeting decision with no named owner when the decision needs follow-up.\n\n## Meeting Documentation Procedure\n\n1. Confirm that the decision needs follow-up.\n2. Mark the owner as unassigned and request an owner from the chair.\n\n## Completion Check\n\nThe record states that staff should mark the owner as unassigned and request an owner from the chair.\n"
+  ],
+  [
+    "meeting-notes-01",
+    "Handle a meeting documentation draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a meeting documentation draft when it is missing its date.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "meeting-notes-02",
+    "Handle a meeting documentation archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a meeting documentation archived copy when it has no owner.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "meeting-notes-03",
+    "Handle a meeting documentation initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a meeting documentation initial request when it lacks a contact.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "meeting-notes-04",
+    "Handle a meeting documentation weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a meeting documentation weekly record when it is incomplete.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "meeting-notes-05",
+    "Handle a meeting documentation monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a meeting documentation monthly record when it has a duplicate entry.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "meeting-notes-06",
+    "Handle a meeting documentation supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a meeting documentation supplier notice when it has an unclear reference.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "meeting-notes-07",
+    "Handle a meeting documentation internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a meeting documentation internal handoff when it has no recipient.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "meeting-notes-08",
+    "Handle a meeting documentation review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a meeting documentation review note when it has no review date.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "meeting-notes-09",
+    "Handle a meeting documentation return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a meeting documentation return request when it has no item identifier.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "meeting-notes-10",
+    "Handle a meeting documentation signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a meeting documentation signed form when it has an unreadable signature.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "meeting-notes-11",
+    "Handle a meeting documentation schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a meeting documentation schedule when it contains overlapping slots.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "meeting-notes-12",
+    "Handle a meeting documentation status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a meeting documentation status report when it has an unexplained delay.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "meeting-notes-13",
+    "Handle a meeting documentation delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a meeting documentation delivery note when it has an incorrect quantity.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "meeting-notes-14",
+    "Handle a meeting documentation contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a meeting documentation contact list when it contains an obsolete address.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "meeting-notes-15",
+    "Handle a meeting documentation handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a meeting documentation handover checklist when it has an unchecked item.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "meeting-notes-16",
+    "Handle a meeting documentation service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a meeting documentation service request when it has no priority.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "meeting-notes-17",
+    "Handle a meeting documentation inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a meeting documentation inspection record when it has no inspector name.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "meeting-notes-18",
+    "Handle a meeting documentation change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a meeting documentation change request when it has no rationale.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "meeting-notes-19",
+    "Handle a meeting documentation expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a meeting documentation expense receipt when it has no currency.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "meeting-notes-20",
+    "Handle a meeting documentation training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a meeting documentation training record when it has no completion date.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "meeting-notes-21",
+    "Handle a meeting documentation stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a meeting documentation stock count when it differs from the ledger.\n\n## Meeting Documentation Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "support-routing",
+    "Handle a customer reports a duplicate card charge when both charges are settled.",
+    "## Use When\n\nUse this procedure for a customer reports a duplicate card charge when both charges are settled.\n\n## Support Routing Procedure\n\n1. Confirm that both charges are settled.\n2. Route the case to billing with both transaction dates.\n\n## Completion Check\n\nThe record states that staff should route the case to billing with both transaction dates.\n"
+  ],
+  [
+    "support-routing-01",
+    "Handle a support routing draft when it is missing its date.",
+    "## Use When\n\nUse this procedure for a support routing draft when it is missing its date.\n\n## Support Routing Procedure\n\n1. Confirm that it is missing its date.\n2. Request a dated replacement.\n\n## Completion Check\n\nThe record states that staff should request a dated replacement.\n"
+  ],
+  [
+    "support-routing-02",
+    "Handle a support routing archived copy when it has no owner.",
+    "## Use When\n\nUse this procedure for a support routing archived copy when it has no owner.\n\n## Support Routing Procedure\n\n1. Confirm that it has no owner.\n2. Record the owner as unknown.\n\n## Completion Check\n\nThe record states that staff should record the owner as unknown.\n"
+  ],
+  [
+    "support-routing-03",
+    "Handle a support routing initial request when it lacks a contact.",
+    "## Use When\n\nUse this procedure for a support routing initial request when it lacks a contact.\n\n## Support Routing Procedure\n\n1. Confirm that it lacks a contact.\n2. Ask for a contact.\n\n## Completion Check\n\nThe record states that staff should ask for a contact.\n"
+  ],
+  [
+    "support-routing-04",
+    "Handle a support routing weekly record when it is incomplete.",
+    "## Use When\n\nUse this procedure for a support routing weekly record when it is incomplete.\n\n## Support Routing Procedure\n\n1. Confirm that it is incomplete.\n2. Flag the missing fields.\n\n## Completion Check\n\nThe record states that staff should flag the missing fields.\n"
+  ],
+  [
+    "support-routing-05",
+    "Handle a support routing monthly record when it has a duplicate entry.",
+    "## Use When\n\nUse this procedure for a support routing monthly record when it has a duplicate entry.\n\n## Support Routing Procedure\n\n1. Confirm that it has a duplicate entry.\n2. Mark the duplicate for review.\n\n## Completion Check\n\nThe record states that staff should mark the duplicate for review.\n"
+  ],
+  [
+    "support-routing-06",
+    "Handle a support routing supplier notice when it has an unclear reference.",
+    "## Use When\n\nUse this procedure for a support routing supplier notice when it has an unclear reference.\n\n## Support Routing Procedure\n\n1. Confirm that it has an unclear reference.\n2. Request the reference number.\n\n## Completion Check\n\nThe record states that staff should request the reference number.\n"
+  ],
+  [
+    "support-routing-07",
+    "Handle a support routing internal handoff when it has no recipient.",
+    "## Use When\n\nUse this procedure for a support routing internal handoff when it has no recipient.\n\n## Support Routing Procedure\n\n1. Confirm that it has no recipient.\n2. Ask the sender to identify the recipient.\n\n## Completion Check\n\nThe record states that staff should ask the sender to identify the recipient.\n"
+  ],
+  [
+    "support-routing-08",
+    "Handle a support routing review note when it has no review date.",
+    "## Use When\n\nUse this procedure for a support routing review note when it has no review date.\n\n## Support Routing Procedure\n\n1. Confirm that it has no review date.\n2. Add the review date.\n\n## Completion Check\n\nThe record states that staff should add the review date.\n"
+  ],
+  [
+    "support-routing-09",
+    "Handle a support routing return request when it has no item identifier.",
+    "## Use When\n\nUse this procedure for a support routing return request when it has no item identifier.\n\n## Support Routing Procedure\n\n1. Confirm that it has no item identifier.\n2. Ask for the item identifier.\n\n## Completion Check\n\nThe record states that staff should ask for the item identifier.\n"
+  ],
+  [
+    "support-routing-10",
+    "Handle a support routing signed form when it has an unreadable signature.",
+    "## Use When\n\nUse this procedure for a support routing signed form when it has an unreadable signature.\n\n## Support Routing Procedure\n\n1. Confirm that it has an unreadable signature.\n2. Request a legible copy.\n\n## Completion Check\n\nThe record states that staff should request a legible copy.\n"
+  ],
+  [
+    "support-routing-11",
+    "Handle a support routing schedule when it contains overlapping slots.",
+    "## Use When\n\nUse this procedure for a support routing schedule when it contains overlapping slots.\n\n## Support Routing Procedure\n\n1. Confirm that it contains overlapping slots.\n2. Flag the overlap to the coordinator.\n\n## Completion Check\n\nThe record states that staff should flag the overlap to the coordinator.\n"
+  ],
+  [
+    "support-routing-12",
+    "Handle a support routing status report when it has an unexplained delay.",
+    "## Use When\n\nUse this procedure for a support routing status report when it has an unexplained delay.\n\n## Support Routing Procedure\n\n1. Confirm that it has an unexplained delay.\n2. Ask the owner for a revised date.\n\n## Completion Check\n\nThe record states that staff should ask the owner for a revised date.\n"
+  ],
+  [
+    "support-routing-13",
+    "Handle a support routing delivery note when it has an incorrect quantity.",
+    "## Use When\n\nUse this procedure for a support routing delivery note when it has an incorrect quantity.\n\n## Support Routing Procedure\n\n1. Confirm that it has an incorrect quantity.\n2. Record the discrepancy.\n\n## Completion Check\n\nThe record states that staff should record the discrepancy.\n"
+  ],
+  [
+    "support-routing-14",
+    "Handle a support routing contact list when it contains an obsolete address.",
+    "## Use When\n\nUse this procedure for a support routing contact list when it contains an obsolete address.\n\n## Support Routing Procedure\n\n1. Confirm that it contains an obsolete address.\n2. Mark the address for confirmation.\n\n## Completion Check\n\nThe record states that staff should mark the address for confirmation.\n"
+  ],
+  [
+    "support-routing-15",
+    "Handle a support routing handover checklist when it has an unchecked item.",
+    "## Use When\n\nUse this procedure for a support routing handover checklist when it has an unchecked item.\n\n## Support Routing Procedure\n\n1. Confirm that it has an unchecked item.\n2. Ask the owner to resolve the item.\n\n## Completion Check\n\nThe record states that staff should ask the owner to resolve the item.\n"
+  ],
+  [
+    "support-routing-16",
+    "Handle a support routing service request when it has no priority.",
+    "## Use When\n\nUse this procedure for a support routing service request when it has no priority.\n\n## Support Routing Procedure\n\n1. Confirm that it has no priority.\n2. Ask the requester for its deadline.\n\n## Completion Check\n\nThe record states that staff should ask the requester for its deadline.\n"
+  ],
+  [
+    "support-routing-17",
+    "Handle a support routing inspection record when it has no inspector name.",
+    "## Use When\n\nUse this procedure for a support routing inspection record when it has no inspector name.\n\n## Support Routing Procedure\n\n1. Confirm that it has no inspector name.\n2. Request the inspector name.\n\n## Completion Check\n\nThe record states that staff should request the inspector name.\n"
+  ],
+  [
+    "support-routing-18",
+    "Handle a support routing change request when it has no rationale.",
+    "## Use When\n\nUse this procedure for a support routing change request when it has no rationale.\n\n## Support Routing Procedure\n\n1. Confirm that it has no rationale.\n2. Ask for the rationale.\n\n## Completion Check\n\nThe record states that staff should ask for the rationale.\n"
+  ],
+  [
+    "support-routing-19",
+    "Handle a support routing expense receipt when it has no currency.",
+    "## Use When\n\nUse this procedure for a support routing expense receipt when it has no currency.\n\n## Support Routing Procedure\n\n1. Confirm that it has no currency.\n2. Request the currency.\n\n## Completion Check\n\nThe record states that staff should request the currency.\n"
+  ],
+  [
+    "support-routing-20",
+    "Handle a support routing training record when it has no completion date.",
+    "## Use When\n\nUse this procedure for a support routing training record when it has no completion date.\n\n## Support Routing Procedure\n\n1. Confirm that it has no completion date.\n2. Ask for the completion date.\n\n## Completion Check\n\nThe record states that staff should ask for the completion date.\n"
+  ],
+  [
+    "support-routing-21",
+    "Handle a support routing stock count when it differs from the ledger.",
+    "## Use When\n\nUse this procedure for a support routing stock count when it differs from the ledger.\n\n## Support Routing Procedure\n\n1. Confirm that it differs from the ledger.\n2. Record both counts.\n\n## Completion Check\n\nThe record states that staff should record both counts.\n"
+  ],
+  [
+    "cold-chain-22",
+    "Handle a cold-chain receiving approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a cold-chain receiving approval record when it has no approver.\n\n## Cold-Chain Receiving Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ],
+  [
+    "access-review-22",
+    "Handle a access review approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a access review approval record when it has no approver.\n\n## Access Review Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ],
+  [
+    "invoice-control-22",
+    "Handle a invoice matching approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a invoice matching approval record when it has no approver.\n\n## Invoice Matching Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ],
+  [
+    "incident-triage-22",
+    "Handle a incident triage approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a incident triage approval record when it has no approver.\n\n## Incident Triage Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ],
+  [
+    "backup-check-22",
+    "Handle a backup verification approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a backup verification approval record when it has no approver.\n\n## Backup Verification Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ],
+  [
+    "event-access-22",
+    "Handle a event accessibility approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a event accessibility approval record when it has no approver.\n\n## Event Accessibility Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ],
+  [
+    "research-consent-22",
+    "Handle a research consent approval record when it has no approver.",
+    "## Use When\n\nUse this procedure for a research consent approval record when it has no approver.\n\n## Research Consent Procedure\n\n1. Confirm that it has no approver.\n2. Request an approver.\n\n## Completion Check\n\nThe record states that staff should request an approver.\n"
+  ]
+]

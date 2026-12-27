@@ -201,6 +201,7 @@ test("short preloads keep procedure and tell the agent how to obtain companion h
               action: "hint",
               why: rotate ? "preload_reference" : "preload",
               selection_only: true,
+              preserve_steps: true,
               skill: "synthetic",
               handle,
             }
@@ -226,6 +227,7 @@ test("short preloads keep procedure and tell the agent how to obtain companion h
     );
     assert.deepEqual(typeof result, "object");
     assert.match(JSON.stringify(result), /procedure/);
+    assert.match(JSON.stringify(result), /who acts/);
     assert.match(JSON.stringify(result), /companion file handles call vault_load/);
     assert.match(JSON.stringify(result), /v:0123456789abcdef01234567/);
     assert.doesNotMatch(JSON.stringify(result), /no search or load needed/i);

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { version as releaseVersion } from "../version.js";
 import { categoryIds, renderDigest, unclassified } from "./categories.js";
-import { getSkill, listSkills, modernProtocol, readSkillResource, serverDiscover, versionKey } from "./mcp-skills.js";
+import { freshness, getSkill, listSkills, modernProtocol, readSkillResource, serverDiscover, versionKey } from "./mcp-skills.js";
 import { maxSkillNameChars, shortcutName } from "./skill-name.js";
 import { everything, OwnerVault, vaultLabel, vaultSchema, type Allow, type VaultSkill } from "./skills.js";
 
@@ -132,15 +133,18 @@ async function handleModern(row: { id?: unknown; method?: unknown; params?: unkn
     await vault.refresh();
     return rpc(row.id, {
       supportedVersions: allProtocols, ...serverDiscover,
-      _meta: { "io.modelcontextprotocol/serverInfo": { name: "theangry-skills-gateway", version: "0.1.0" } },
+      _meta: { "io.modelcontextprotocol/serverInfo": { name: "theangry-skills-gateway", version: releaseVersion } },
       instructions: instructionsFor(vault, allow),
     });
   }
   const skills = { vault, allow, hot: options.hot ?? [], fresh: options.fresh ?? [], onRead: (skill: VaultSkill, op: "load" | "read_resource") => onUse?.({ op, folder: skill.folder, hash: skill.hash }) };
   if (row.method === "skills/list") { await vault.refresh(); return reply(await listSkills(skills)); }
   if (row.method === "skills/get") { await vault.refresh(); return reply(await getSkill(skills, params.uri)); }
+  if (row.method === "resources/list") return rpc(row.id, { resources: [], ...freshness });
+  if (row.method === "resources/templates/list") return rpc(row.id, { resourceTemplates: [], ...freshness });
   if (row.method === "resources/read") { await vault.refresh(); return reply(await readSkillResource(skills, params.uri)); }
-  if (row.method === "tools/list" || row.method === "tools/call" || row.method === libraryMethod) {
+  if (row.method === "tools/list") return rpc(row.id, { tools: vaultTools, ...freshness });
+  if (row.method === "tools/call" || row.method === libraryMethod) {
     // the same tools as before; only the version marker in _meta is new, and the tools never read it
     return handleVaultMcp({ jsonrpc: "2.0", id: row.id, method: row.method, params: withoutVersion(params) }, vault, onUse, options);
   }
@@ -175,7 +179,7 @@ export async function handleVaultMcp(message: unknown, vault: OwnerVault, onUse?
     return rpc(row.id, {
       protocolVersion: typeof asked === "string" && supportedProtocols.includes(asked) ? asked : supportedProtocols.at(-1),
       capabilities: { tools: {} },
-      serverInfo: { name: "theangry-skills-gateway", version: "0.1.0" },
+      serverInfo: { name: "theangry-skills-gateway", version: releaseVersion },
       instructions: instructionsFor(vault, allow),
     });
   }
