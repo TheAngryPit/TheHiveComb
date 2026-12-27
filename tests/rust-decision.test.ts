@@ -69,7 +69,9 @@ test('cache preserves the exact expiry timestamp and isolates routing instances'
   const routing = new PreloadRouting(() => now);
   const decision = { skill: null, why: 'no_fit' as const, p_fit: 0.1, p_pick: 0 };
   routing.put('match', decision, 'test', 60000);
-  assert.deepEqual(routing.get('match'), { decision, model: 'test', until: 60000.125 });
+  assert.deepEqual(routing.get('match'), { decision, model: 'test', rejected: false, until: 60000.125 });
+  routing.put('complete', decision, 'test', 60000, true);
+  assert.equal(routing.get('complete')?.rejected, true);
   assert.equal(new PreloadRouting(() => now).get('match'), undefined);
   now += 60000;
   assert.equal(routing.get('match'), undefined);

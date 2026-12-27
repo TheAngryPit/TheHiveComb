@@ -67,8 +67,18 @@ function situation(text: string, row: SelectiveRow): string | null {
     topic = parts[0];
   }
   if (!topic || compound.test(topic)) return null;
-  const known = new Set([row.description ?? "", ...row.aliases].flatMap(words));
-  return words(topic).every(word => articles.has(word) || known.has(word)) ? topic : null;
+  const phrases = [row.description ?? "", ...row.aliases].map(words);
+  const subject = words(topic);
+  if (directed(subject) || directed(phrases[0]!)) {
+    return phrases.some(phrase => phrase.join(" ") === subject.join(" ")) ? topic : null;
+  }
+  const known = new Set(phrases.flat());
+  return subject.every(word => articles.has(word) || known.has(word)) ? topic : null;
+}
+
+function directed(terms: string[]) {
+  return terms.some(w => /^(from|de|da|do|das|dos|von|vom|aus)$/u.test(w))
+    && terms.some(w => /^(to|into|para|ao|à|até|nach|zu|zum|zur|in)$/u.test(w));
 }
 
 function support(query: string[], row: SelectiveRow): { hits: number; overlaps: number; pairs: number; ordered: number; displaced: boolean; shared: number } {

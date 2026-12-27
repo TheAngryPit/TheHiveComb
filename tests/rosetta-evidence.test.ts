@@ -141,6 +141,9 @@ test('a topic embedded in a different task cannot supply the entire situation', 
 
 test("reversing the participants in a described event is not evidence for advice", () => {
   const cases = [
+    {description:"A transfer from checking to savings failed.", aliases:[], original:"A transfer from checking to savings failed.", reversed:"A transfer to checking from savings failed."},
+    {description:"A transferência de Lisboa para Berlim falhou.", aliases:[], original:"A transferência de Lisboa para Berlim falhou.", reversed:"A transferência para Lisboa de Berlim falhou."},
+    {description:"Eine Überweisung von Hamburg nach Bremen scheiterte.", aliases:[], original:"Eine Überweisung von Hamburg nach Bremen scheiterte.", reversed:"Eine Überweisung nach Hamburg von Bremen scheiterte."},
     {description:"A vendor charged a customer twice.", aliases:["vendor charged customer twice", "charged twice", "vendor charged"], original:"A vendor charged a customer twice.", reversed:"A customer charged a vendor twice."},
     {description:"A landlord notified a tenant late.", aliases:["landlord notified tenant late", "notified late", "landlord notified"], original:"A landlord notified a tenant late.", reversed:"A tenant notified a landlord late."},
   ];

@@ -524,13 +524,16 @@ export class OwnerVault {
     remaining: number;
   } {
     const all = [...this.skills.values()];
-    if (this.rosetta && arithmeticOnly(query)) return { candidates: [], remaining: 0 };
+    const exact = query.trim().toLowerCase();
+    const exactOnly = this.rosetta && arithmeticOnly(query);
     const visible: Array<[number, number | string]> = [];
     for (const [i, skill] of all.entries()) {
+      if (exactOnly && skill.name.toLowerCase() !== exact) continue;
       if (!allow(skill) || (this.rosetta && !skill.modelInvocable)) continue;
       const use = usage?.get(skill.folder) ?? 0;
       visible.push([i, Number.isFinite(use) ? use : String(use)]);
     }
+    if (exactOnly && !visible.length) return { candidates: [], remaining: 0 };
     const put = () => {
       const ordered = all.map((skill, i) => ({skill, i})).sort((a, b) => a.skill.name.localeCompare(b.skill.name));
       const tie = new Map(ordered.map(({i}, rank) => [i, rank]));
@@ -560,7 +563,6 @@ export class OwnerVault {
       const ranked = this.discover(query, allow);
       const scores = new Map(scored.map(({skill, score}) => [skill, score]));
       for (const {skill, score} of ranked) scores.set(skill, (scores.get(skill) ?? 0) + score);
-      const exact = query.trim().toLowerCase();
       for (const [skill, score] of scores) {
         if (skill.name.toLowerCase() === exact) scores.set(skill, Math.max(...scores.values()) + 1);
       }

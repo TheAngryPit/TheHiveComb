@@ -208,6 +208,26 @@ test("incomplete language groups must not claim a revision", () => {
   }
 });
 
+test("exact numeric identifiers stay searchable without routing calculations or exposing restricted skills", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "comb-numeric-"));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  for (const name of ["3-2-1", "24-7", "3-2", "backups"]) {
+    await mkdir(join(dir, name));
+    await writeFile(join(dir, name, "SKILL.md"),
+      `---\nname: ${name}\ndescription: 3-2-1 backup procedure.\ndisable-model-invocation: ${name === "3-2"}\n---\n`);
+  }
+  const vault = new OwnerVault(dir, undefined, undefined, true);
+  await vault.refresh(true);
+  for (const name of ["3-2-1", "24-7"]) {
+    assert.deepEqual(vault.search(name, 10).candidates.map(s => s.name), [name]);
+    assert.deepEqual(vault.search(name, 10, s => s.name !== name).candidates, []);
+    assert.deepEqual(vault.discover(name), []);
+  }
+  for (const q of ["3-2", "What is 3-2-1?", "24 - 7", "3 - 2"]) {
+    assert.deepEqual(vault.search(q, 10).candidates, []);
+  }
+});
+
 test("format-only instructions do not turn simple calculations into skill recommendations", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "comb-arithmetic-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
