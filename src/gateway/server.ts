@@ -488,7 +488,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
             return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: final.why, text: null, model: null, calls: final.why === "arithmetic_only" || final.cached ? 0 : 1, rubric_version: "preload-v4" } });
           }
           if (work.host === "codex" && final.status === "no"
-            && (final.why === "already_seen" || final.why === "already_preloaded" || (final.why === "no_fit" && !final.fastNoFit && work.scanComplete))) {
+            && (final.why === "already_seen" || final.why === "already_preloaded" || (final.why === "no_fit" && final.fastNoFit === undefined))) {
             if (final.why === "no_fit") {
               if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
               remember?.();
