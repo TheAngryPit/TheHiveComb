@@ -227,3 +227,53 @@ test('partial scan skips an otherwise approved selective index', async (t) => {
     assert.equal(env.model.seen.length, 1, 'partial scan must not use the approved selective index');
   });
 });
+
+test('Codex falls back when a fast no-fit decision covers only a focused subset', async (t) => {
+  const flags = ['THEHIVECOMB_ROSETTA', 'THEHIVECOMB_ROSETTA_FAST'] as const;
+  const old = flags.map(name => process.env[name]);
+  t.after(() => flags.forEach((name, i) => { if (old[i] === undefined) delete process.env[name]; else process.env[name] = old[i]; }));
+  flags.forEach(name => { process.env[name] = '1'; });
+  await withGateway({ preload: true, answer: { anyFits: 0.05 }, before: async ({ vault }) => {
+    for (let i = 0; i < 24; i++) {
+      const name = `extra-${i}`;
+      await fs.mkdir(path.join(vault, name));
+      await fs.writeFile(path.join(vault, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${i === 0 ? 'Polish landing page typography and fonts' : i < 10 ? 'Polish landing page layout' : 'Review unrelated documents'}\n---\n# ${name}\n`);
+    }
+  } }, async (env) => {
+    await writePreloadConfig(env.gatewayDir, { keyFile: env.keyFile, baseUrl: env.model.url, progressive: true, shortlist: true, codex: true, reuse: true });
+    const request = { message: 'Polish landing page typography and fonts please', preload: 'auto', session: 'focused' };
+    await env.hint(request, 'codex');
+    const first = env.model.seen.length;
+    assert.ok(Object.keys(env.model.seen[0]!.body.state.skills).length < 26, 'the preload model saw only a subset');
+    assert.ok(first > 1, 'a subset rejection must fall back');
+    await env.hint(request, 'codex');
+    assert.ok(env.model.seen.length > first, 'a repeated subset rejection must also fall back');
+  });
+});
+
+test('Codex reuses a complete rejection but falls back on an incomplete answer', async (t) => {
+  const flags = ['THEHIVECOMB_ROSETTA', 'THEHIVECOMB_ROSETTA_FAST'] as const;
+  const old = flags.map(name => process.env[name]);
+  t.after(() => flags.forEach((name, i) => { if (old[i] === undefined) delete process.env[name]; else process.env[name] = old[i]; }));
+  flags.forEach(name => { process.env[name] = '1'; });
+  for (const incomplete of [false, true]) {
+    await withGateway({ preload: true, answer: { anyFits: 0.05, ...(incomplete ? { drop: ['pick_b'] } : {}) } }, async (env) => {
+      await writePreloadConfig(env.gatewayDir, { keyFile: env.keyFile, baseUrl: env.model.url, progressive: true, codex: true, reuse: true });
+      const request = { message: 'Tell me the weather tomorrow.', preload: 'auto', session: 'rejection' };
+      const first = await env.hint(request, 'codex');
+      const count = env.model.seen.length;
+      if (incomplete) assert.ok(count > 1, 'an incomplete rejection must fall back');
+      else {
+        assert.equal(first.why, 'no_fit');
+        assert.equal(count, 1);
+      }
+      const second = await env.hint(request, 'codex');
+      if (incomplete) assert.ok(env.model.seen.length > count, 'an incomplete rejection must not be reused to suppress fallback');
+      else {
+        assert.equal(second.why, 'no_fit');
+        assert.equal(second.calls, 0);
+        assert.equal(env.model.seen.length, count);
+      }
+    });
+  }
+});

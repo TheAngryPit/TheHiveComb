@@ -151,3 +151,13 @@ test("reversing the participants in a described event is not evidence for advice
     assert.equal(selectiveAdvice(`${item.reversed} What should I do?`,[rank],candidates),false,item.reversed);
   }
 });
+
+test("translated aliases cannot support reversed participants", () => {
+  const candidates = [{folder:"event",name:"event",hash:"abc",description:"A merchant charged a customer twice.",aliases:["händler belastet kunde doppelt", "kunde doppelt belastet", "händler belastet kundin doppelt", "kundin doppelt belastet"]}];
+  const rank = {...indirect,hits:4,rareHits:4,skill:{folder:"event"}};
+  assert.equal(selectiveAdvice("Der Händler belastet die Kundin doppelt. Was ist zu tun?",[rank],candidates),true);
+  assert.equal(selectiveAdvice("Der Kunde belastet den Händler doppelt. Was ist zu tun?",[rank],candidates),false);
+  assert.equal(selectiveAdvice("Die Kundin belastet den Händler doppelt. Was ist zu tun?",[rank],candidates),false);
+  candidates[0]!.aliases.push("kundin belastet händler doppelt");
+  assert.equal(selectiveAdvice("Der Händler belastet die Kundin doppelt. Was ist zu tun?",[rank],candidates),false);
+});

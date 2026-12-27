@@ -73,10 +73,15 @@ function situation(text: string, row: SelectiveRow): string | null {
 
 function support(query: string[], row: SelectiveRow): { hits: number; overlaps: number; pairs: number; ordered: number; displaced: boolean; shared: number } {
   const matches = new Map<string, number>();
-  let pairs = 0;
+  let pairs = 0, strongestAlias = 0, aliasConflict = false;
   const q = new Set(query);
   for (const phrase of new Set(row.aliases)) {
     const common = [...new Set(tokens(phrase))].filter(w => q.has(w));
+    if (common.length >= 3 && common.length >= strongestAlias) {
+      const reversed = common.some((w, i) => i > 0 && query.indexOf(w) < query.indexOf(common[i - 1]!));
+      aliasConflict = reversed || (common.length === strongestAlias && aliasConflict);
+      strongestAlias = common.length;
+    }
     for (const w of common) matches.set(w, (matches.get(w) ?? 0) + 1);
     if (common.length >= 2 && common.some((w,i) => i > 0 && query.indexOf(w) > query.indexOf(common[i-1]!))) pairs++;
   }
@@ -94,7 +99,7 @@ function support(query: string[], row: SelectiveRow): { hits: number; overlaps: 
     overlaps: [...matches].filter(([w,n]) => n >= 2 || description.has(w)).length,
     pairs,
     ordered, shared: inOrder.length,
-    displaced,
+    displaced: displaced || (inOrder.length < 3 && aliasConflict),
   };
 }
 

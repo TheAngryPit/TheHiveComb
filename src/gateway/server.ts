@@ -474,13 +474,15 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
               : { status: "error", reason: "skill_unreadable" };
           await recordPreload(options.gatewayDir, final, { harness: work.harness, message: request.message, ms: Date.now() - started });
           if (selectionOnly && repeated) return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: "already_preloaded", text: null } });
-          if (work.vault.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && final.status === "no"
+          const fast = work.vault.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1";
+          if (fast && final.status === "no"
             && (final.why === "arithmetic_only" || (final.why === "no_fit" && final.definitive))) {
             if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
-            return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: final.why, text: null, model: null, calls: final.why === "arithmetic_only" ? 0 : 1, rubric_version: "preload-v4" } });
+            if (work.host === "codex" && final.why === "no_fit") remember?.();
+            return send(response, 200, { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", action: "quiet", why: final.why, text: null, model: null, calls: final.why === "arithmetic_only" || final.cached ? 0 : 1, rubric_version: "preload-v4" } });
           }
-          if (work.host === "codex" && final.status === "no" && ["no_fit", "already_seen", "already_preloaded"].includes(final.why)
-            && (final.why !== "no_fit" || work.scanComplete)) {
+          if (work.host === "codex" && final.status === "no"
+            && (final.why === "already_seen" || final.why === "already_preloaded" || (final.why === "no_fit" && !fast && work.scanComplete))) {
             if (final.why === "no_fit") {
               if (!await work.stillAuthorized()) return denied(response, 401, "token_required");
               remember?.();

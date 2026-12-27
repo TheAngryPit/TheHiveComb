@@ -279,21 +279,22 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     ? createHash("sha256").update(JSON.stringify([options.scope, config, key, request])).digest("hex") : null;
   const hit = id ? routing?.get(id) : undefined;
   let decision: PreloadDecision;
-  let definitive = false;
+  let rejected = false;
   let model: string;
   if (hit) {
-    ({ decision, model } = hit);
+    ({ decision, model, rejected } = hit);
   } else {
     const asked = await evaluateTypeSafe(request, { key, model: config.model, signal: options.signal, count: options.count, fetchImpl: options.fetchImpl, baseUrl: config.base_url });
     if (asked.status !== "ok") return { status: "error", reason: asked.reason };
     decision = decidePreload(asked.result.answers, new Set(candidates.map(skill => skill.name)));
-    definitive = !!options.rosetta && options.scanComplete === true && !!config.progressive && candidates.length === skills.length && new Set(candidates.map(skill => skill.name)).size === candidates.length && decision.why === "no_fit" && completeRejection(asked.result.answers, candidates);
+    rejected = decision.why === "no_fit" && completeRejection(asked.result.answers, candidates);
     model = asked.result.model;
-    if (options.host === "codex" && message.length < hintMessageChars && decision.why === "no_fit" && id && routing && completeRejection(asked.result.answers, candidates)) {
+    if (options.host === "codex" && message.length < hintMessageChars && rejected && id && routing) {
       const verifiedPinnedModel = codexNoFitLongReuseAllowed(config, asked.result.providerModel);
-      options.stage?.(() => routing.put(id, decision, model, verifiedPinnedModel ? codexNoFitReuseTtlMs : preloadReuseTtlMs));
+      options.stage?.(() => routing.put(id, decision, model, verifiedPinnedModel ? codexNoFitReuseTtlMs : preloadReuseTtlMs, true));
     }
   }
+  const definitive = !!options.rosetta && options.scanComplete === true && !!config.progressive && candidates.length === skills.length && new Set(candidates.map(skill => skill.name)).size === candidates.length && rejected;
   if (decision.skill === null) return { status: "no", ...(definitive ? { definitive: true as const } : {}), ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
   if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", ...(hit ? { cached: true as const } : {}), why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
@@ -424,10 +425,10 @@ export class PreloadRouting {
   constructor(private readonly now: () => number = () => performance.now()) {}
 
   get(id: string) {
-    return this.cache<{ decision: PreloadDecision; model: string; until: number } | null>("cache", { id, now: this.now() }) ?? undefined;
+    return this.cache<{ decision: PreloadDecision; model: string; rejected: boolean; until: number } | null>("cache", { id, now: this.now() }) ?? undefined;
   }
 
-  put(id: string, decision: PreloadDecision, model: string, ttlMs = preloadReuseTtlMs) {
-    this.cache("cache", { id, now: this.now(), ttl: ttlMs, result: { decision, model } });
+  put(id: string, decision: PreloadDecision, model: string, ttlMs = preloadReuseTtlMs, rejected = false) {
+    this.cache("cache", { id, now: this.now(), ttl: ttlMs, result: { decision, model, rejected } });
   }
 }

@@ -51,7 +51,9 @@ fn canonical(w: &str) -> String {
         "escrever" | "schreiben" => "write",
         "sincronizar" | "sincronizacao" | "synchronisieren" => "sync",
         "calendario" | "kalender" => "calendar",
-        "reuniao" | "reunioes" | "besprechung" => "meeting",
+        "meeting" | "meetings" | "reuniao" | "reunioes" | "besprechung" | "besprechungen" => {
+            "meeting"
+        }
         "mensagem" | "mensagens" | "nachricht" | "nachrichten" => "message",
         "imagem" | "imagens" | "bild" | "bilder" => "image",
         "documento" | "documentos" | "dokument" | "dokumente" => "document",
@@ -67,11 +69,12 @@ fn canonical(w: &str) -> String {
         "erro" | "fehler" => "error",
         "corrigir" | "beheben" => "fix",
         "utilizador" | "benutzer" => "user",
-        _ => w,
+        _ => return stem(w),
     };
-    if mapped != w {
-        return mapped.to_owned();
-    }
+    mapped.to_owned()
+}
+
+fn stem(w: &str) -> String {
     if w.len() > 5 && w.ends_with("ies") {
         return format!("{}y", &w[..w.len() - 3]);
     }
@@ -465,6 +468,32 @@ mod tests {
             call(json!({"action":"rank","id":10001,"query":"file","visible":[0]})),
             Value::Null
         );
+    }
+    #[test]
+    fn meeting_terms_match_in_each_direction() {
+        let terms = [
+            "meeting",
+            "meetings",
+            "reunião",
+            "reuniões",
+            "Besprechung",
+            "Besprechungen",
+        ];
+        let entries = terms
+            .iter()
+            .enumerate()
+            .map(|(i, term)| json!({"name":format!("sample-{i}"), "description":term, "body":""}))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            call(json!({"action":"put","id":10030,"entries":entries})),
+            json!(true)
+        );
+        for query in terms {
+            let hits =
+                call(json!({"action":"rank","id":10030,"query":query,"visible":[0,1,2,3,4,5]}));
+            assert_eq!(hits.as_array().unwrap().len(), terms.len(), "{query}");
+        }
+        assert_eq!(call(json!({"action":"drop","id":10030})), json!(true));
     }
     #[test]
     fn excludes_frontmatter_fences_and_negative_text() {
