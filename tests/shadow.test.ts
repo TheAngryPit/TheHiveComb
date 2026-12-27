@@ -78,3 +78,36 @@ test('shadow rejects an unknown harness and reports absent usage without creatin
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test('shadow evidence handles empty and ineligible receipts and selects the earliest duplicate', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'comb-shadow-evidence-'));
+  const store = await UsageStore.openWritable(path.join(root, 'gateway'));
+  const now = 2_000_000_000_000;
+  try {
+    const empty = { receipts: 0, eligible: 0, undelivered: 0, incomplete_revision: 0, missing_run: 0, unfinished_run: 0, duplicate: 0 };
+    assert.deepEqual(store.shadowEvidence(harness, 0, now), { counts: empty, rows: [] });
+    const receipt = (id: number, at: number, run: string | null, delivered = true) => store.recordActivation({
+      host: 'claude', harness, agent: 'main', session: 's', folder: 'alpha-design', revision: revA,
+      revisionStatus: 'complete', run, source: id === 4 ? 'preload' : id % 2 ? 'shortcut' : 'vault_load', delivered, toolCall: null, activation: uuid(id),
+    }, at);
+    receipt(1, now - 100, null, false);
+    assert.deepEqual(store.shadowEvidence(harness, 0, now), { counts: { ...empty, receipts: 1, undelivered: 1 }, rows: [] });
+    receipt(2, now - 2000, 'r');
+    receipt(3, now - 1000, 'r');
+    receipt(4, now - 2000, 'r');
+    store.recordRunFinished({ host: 'claude', harness, agent: 'main', session: 's', run: 'r' }, now);
+    const evidence = store.shadowEvidence(harness, 0, now);
+    assert.deepEqual(evidence.counts, { ...empty, receipts: 4, eligible: 1, undelivered: 1, duplicate: 2 });
+    assert.equal(evidence.rows.length, 1);
+    const row = evidence.rows[0]!;
+    assert.equal(Object.getPrototypeOf(row), null);
+    assert.deepEqual(Object.keys(row).sort(), ['revision', 'runs', 'score', 'skill']);
+    assert.equal(row.skill, 'alpha-design');
+    assert.equal(row.revision, revA);
+    assert.equal(row.runs, 1);
+    assert.ok(Math.abs(row.score - 2 ** (-2000 / (14 * 24 * 60 * 60 * 1000))) < 1e-12);
+  } finally {
+    store.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
