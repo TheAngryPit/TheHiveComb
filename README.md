@@ -38,7 +38,7 @@ Asking an agent to set it up? Give it the [installation guide for agents](docs/i
 
 > Set up TheHiveComb for Hermes in a fresh test profile with the sample vault. Leave automatic suggestions off. Show me what loaded and how to undo setup.
 
-[Rosetta](docs/rosetta.md) adds optional discovery across English, Portuguese and German. Its vocabulary is limited. The experimental Hermes adapter is a separate opt-in for skills Hermes can already see.
+[Rosetta](docs/rosetta.md) adds optional discovery across English, Portuguese and German. Its vocabulary is limited. The separate Hermes pre-roll trial requires one exact, preapproved test message and a skill Hermes can already see.
 
 ## Try it in a real conversation
 

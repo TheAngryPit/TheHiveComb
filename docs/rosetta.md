@@ -36,7 +36,7 @@ A separate, optional local path requires an exact descriptive request and an ope
 
 ### Hermes pilot limits
 
-The adapter in [integrations/hermes](../integrations/hermes/) is opt-in. The gateway must already have an enrolled Hermes client. In a separate CLI profile, the adapter requires `THEHIVECOMB_HERMES_PRELOAD=1`, `THEHIVECOMB_HERMES_MODE=rosetta`, a loopback `THEHIVECOMB_GATEWAY_URL` ending in `/mcp`, and `THEHIVECOMB_TOKEN_FILE` pointing to an owner-only file. Requests can send the first message and eligible metadata to the configured router. For a local-only session leave the adapter off. The pilot only considers short, single-line prose. It skips common privacy requests, code-like syntax and references to Jev, TypeSafe or credentials. Wording alone cannot guarantee privacy. Keep secrets and sensitive content out of the pilot. Check the host model’s own connection separately.
+The adapter in [integrations/hermes](../integrations/hermes/) is an opt-in trial for one preapproved synthetic message. It compares the SHA-256 digest of the exact first message to `THEHIVECOMB_HERMES_TRIAL_SHA256` before reading the catalog or calling the gateway. A different character, missing digest or different turn skips the adapter. Ordinary Hermes and MCP behavior remains available. The approval lasts for this process and also applies to the same first message in a new chat in that process. The gateway must already have an enrolled Hermes client. In a separate CLI profile, the adapter requires `THEHIVECOMB_HERMES_PRELOAD=1`, `THEHIVECOMB_HERMES_MODE=rosetta`, a loopback `THEHIVECOMB_GATEWAY_URL` ending in `/mcp`, and `THEHIVECOMB_TOKEN_FILE` pointing to an owner-only file. Requests can send the first message and eligible metadata to the configured router. For a local-only session leave the adapter off. The pilot only considers short, single-line prose. It skips common privacy requests, code-like syntax and references to Jev, TypeSafe or credentials. Wording alone cannot guarantee privacy. Keep secrets and sensitive content out of the pilot. Check the host model’s own connection separately.
 
 Manual-only skills, disabled entries, uncertain aliases, unsupported platforms and delegated or automated turns defer to the host. The adapter sends eligible names and SHA-256 digests of the local `SKILL.md` files to the loopback gateway. Before selecting a skill, the gateway excludes any procedure with a different name or digest. Hermes checks eligibility again and compares the entire returned procedure with the local file. A file that changes during selection cannot be delivered by the adapter. The final lookup runs Hermes’s own permission and revocation checks. Hermes can refresh its published revocation list in the background when a Hub lock exists. The additional scan reads at most 256 KiB per visible file and 4 MiB of skill text in total, apart from Hermes's own catalog reads. Large or uncertain inputs fall back to native behavior. A preloaded reference does not execute templates, install dependencies, declare a tool call or grant permission to act. A native load may still follow. The adapter depends on installed Hermes catalog helpers and should be rechecked after upgrading Hermes.
 
@@ -81,21 +81,24 @@ Only continue if you want to send the test request and eligible metadata to Type
 "$COMB" v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action show
 ```
 
-Check `preload_configured`. Then launch one CLI session from this shell.
+Check `preload_configured`. Read the sample below before running the command. This approves that exact message for a potentially paid selection call on the first turn. Use a disposable profile with synthetic data only. Do not compute approval from arbitrary incoming messages or save it as a global setting.
 
 ```sh
+sample='Turn these meeting notes into actions. Mina will send the budget by Friday. Someone needs to book a room.'
+approved=$(printf '%s' "$sample" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
+THEHIVECOMB_HERMES_TRIAL_SHA256="$approved" \
 THEHIVECOMB_HERMES_PRELOAD=1 THEHIVECOMB_HERMES_MODE=rosetta \
   THEHIVECOMB_GATEWAY_URL="http://127.0.0.1:$PORT/mcp" "$HERMES_BIN"
 ```
 
-Repeat the natural request as the first message. Check the trial’s local `preload.jsonl` for the decision. A positive decision alone does not prove that the adapter accepted the text or the model followed it. Check the heading and both action items as well. If you cannot observe the delivery, report it as unknown.
+Paste the exact text between the single quotes as the first message. A reworded request is a useful negative control in a second chat. Check the trial’s local `preload.jsonl` for the decision. A positive decision alone does not prove that the adapter accepted the text or the model followed it. Check the heading and both action items as well. If you cannot observe the delivery, report it as unknown.
 
 Exit the session. Disable the plugin and preload **in this trial only**. The plugin and the extra token file remain inside the disposable profile. [Finish the trial cleanup](hermes.md#5-undo-the-trial) to revoke both copies of the token. Delete the trial files after review.
 
 ```sh
 "$HERMES_BIN" plugins disable thehivecomb
 "$COMB" v2 gateway preload --gateway-dir "$GATEWAY_DIR" --json --action off
-unset THEHIVECOMB_TOKEN_FILE THEHIVECOMB_ROSETTA
+unset THEHIVECOMB_TOKEN_FILE THEHIVECOMB_ROSETTA sample approved
 ```
 
 ## When the pilot can skip Jev

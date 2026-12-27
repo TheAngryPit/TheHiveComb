@@ -46,7 +46,8 @@ class DeliveryTest(unittest.TestCase):
                 def read(self, *_): return json.dumps({'result': result}).encode()
             class Opener:
                 def open(self, *args, **kwargs): return Response()
-            env = {'THEHIVECOMB_HERMES_PRELOAD': '1', 'THEHIVECOMB_HERMES_MODE': 'rosetta',
+            env = {'THEHIVECOMB_HERMES_PRELOAD': '1',
+                   'THEHIVECOMB_HERMES_TRIAL_SHA256': plugin.hashlib.sha256(b'help').hexdigest(), 'THEHIVECOMB_HERMES_MODE': 'rosetta',
                    'THEHIVECOMB_GATEWAY_URL': 'http://127.0.0.1:1234/mcp', 'THEHIVECOMB_TOKEN_FILE': str(token)}
             with patch.dict(sys.modules, {'tools': tools, 'tools.context': context, 'tools.skills_tool': skills,
                                           'tools.cronjob_consent': types.SimpleNamespace(turn_user_request=lambda: 'help')}), \

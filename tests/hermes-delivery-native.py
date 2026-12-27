@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
     os.environ.clear()
     os.environ.update(HOME=tmp, HERMES_HOME=tmp, PATH='/usr/bin:/bin',
-                      THEHIVECOMB_HERMES_PRELOAD='1', THEHIVECOMB_HERMES_SELECTIVE='1',
+                      THEHIVECOMB_HERMES_PRELOAD='1', THEHIVECOMB_HERMES_TRIAL_SHA256=hashlib.sha256(b'help').hexdigest(), THEHIVECOMB_HERMES_SELECTIVE='1',
                       THEHIVECOMB_HERMES_MODE='rosetta', THEHIVECOMB_GATEWAY_URL='http://127.0.0.1:1234/mcp')
     root = Path(tmp)
     skill = root / 'skills' / 'sample' / 'SKILL.md'

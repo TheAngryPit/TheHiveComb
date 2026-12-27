@@ -16,14 +16,14 @@ _VETO = re.compile(r"\b(?:no|without|avoid|sem|sin|sans|ohne|kein\w*|nicht|não|
 
 _PROVIDER_OR_CREDENTIAL = re.compile(
     r"jev|type[\W_]*safe|authorization|authorisation|api[\W_]*key|bearer|token|password|passphrase"
-    r"|credentials?|senha|palavra[- ]passe|passwort|secret|private|confidential|vertraulich|privad\w*|confidencial",
+    r"|\b(?:pin|otp|passcode|verification code|one.time code)\b|\d{4,}|credentials?|senha|palavra[- ]passe|passwort|secret|private|confidential|vertraulich|privad\w*|confidencial",
     re.I,
 )
 
 _LOCAL_ONLY = re.compile(
     r"\b(?:local\w*|locais|lokal\w*|on[- ]device|on[- ]premises|keep|stay\w*|remain\w*|nothing|off[- ]device"
     r"|only|(?:on|within|inside) (?:this|my|our)|(?:só|somente|apenas|nada|neste|nesta|ficam?|mantém|manter)"
-    r"|nur|bleib\w*|ausschließlich|auf (?:diesem|meinem)|remote|outbound|online|external|internet|third[- ]party"
+    r"|nur|bleib\w*|ausschließlich|auf (?:diesem|meinem)|remote|outbound|online|external|internet|third[- ]part(?:y|ies)|forwarding"
     r"|egress|upload\w*|cloud|network|provider\w*|rede|extern\w*|netzwerk|no (?:calls?|data|information|content|text|messages?|requests?))\b",
     re.I,
 )
@@ -198,6 +198,14 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
     if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', session_id):
         return None
     if not isinstance(turn_id, str) or not turn_id or not isinstance(user_message, str) or not user_message.strip() or len(user_message) > 4000:
+        return None
+    approved = os.environ.get("THEHIVECOMB_HERMES_TRIAL_SHA256", "")
+    if not re.fullmatch(r"[a-f0-9]{64}", approved):
+        return None
+    try:
+        if not hmac.compare_digest(approved, hashlib.sha256(user_message.encode("utf-8")).hexdigest()):
+            return None
+    except UnicodeError:
         return None
     text = unicodedata.normalize("NFKC", user_message).replace('’', "'")
     if (not _plain_request(text)
