@@ -178,21 +178,22 @@ async function readInside(root: string, target: string, limit: number): Promise<
 async function listResources(root: string, handlePrefix: string): Promise<{ resources: Resource[]; complete: boolean }> {
   const found: Resource[] = [];
   let complete = true;
-  const walk = async (dir: string, depth: number): Promise<void> => {
-    if (depth > maxDepth) { complete = false; return; }
+  const walk = async (dir: string, depth: number): Promise<boolean> => {
+    if (depth > maxDepth) { complete = false; return false; }
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => { complete = false; return []; });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (entry.name.startsWith(".")) continue;
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) { await walk(full, depth + 1); continue; }
+      if (entry.isDirectory()) { if (await walk(full, depth + 1)) return true; continue; }
       if (!entry.isFile()) continue; // symlinks and specials are never served
       const relative = path.relative(root, full);
       if (relative === "SKILL.md") continue;
       const stat = await fs.lstat(full).catch(() => null);
       if (!stat || !stat.isFile()) { complete = false; continue; }
-      if (found.length >= maxResources) { complete = false; continue; }
+      if (found.length >= maxResources) { complete = false; return true; }
       found.push({ handle: `r:${digestOf(`${handlePrefix}\0${relative}`).slice(0, 24)}`, path: relative.split(path.sep).join("/"), size: stat.size });
     }
+    return false;
   };
   await walk(root, 0);
   return { resources: found, complete };
