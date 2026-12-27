@@ -191,6 +191,21 @@ test("descriptive searches distinguish otherwise identical numbered procedures",
   assert.deepEqual(vault.search("unrelated 460", 10).candidates, []);
 });
 
+test("translated searches use the number only within permitted text matches", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "comb-numbered-translation-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const name of ["security-459", "security-460", "finance-460"]) {
+    await mkdir(join(dir, name));
+    await writeFile(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: Office procedures.\n---\n`);
+  }
+  const vault = new OwnerVault(dir, undefined, undefined, true);
+  await vault.refresh(true);
+  for (const query of ["Sicherheit 460", "segurança 460", "security 460"]) {
+    assert.deepEqual(vault.search(query, 10).candidates.map(s => s.name), ["security-460", "security-459"]);
+    assert.deepEqual(vault.search(query, 10, s => s.name !== "security-460").candidates.map(s => s.name), ["security-459"]);
+  }
+});
+
 test("partial scans block indexing before planning any provider calls", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "partial-index-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

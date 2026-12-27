@@ -557,15 +557,16 @@ export class OwnerVault {
     };
     let rows = engine<Array<[number, number | null]> | null>("search", input);
     if (rows === null) { put(); rows = engine<Array<[number, number | null]>>("search", input); }
-    if (freeText && input.words.length && input.words.length < queryTerms.length && rows.length) {
-      const withNumbers = engine<Array<[number, number | null]>>("search", {...input, words: queryTerms});
-      const scores = new Map(withNumbers);
-      rows = rows.map(([i, score]) => [i, scores.get(i) ?? score]);
+    const ranked = this.rosetta ? this.discover(query, allow) : [];
+    if (freeText && input.words.length && input.words.length < queryTerms.length && (rows.length || ranked.length)) {
+      const textMatches = new Set(rows.map(([i]) => all[i]!));
+      for (const { skill } of ranked) textMatches.add(skill);
+      const withNumbers = engine<Array<[number, number | null]>>("search", { ...input, words: queryTerms });
+      rows = withNumbers.filter(([i]) => textMatches.has(all[i]!));
     }
     const scored = rows.map(([i, score]) => ({skill:all[i]!, score:score ?? NaN}));
     if (rows.some(([, score]) => score === null)) scored.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
     if (this.rosetta) {
-      const ranked = this.discover(query, allow);
       const scores = new Map(scored.map(({skill, score}) => [skill, score]));
       for (const {skill, score} of ranked) scores.set(skill, (scores.get(skill) ?? 0) + score);
       for (const [skill, score] of scores) {
