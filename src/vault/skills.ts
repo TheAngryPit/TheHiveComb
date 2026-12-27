@@ -395,12 +395,17 @@ export class OwnerVault {
    */
   async files(skill: VaultSkill, limit = maxResourceBytes): Promise<Array<{ path: string; bytes: Buffer }> | null> {
     const out = [{ path: "SKILL.md", bytes: skill.body }];
+    const complete = await this.consumeResources(skill, limit, (path, bytes) => { out.push({ path, bytes }); });
+    return complete ? out : null;
+  }
+
+  async consumeResources(skill: VaultSkill, limit: number, consume: (path: string, bytes: Buffer) => void): Promise<boolean> {
     for (const resource of skill.resources) {
       const bytes = await readInside(skill.dir, path.join(skill.dir, ...resource.path.split("/")), limit);
-      if (!bytes) return null;
-      out.push({ path: resource.path, bytes });
+      if (!bytes) return false;
+      consume(resource.path, bytes);
     }
-    return out;
+    return true;
   }
 
   async bundleRevision(skill: VaultSkill): Promise<string | null> {
