@@ -264,9 +264,12 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         if (view && view !== "invalid" && view.identities) await vault.refresh(true);
         else await vault.refreshForDecision();
         if (!await stillAuthorized()) return revoked;
-        const effectiveView = () => current.host === "hermes"
-          ? narrowHermesHint(scoped ?? everything, view, vault.all(), vault.scanComplete())
-          : allow;
+        const rosettaRequest = vault.rosetta ? parseHintRequest(carriedParams) : null;
+        const effectiveView = () => {
+          if (current.host !== "hermes") return allow;
+          if (rosettaRequest?.preloadOnly && (!view || view === "invalid" || !view.identities)) return nothing;
+          return narrowHermesHint(scoped ?? everything, view, vault.all(), vault.scanComplete());
+        };
         const hintAllow = effectiveView();
         const skillOf = (name: string) => { const found = vault.byName(name, hintAllow); return "skill" in found ? found.skill : null; };
         const visible = vault.all().filter(hintAllow ?? everything);
@@ -283,7 +286,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
             shortlist = { key, harness: current.id, index: new ShortlistIndex(), expiry: setTimeout(clearShortlist, 60_000).unref() };
           }
         }
-        const focusQuery = vault.rosetta && personStarted(trigger) ? parseHintRequest(carriedParams)?.message : undefined;
+        const focusQuery = personStarted(trigger) ? rosettaRequest?.message : undefined;
         const ranked = focusQuery ? vault.discover(focusQuery, hintAllow) : [];
         const focus = ranked.slice(0, 3).map(row => row.skill.name);
         const automatic = vault.rosetta ? (s: VaultSkill) => s.modelInvocable && (hintAllow ?? everything)(s) : hintAllow;

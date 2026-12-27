@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 import { OwnerVault } from '../src/vault/skills.js';
 import { withGateway } from './fixtures/preload-env.js';
@@ -70,7 +71,8 @@ async function approved(t: TestContext, run: (input: Approved) => Promise<void>,
 async function hermesHint(env: GatewayEnv, message: string) {
   const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
   assert.equal(enrolled.exit, 0);
-  return (await post(env.port, rpc('theangryskills/hint', { message, preload: 'only', session: 'hermes' }), { token: enrolled.body.token })).json.result;
+  const identities = await Promise.all(['alpha-design', 'beta-security'].map(async name => [name, createHash('sha256').update(await fs.readFile(path.join(env.vault, name, 'SKILL.md'))).digest('hex')]));
+  return (await post(env.port, rpc('theangryskills/hint', { message, preload: 'only', session: 'hermes', _meta: { 'theangryskills/view': { only: identities, model_invocable: true } } }), { token: enrolled.body.token })).json.result;
 }
 
 test('approved selective gateway route respects each host, the flag, scope and revocation', async (t) => {

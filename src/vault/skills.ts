@@ -526,10 +526,15 @@ export class OwnerVault {
     const all = [...this.skills.values()];
     const exact = query.trim().toLowerCase();
     const exactOnly = this.rosetta && arithmeticOnly(query);
+    const literalId = exactOnly && /^\d+(?:[-/]\d+)+$/u.test(exact) && /\d{2}/u.test(exact);
     const visible: Array<[number, number | string]> = [];
     for (const [i, skill] of all.entries()) {
-      if (exactOnly && skill.name.toLowerCase() !== exact) continue;
       if (!allow(skill) || (this.rosetta && !skill.modelInvocable)) continue;
+      if (exactOnly && skill.name.toLowerCase() !== exact) {
+        if (!literalId) continue;
+        const metadata = skill.name + " " + skill.description;
+        if (!metadata.match(/\d+(?:[-/]\d+)+/gu)?.includes(exact)) continue;
+      }
       const use = usage?.get(skill.folder) ?? 0;
       visible.push([i, Number.isFinite(use) ? use : String(use)]);
     }

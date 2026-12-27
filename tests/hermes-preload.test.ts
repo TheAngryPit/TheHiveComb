@@ -1,7 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
 import { cli, post, rpc } from "./fixtures/gateway.js";
 import { alphaBody, prompt, withGateway, viewKey, writeVault } from "./fixtures/preload-env.js";
+
+async function nativeIdentity(vault: string, names: string[]) {
+  return { only: await Promise.all(names.map(async name => [name, createHash('sha256').update(await fs.readFile(path.join(vault, name, 'SKILL.md'))).digest('hex')])), model_invocable: true };
+}
+
+test('Hermes preload requires native identity evidence before contacting the provider', async (t) => {
+  const old = process.env.THEHIVECOMB_ROSETTA;
+  t.after(() => { if (old === undefined) delete process.env.THEHIVECOMB_ROSETTA; else process.env.THEHIVECOMB_ROSETTA = old; });
+  process.env.THEHIVECOMB_ROSETTA = '1';
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95 } }, async (env) => {
+    const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
+    for (const meta of [undefined, { [viewKey]: { only: ['alpha-design'] } }, { [viewKey]: { only: [['alpha-design', 'invalid']], model_invocable: true } }]) {
+      const count = env.model.seen.length;
+      const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', ...(meta ? { _meta: meta } : {}) }), { token: enrolled.body.token });
+      assert.ok(!JSON.stringify(reply.json).includes('ALPHA-BODY-CANARY'));
+      assert.equal(env.model.seen.length, count);
+    }
+  });
+});
+
+test('Hermes identity remains bounded by enrollment and model invocability', async (t) => {
+  const { writeScope } = await import('../src/gateway/scope.js');
+  const old = process.env.THEHIVECOMB_ROSETTA;
+  t.after(() => { if (old === undefined) delete process.env.THEHIVECOMB_ROSETTA; else process.env.THEHIVECOMB_ROSETTA = old; });
+  process.env.THEHIVECOMB_ROSETTA = '1';
+  await withGateway({ preload: true, answer: { pick: 'alpha-design', p: 0.95 } }, async (env) => {
+    const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
+    const ask = async () => post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design']) } }), { token: enrolled.body.token });
+    await writeScope(env.gatewayDir, enrolled.body.harness_id, { folders: new Set(), categories: new Set() });
+    assert.ok(!JSON.stringify((await ask()).json).includes('ALPHA-BODY-CANARY'));
+    assert.equal(env.model.seen.length, 0);
+    await writeScope(env.gatewayDir, enrolled.body.harness_id, { folders: new Set(['alpha-design']), categories: new Set() });
+    const file = path.join(env.vault, 'alpha-design', 'SKILL.md');
+    await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace('name: alpha-design', 'name: alpha-design\ndisable-model-invocation: true'));
+    assert.ok(!JSON.stringify((await ask()).json).includes('ALPHA-BODY-CANARY'));
+    assert.equal(env.model.seen.length, 0);
+  });
+});
 
 test("Hermes needs both Rosetta and an explicit preload request and cannot bypass its view", async (t) => {
   const prior = process.env.THEHIVECOMB_ROSETTA;
@@ -18,7 +59,7 @@ test("Hermes needs both Rosetta and an explicit preload request and cannot bypas
       assert.notEqual((await ask({})).why, "preload");
       const hidden = await ask({ preload: "only", _meta: { [viewKey]: { agent: "limited", except: ["alpha-design"] } } });
       assert.ok(!JSON.stringify(hidden).includes("ALPHA-BODY-CANARY"));
-      const visible = await ask({ preload: "only" });
+      const visible = await ask({ preload: "only", _meta: { [viewKey]: await nativeIdentity(env.vault, ["alpha-design"]) } });
       if (!enabled) assert.equal(visible.reason, "preload_not_configured");
       else {
         assert.equal(visible.why, long ? "preload_reference" : "preload");
@@ -40,7 +81,7 @@ test("Hermes only exposes unique declared names to the router", async (t) => {
     await fs.writeFile(path.join(vault, 'sample', 'SKILL.md'), '---\nname: disabled-other\ndescription: SECRET-EXCLUDED-METADATA\n---\nSECRET-EXCLUDED-BODY');
   } }, async (env) => {
     const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
-    const result = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: { only: ['sample', 'alpha-design'] } } }), { token: enrolled.body.token });
+    const result = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design']) } }), { token: enrolled.body.token });
     assert.equal(result.json.result.skill, 'alpha-design');
     assert.ok(!JSON.stringify(env.model.seen).includes('SECRET-EXCLUDED'));
     assert.ok(!JSON.stringify(env.model.seen).includes('disabled-other'));
@@ -68,7 +109,7 @@ test('Hermes excludes ambiguous declared names and preview uses the same view', 
   } }, async (env) => {
     const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
     const view = { only: ['sample', 'beta-security', 'alpha-design'] };
-    const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: view } }), { token: enrolled.body.token });
+    const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design', 'beta-security']) } }), { token: enrolled.body.token });
     assert.equal(reply.json.result.skill, 'alpha-design');
     assert.ok(!JSON.stringify(env.model.seen).includes('SECRET-'));
     assert.ok(!JSON.stringify(env.model.seen).includes('beta-security'));
@@ -96,7 +137,7 @@ test('Hermes cannot prove a declared name unique from a partial scan', async (t)
     await fs.symlink(path.join(vault, 'missing'), path.join(vault, 'unreadable'));
   } }, async (env) => {
     const enrolled = cli(['enroll', '--gateway-dir', env.gatewayDir, '--mode', 'owner-vault', '--host', 'hermes', '--vault-root', env.vault]);
-    const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: { only: ['alpha-design'] } } }), { token: enrolled.body.token });
+    const reply = await post(env.port, rpc('theangryskills/hint', { message: prompt, preload: 'only', _meta: { [viewKey]: await nativeIdentity(env.vault, ['alpha-design']) } }), { token: enrolled.body.token });
     assert.notEqual(reply.json.result.skill, 'alpha-design');
     assert.ok(!JSON.stringify(env.model.seen).includes('alpha-design'));
   });

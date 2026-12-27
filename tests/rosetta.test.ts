@@ -261,6 +261,25 @@ test("exact numeric identifiers stay searchable without routing calculations or 
   }
 });
 
+test("bare dates and ranges can match a complete visible identifier without routing arithmetic", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "comb-literal-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const [name, ids] of [["audit", "2026-12-27, 401-403 and 2026/12/27"], ["other", "2026-12-26 and 1401-4030"], ["manual", "401-403"]] as const) {
+    await mkdir(join(dir, name));
+    await writeFile(join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: Check ${ids}.\ndisable-model-invocation: ${name === "manual"}\n---\n`);
+  }
+  const vault = new OwnerVault(dir, undefined, undefined, true);
+  await vault.refresh(true);
+  for (const literal of ["401-403", "2026-12-27", "2026/12/27"]) {
+    assert.deepEqual(vault.search(literal, 5).candidates.map(s => s.name), ["audit"]);
+    assert.deepEqual(vault.search(literal, 5, s => s.name !== "audit").candidates, []);
+    assert.deepEqual(vault.discover(literal), []);
+  }
+  for (const q of ["2026-12", "401 - 403", "Calculate 401-403", "Quanto dá 401-403?", "Was ist 401-403?"]) {
+    assert.deepEqual(vault.search(q, 5).candidates, []);
+  }
+});
+
 test("format-only instructions do not turn simple calculations into skill recommendations", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "comb-arithmetic-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
