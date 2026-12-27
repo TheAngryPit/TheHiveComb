@@ -218,8 +218,7 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
             return None
     except Exception:
         return None
-    mode = os.environ.get('THEHIVECOMB_HERMES_MODE')
-    if mode not in ('old', 'rosetta'):
+    if os.environ.get('THEHIVECOMB_HERMES_MODE') != 'rosetta':
         return None
     try:
         catalog = _catalog()
@@ -245,7 +244,7 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
         if not token or len(token) > 4096:
             return None
         params = {'message':user_message,'trigger':'user','session_id':hmac.new(_SESSION_KEY, session_id.encode(), hashlib.sha256).hexdigest(), '_meta':{'theangryskills/view':{'only':list(revisions.items()),'model_invocable':True}}}
-        if mode == 'rosetta': params['preload'] = 'only'
+        params['preload'] = 'only'
         data = {'jsonrpc':'2.0','id':1,'method':'theangryskills/hint','params':params}
         req = urllib.request.Request(url, json.dumps(data).encode(), headers={'Content-Type':'application/json','Authorization':'Bearer '+token})
         with urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect()).open(req, timeout=15) as response:
@@ -257,21 +256,6 @@ def _pre_llm(*, session_id='', turn_id='', user_message='', is_first_turn=False,
         result = json.loads(raw).get('result', {})
         if result.get('status') != 'ok':
             return None
-        if mode == 'old':
-            if result.get('action') == 'hint':
-                candidates = [result.get('skill')] + ([result['rival']] if result.get('rival') else [])
-            elif result.get('action') == 'search':
-                candidates = result.get('leads') or []
-            else:
-                return None
-            current = _catalog()
-            if current is None or not candidates or len(candidates) > 10:
-                return None
-            for name in candidates:
-                body = _native_skill(name, current) if name in revisions else None
-                if not body or hashlib.sha256(body.encode()).hexdigest() != revisions[name]:
-                    return None
-            return {'context':'These local skills may fit: '+', '.join(candidates)+'. Use skill_view only if appropriate to the request.'}
         if result.get('action') != 'hint' or result.get('why') != 'preload':
             return None
         expected = revisions.get(result.get('skill'))

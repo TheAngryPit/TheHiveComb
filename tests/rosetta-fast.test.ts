@@ -264,6 +264,19 @@ test('Codex falls back when a fast no-fit decision covers only a focused subset'
   });
 });
 
+test('FAST without progressive preload preserves the single Codex no-fit decision', async (t) => {
+  const flags = ['THEHIVECOMB_ROSETTA', 'THEHIVECOMB_ROSETTA_FAST'] as const;
+  const old = flags.map(name => process.env[name]);
+  t.after(() => flags.forEach((name, i) => { if (old[i] === undefined) delete process.env[name]; else process.env[name] = old[i]; }));
+  flags.forEach(name => { process.env[name] = '1'; });
+  await withGateway({ preload: true, answer: { anyFits: 0.05 } }, async (env) => {
+    await writePreloadConfig(env.gatewayDir, { keyFile: env.keyFile, baseUrl: env.model.url, codex: true });
+    const answer = await env.hint({ message: 'Tell me the weather tomorrow.', preload: 'auto', session: 'regular' }, 'codex');
+    assert.equal(env.model.seen.length, 1, 'a dormant flag must not send the catalog a second time');
+    assert.equal(answer.why, 'no_fit');
+  });
+});
+
 test('Codex reuses a complete rejection but falls back on an incomplete answer', async (t) => {
   const flags = ['THEHIVECOMB_ROSETTA', 'THEHIVECOMB_ROSETTA_FAST'] as const;
   const old = flags.map(name => process.env[name]);

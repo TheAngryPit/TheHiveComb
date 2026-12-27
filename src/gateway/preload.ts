@@ -42,7 +42,7 @@ export type PreloadWhy = "preload" | "no_fit" | "undecided_fit" | "undecided_pic
 export type PreloadDecision = { skill: string | null; why: PreloadWhy; p_fit: number | null; p_pick: number };
 export type PreloadOutcome =
   | { status: "preload"; cached?: true; local?: true; skill: string; text: string | null; p_fit: number | null; p_pick: number | null; model: string | null }
-  | { status: "no"; cached?: true; definitive?: true; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
+  | { status: "no"; cached?: true; fastNoFit?: "complete" | "partial"; why: PreloadWhy; p_fit: number | null; p_pick: number | null }
   | { status: "error"; reason: string };
 export type PreloadRow = {
   cached?: true;
@@ -98,8 +98,12 @@ export function decidePreload(answers: Record<string, unknown>, allowedSkills?: 
 
 type ProcedureStyle = "standard" | "procedure" | "codex";
 
+function fastPreloadEnabled(options: Routing, config: PreloadConfig): boolean {
+  return !!options.rosetta && config.progressive === true && process.env.THEHIVECOMB_ROSETTA_FAST === "1";
+}
+
 function procedureStyle(options: Routing, config: PreloadConfig): ProcedureStyle {
-  if (!options.rosetta || !config.progressive || process.env.THEHIVECOMB_ROSETTA_FAST !== "1") return "standard";
+  if (!fastPreloadEnabled(options, config)) return "standard";
   if (options.host === "claude") return "procedure";
   if (process.env.THEHIVECOMB_ROSETTA_SELECTIVE !== "1") return "standard";
   if (options.host === "codex") return "codex";
@@ -228,6 +232,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   options: { signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch; seen?: Seen } & Routing): Promise<PreloadOutcome> {
   if (skills.length === 0) return { status: "no", why: "no_skills", p_fit: null, p_pick: null };
   if (underspecifiedReview(message)) return { status: "no", why: "undecided_fit", p_fit: null, p_pick: null };
+  const fast = fastPreloadEnabled(options, config);
   let candidates = skills;
   if (skills.length > preloadMaxSkills) {
     if (config.shortlist !== true) return { status: "no", why: "too_many_skills", p_fit: null, p_pick: null };
@@ -236,7 +241,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     candidates = shortlist.skills;
     if (options.rosetta && config.progressive && options.focus?.length) {
       const focus = new Set(options.focus.slice(0, 3));
-      if (options.ranked?.length && process.env.THEHIVECOMB_ROSETTA_FAST === "1") {
+      if (options.ranked?.length && fast) {
         const eligible = new Set(skills.map(skill => skill.name));
         const ranked = options.ranked.filter(row => eligible.has(row.name));
         const end = completeGroup(ranked, multilingualWindow(ranked));
@@ -249,7 +254,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
     }
     if (!candidates.length) return { status: "no", why: "no_shortlist_match", p_fit: null, p_pick: null };
   }
-  if (options.rosetta && options.ranked && config.progressive && config.shortlist && process.env.THEHIVECOMB_ROSETTA_FAST === "1") {
+  if (fast && options.ranked && config.shortlist) {
     candidates = focusedCandidates(candidates, options.ranked);
   }
   let key: string;
@@ -294,8 +299,9 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
       options.stage?.(() => routing.put(id, decision, model, verifiedPinnedModel ? codexNoFitReuseTtlMs : preloadReuseTtlMs, true));
     }
   }
-  const definitive = !!options.rosetta && options.scanComplete === true && !!config.progressive && candidates.length === skills.length && new Set(candidates.map(skill => skill.name)).size === candidates.length && rejected;
-  if (decision.skill === null) return { status: "no", ...(definitive ? { definitive: true as const } : {}), ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
+  const complete = rejected && options.scanComplete === true && candidates.length === skills.length
+    && new Set(candidates.map(skill => skill.name)).size === candidates.length;
+  if (decision.skill === null) return { status: "no", ...(fast && decision.why === "no_fit" ? { fastNoFit: complete ? "complete" : "partial" } : {}), ...(hit ? { cached: true as const } : {}), why: decision.why, p_fit: decision.p_fit, p_pick: decision.p_pick };
   if (options.seen?.hinted.includes(decision.skill) || options.seen?.loaded.includes(decision.skill)) return { status: "no", ...(hit ? { cached: true as const } : {}), why: "already_seen", p_fit: decision.p_fit, p_pick: decision.p_pick };
   const body = bodyOf(decision.skill);
   if (body === null || decision.p_fit === null) return { status: "error", reason: "skill_unreadable" };
@@ -366,11 +372,11 @@ export async function runPreload(input: Routing & { gatewayDir: string; message:
   if (config === null) return null;
   if (config instanceof Error) return { status: "error", reason: config.message };
   if (input.host === "codex" && !config.codex) return null;
-  if (input.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && config.progressive && arithmeticOnly(input.message)) {
+  if (fastPreloadEnabled(input, config) && arithmeticOnly(input.message)) {
     try { await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
     return { status: "no", why: "arithmetic_only", p_fit: null, p_pick: null };
   }
-  if (input.rosetta && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && config.progressive && input.preliminary
+  if (fastPreloadEnabled(input, config) && input.preliminary
     && await advisoryAllowed(input.gatewayDir, input.preliminary.revision, input.preliminary.indexDigest)) {
     try { await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
     const name = input.preliminary.name;

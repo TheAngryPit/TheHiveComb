@@ -168,7 +168,7 @@ def call():
  return m._pre_llm(session_id='s',turn_id='1',user_message='help',is_first_turn=True,platform='cli')
 with tempfile.NamedTemporaryFile() as f:
  os.chmod(f.name,0o600);f.write(b'token');f.flush()
- os.environ.update(THEHIVECOMB_HERMES_PRELOAD='1',THEHIVECOMB_HERMES_TRIAL_SHA256=m.hashlib.sha256(b'help').hexdigest(),THEHIVECOMB_HERMES_MODE='old',THEHIVECOMB_GATEWAY_URL='http://127.0.0.1:1234/mcp',THEHIVECOMB_TOKEN_FILE=f.name)
+ os.environ.update(THEHIVECOMB_HERMES_PRELOAD='1',THEHIVECOMB_HERMES_TRIAL_SHA256=m.hashlib.sha256(b'help').hexdigest(),THEHIVECOMB_HERMES_MODE='rosetta',THEHIVECOMB_GATEWAY_URL='http://127.0.0.1:1234/mcp',THEHIVECOMB_TOKEN_FILE=f.name)
  rows[:]=[];call();assert not requests
  rows[:]=[row('manual')];bodies[pathlib.Path('/manual')][1]['disable-model-invocation']=True
  call();assert not requests, 'manual-only catalog must not call gateway'
@@ -176,7 +176,13 @@ with tempfile.NamedTemporaryFile() as f:
  rows[:]=[dict(row('revoked'),revoked='blocked'),dict(row('ambiguous'),status='ambiguous'),dict(row('disabled'),load_name=None)]
  call();assert not requests
  rows[:]=[row('good'),row('manual'),row('dup'),row('dup'),row('missing')];bodies[pathlib.Path('/manual')][1]['disable-model-invocation']=True;bodies[pathlib.Path('/missing')][1].pop('name')
+ os.environ['THEHIVECOMB_HERMES_MODE']='old'
  response.update(status='ok',action='hint',skill='good')
+ assert call() is None and not requests, 'the retired hint route must never send a message'
+ os.environ['THEHIVECOMB_HERMES_MODE']='rosetta'
+ assert call() is None, 'ordinary hints cannot authorize delivery'
+ assert requests[-1]['params']['preload']=='only'
+ response.update(why='preload',text='Preloaded.\\n\\nbody good')
  assert call() is not None
  assert requests[-1]['params']['_meta']['theangryskills/view']['only']==[['good',m.hashlib.sha256(b'body good').hexdigest()]]
  response['skill']='manual';assert call() is None
