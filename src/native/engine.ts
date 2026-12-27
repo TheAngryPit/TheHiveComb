@@ -21,7 +21,7 @@ function instantiate() {
   return exports;
 }
 
-type Operation = "decision" | "shortlist" | "rejection" | "index" | "search" | "cache";
+type Operation = "rosetta" | "decision" | "shortlist" | "rejection" | "index" | "search" | "cache";
 
 export function createEngine() {
   let core: Core | undefined;

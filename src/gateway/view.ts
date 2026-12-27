@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Allow, VaultSkill } from "../vault/skills.js";
 import { nothing } from "./scope.js";
 
@@ -7,7 +8,7 @@ import { nothing } from "./scope.js";
  * allows, never add any, so the harness needs no more trust to send it than it already has.
  */
 export const viewKey = "theangryskills/view";
-export type View = { only: ReadonlySet<string> | null; except: ReadonlySet<string>; modelInvocable: boolean; userInvocable: boolean };
+export type View = { only: ReadonlySet<string> | null; identities: ReadonlyMap<string, string> | null; except: ReadonlySet<string>; modelInvocable: boolean; userInvocable: boolean };
 
 const maxNames = 4000;
 const names = (value: unknown): Set<string> | null =>
@@ -20,11 +21,23 @@ export function parseView(params: unknown): View | null | "invalid" {
   if (raw === undefined) return null;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "invalid";
   const row = raw as { only?: unknown; except?: unknown; model_invocable?: unknown; user_invocable?: unknown };
-  const only = row.only === undefined ? null : names(row.only);
+  let identities: Map<string, string> | null = null;
+  let only = row.only === undefined ? null : names(row.only);
+  if (Array.isArray(row.only) && row.only.length > 0 && Array.isArray(row.only[0])) {
+    if (row.only.length > maxNames || row.model_invocable !== true) return "invalid";
+    identities = new Map();
+    for (const pair of row.only) {
+      if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "string" || !pair[0]
+        || typeof pair[1] !== "string" || !/^[a-f0-9]{64}$/.test(pair[1]) || identities.has(pair[0])) return "invalid";
+      identities.set(pair[0], pair[1]);
+    }
+    only = new Set(identities.keys());
+  }
   const except = row.except === undefined ? new Set<string>() : names(row.except);
   if ((row.only !== undefined && !only) || !except || (row.model_invocable !== undefined && typeof row.model_invocable !== "boolean")) return "invalid";
   if (row.user_invocable !== undefined && typeof row.user_invocable !== "boolean") return "invalid";
-  return { only, except, modelInvocable: row.model_invocable === true, userInvocable: row.user_invocable === true };
+  if (identities && [...identities.keys()].some(name => except.has(name))) return "invalid";
+  return { only, identities, except, modelInvocable: row.model_invocable === true, userInvocable: row.user_invocable === true };
 }
 
 const agentPattern = /^[a-z0-9_-]{1,64}$/;
@@ -45,6 +58,18 @@ export function narrow(allow: Allow, view: View | null | "invalid"): Allow {
   return (skill) => allow(skill)
     && (!view.userInvocable || skill.userInvocable)
     && (!view.modelInvocable || skill.modelInvocable)
-    && (view.only === null || named(view.only, skill))
+    && (view.identities ? view.identities.has(skill.name) && view.identities.get(skill.name) === createHash("sha256").update(skill.body).digest("hex")
+      : view.only === null || named(view.only, skill))
     && !named(view.except, skill);
+}
+
+/** Restrict a Hermes hint to uniquely declared names; folder aliases never widen its only list. */
+export function narrowHermesHint(allow: Allow, view: View | null | "invalid", skills: readonly VaultSkill[], scanComplete: boolean): Allow {
+  const narrowed = narrow(allow, view);
+  if (!view || view === "invalid" || view.only === null) return narrowed;
+  if (!scanComplete) return nothing;
+  const counts = new Map<string, number>();
+  for (const skill of skills) counts.set(skill.name, (counts.get(skill.name) ?? 0) + 1);
+  const only = view.only;
+  return skill => narrowed(skill) && only.has(skill.name) && counts.get(skill.name) === 1;
 }

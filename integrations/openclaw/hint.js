@@ -157,7 +157,7 @@ const failure = (outcome) => {
 
 export const safeSkillName = (name) => typeof name === "string" && name.length <= 200 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name);
 
-export async function chooseSkill({ message, previous, skills, evaluate, predict, seen }) {
+export async function chooseSkill({ message, previous, skills, evaluate, predict, seen, batch = false, gatesFirst = false }) {
   const unique = [...new Map(skills.filter((s) => safeSkillName(s.name)).map((s) => [labelFor(s.name), s])).values()];
   const byLabel = new Map(unique.map((s) => [labelFor(s.name), s]));
   const nameOf = (label) => byLabel.get(label)?.name ?? label;
@@ -169,13 +169,39 @@ export async function chooseSkill({ message, previous, skills, evaluate, predict
   if (unique.length <= maxOptions && chars <= singleRequestChars) groups.push(unique);
   else for (let at = 0; at < unique.length; at += waveGroupSize) groups.push(unique.slice(at, at + waveGroupSize));
 
-  const [gates, ...ranked] = await Promise.all([
-    evaluate({ state: st, questions: gateQuestions }),
-    ...groups.map((group) => evaluate({ state: st, questions: triageQuestions(group) })),
-  ]);
-  let calls = 1 + groups.length;
+  const firstRequested = batch && gatesFirst;
+  const first = firstRequested ? await evaluate({ state: st, questions: gateQuestions }) : null;
+  if (firstRequested && first?.status !== "ok") return { error: failure(first), calls: 1 };
+  const probability = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
+  const completeGates = (answers) => Object.keys(gateQuestions).every((id) => probability(p(answers?.[id])));
+  const validChoice = (answer, group) => {
+    const scores = answer?.probabilities;
+    if (!scores || typeof scores !== "object" || Array.isArray(scores) || !Object.hasOwn(scores, answer.choice)) return false;
+    const valid = new Set(group.map((s) => labelFor(s.name)));
+    return valid.has(answer.choice) && Object.keys(scores).length === valid.size && Object.entries(scores).every(([label, value]) => valid.has(label) && probability(value));
+  };
+  const validTriage = (answers, group) => validChoice(answers?.skill, group) && validChoice(answers?.skill_r, group);
+  if (first) {
+    const answers = first.result.answers;
+    const gated = completeGates(answers) ? gateDecision(answers) : { action: "quiet", why: "incomplete_answer" };
+    if (gated) return { decision: gated, calls: 1, model: first.result.model ?? null, signals: { gates: Object.fromEntries(Object.keys(gateQuestions).map((id) => [id, p(answers?.[id])])), candidates: [] } };
+  }
+  const combined = !first && batch && groups.length === 1 && chars <= singleRequestChars / 2;
+  const outcomes = await Promise.all(first
+    ? groups.map((group) => evaluate({ state: st, questions: triageQuestions(group) }))
+    : combined
+    ? [evaluate({ state: st, questions: { ...gateQuestions, ...triageQuestions(groups[0]) } })]
+    : [evaluate({ state: st, questions: gateQuestions }), ...groups.map((group) => evaluate({ state: st, questions: triageQuestions(group) }))]);
+  const gates = first ?? outcomes[0];
+  const ranked = first || combined ? outcomes : outcomes.slice(1);
+  let calls = outcomes.length + (first ? 1 : 0);
   const failed = [gates, ...ranked].find((o) => o?.status !== "ok");
   if (failed) return { error: failure(failed), calls };
+
+  const incomplete = () => ({ decision: { action: "quiet", why: "incomplete_answer" }, calls, model: gates.result.model ?? null });
+  if (batch && (!completeGates(gates.result.answers) || ranked.some((outcome, i) => !validTriage(outcome.result.answers, groups[i])))) {
+    return incomplete();
+  }
 
   let order = rank(ranked, nameOf);
   if (groups.length > 1) {
@@ -184,6 +210,7 @@ export async function chooseSkill({ message, previous, skills, evaluate, predict
     const merged = await evaluate({ state: st, questions: triageQuestions(finalists) });
     calls += 1;
     if (merged?.status !== "ok") return { error: failure(merged), calls };
+    if (batch && !validTriage(merged.result.answers, finalists)) return incomplete();
     order = rank([merged], nameOf);
   }
   const top = (n) => order.slice(0, n).map(([name, score]) => ({ ...unique.find((s) => s.name === name), p: score }));
@@ -197,6 +224,7 @@ export async function chooseSkill({ message, previous, skills, evaluate, predict
   calls += 1;
   if (reranked?.status !== "ok") return { error: failure(reranked), calls };
   const answers = reranked.result.answers;
+  if (batch && (!validChoice(answers?.skill, shortlist) || shortlist.some((_, i) => !probability(p(answers[`fits_${i}`]))))) return incomplete();
   const candidates = shortlist.map((c, i) => ({ name: c.name, p: c.p, rerank_p: answers.skill?.probabilities?.[labelFor(c.name)] ?? 0, fits: p(answers[`fits_${i}`]) ?? 0 }));
   const pick = answers.skill?.choice ? nameOf(answers.skill.choice) : null;
 

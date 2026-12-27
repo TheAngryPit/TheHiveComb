@@ -29,7 +29,7 @@
     "src/pins/projection.ts": 18,
     "src/vault/categories.ts": 2,
     "src/vault/classify.ts": 6,
-    "src/vault/mcp-skills.ts": 10,
+    "src/vault/mcp-skills.ts": 9,
     "src/vault/mcp.ts": 13,
     "src/vault/model-runners.ts": 2,
     "src/vault/names.ts": 4,

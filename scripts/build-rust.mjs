@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, chmodSync } from "node:fs";
+import { copyFileSync, mkdirSync, chmodSync, existsSync, realpathSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -10,8 +11,15 @@ function build(name, target, binary, filename) {
   const out = path.join(cwd, "target");
   const env = { ...process.env };
   if (["darwin", "linux"].includes(process.platform)) {
-    const prefixes = [root, env.CARGO_HOME || path.join(env.HOME, ".cargo"), env.HOME];
-    const flags = prefixes.filter(Boolean).map((prefix, index) => `--remap-path-prefix=${prefix}=/build/path${index}`);
+    const home = os.homedir();
+    const prefixes = [root, env.CARGO_HOME || path.join(home, ".cargo"), home];
+    const leastSpecificFirst = (a, b) => a.from.length - b.from.length || b.index - a.index;
+    const flags = prefixes.flatMap((dir, index) => {
+      const prefix = path.resolve(dir);
+      const paths = new Set([prefix, existsSync(prefix) ? realpathSync(prefix) : prefix]);
+      return [...paths].map(from => ({ from, index }));
+    }).sort(leastSpecificFirst)
+      .map(({ from, index }) => `--remap-path-prefix=${from}=/build/path${index}`);
     env.CARGO_ENCODED_RUSTFLAGS = [env.CARGO_ENCODED_RUSTFLAGS || (env.RUSTFLAGS || "").trim().split(/\s+/).filter(Boolean).join("\x1f"), ...flags].filter(Boolean).join("\x1f");
     delete env.RUSTFLAGS;
   }

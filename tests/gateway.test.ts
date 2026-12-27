@@ -70,6 +70,7 @@ test('one daemon serves the five owner-vault tools over HTTP MCP to an enrolled 
     assert.equal(init.status, 200);
     assert.equal(init.json.result.protocolVersion, '2025-06-18');
     assert.equal(init.json.result.serverInfo.name, 'theangry-skills-gateway');
+    assert.equal(init.json.result.serverInfo.version, JSON.parse(await fs.readFile('package.json', 'utf8')).version);
     const old = await post(port, rpc('initialize', { protocolVersion: '1999-01-01' }), { token: tokenA });
     assert.equal(old.json.result.protocolVersion, '2024-11-05');
     assert.equal((await post(port, { jsonrpc: '2.0', method: 'notifications/initialized' }, { token: tokenA })).status, 202);

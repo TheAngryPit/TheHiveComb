@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { version } from "./version.js";
 import { runInteractiveNpxHandoff } from "./handoff.js";
 import { buildInventorySnapshot, defaultRootSpecs, normalizeRootSpec } from "./inventory/index.js";
 import { normalizeNativeSecurityEvidenceSpec } from "./inventory/native-security.js";
@@ -47,6 +48,10 @@ const rootFlagKinds: Record<string, InventoryRootKind> = {
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
 
+  if (command === "--version" && rest.length === 0) {
+    process.stdout.write(version + "\n");
+    return 0;
+  }
   if (command === "--help" || command === "-h" || command === "help") {
     process.stdout.write(usage);
     return 0;
@@ -409,6 +414,7 @@ const usage = [
   "       thehivecomb advise <query> [--native-root <dir>] [--vault-root <dir>]",
   "       thehivecomb audit [--native-root <dir>] [--vault-root <dir>]",
   "         Choose at least one root. Advice and audit are read-only.",
+  "       thehivecomb --version",
   "       thehivecomb import <folder|skills:owner/repo|clawhub:slug> --vault-root <dir> [--skill <name>] [--apply]",
   "         Preview by default. Only --apply may fetch or write a skill.",
   "       thehivecomb bench doctor | run | report <run-dir> | suite",

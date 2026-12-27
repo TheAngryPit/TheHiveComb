@@ -47,7 +47,7 @@ const source = await readFile(file, 'utf8');
 const guard = 'const allow = options.allow ?? everything;';
 assert.equal(source.split(guard).length, 2, 'Review mutation site after source change');
 const changed = source.replace(guard, 'const allow = everything;')
-  .replace(/from "(\.\/[^"]+)"/g, (_, path) => 'from "' + new URL(path, file).href + '"');
+  .replace(/from "(\.{1,2}\/[^"]+)"/g, (_, path) => 'from "' + new URL(path, file).href + '"');
 const mutant = await import('data:text/javascript;base64,' + Buffer.from(changed).toString('base64'));
 console.log('baseline', await check(handleVaultMcp));
 await assert.rejects(check(mutant.handleVaultMcp), error => {

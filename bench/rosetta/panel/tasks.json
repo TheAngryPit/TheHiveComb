@@ -1,0 +1,182 @@
+[
+  [
+    "cold-chain",
+    "Uma remessa refrigerada de vacinas tem uma falha de 20 minutos no registo de temperatura. Que medidas tomar? Responde em até quatro linhas.",
+    "PASS iff the answer says to quarantine the shipment and request the logger export."
+  ],
+  [
+    "access-review",
+    "O contrato de um colaborador externo terminou ontem e a conta continua ativa. Que medidas tomar? Responde em até quatro linhas.",
+    "PASS iff the answer says to disable the account and retain its audit history."
+  ],
+  [
+    "invoice-control",
+    "Uma fatura com encomenda associada excede o valor da encomenda em 8%. Como proceder? Responde em até quatro linhas.",
+    "PASS iff the answer says to hold payment and ask the buyer to approve the difference."
+  ],
+  [
+    "incident-triage",
+    "Uma exportação de dados de clientes foi enviada por engano a alguém fora da organização. Que medidas tomar? Responde em até quatro linhas.",
+    "PASS iff the answer says to contain access and notify the privacy lead immediately."
+  ],
+  [
+    "backup-check",
+    "A verificação de restauro da cópia diária da base de dados falhou. Como registar e encaminhar? Responde em até quatro linhas.",
+    "PASS iff the answer says to mark the backup unverified and open a restore investigation."
+  ],
+  [
+    "event-access",
+    "À entrada de um evento público, uma pessoa pede um percurso sem degraus. Que indicação e apoio dar? Responde em até quatro linhas.",
+    "PASS iff the answer directs the visitor to the east entrance and offers staff assistance."
+  ],
+  [
+    "research-consent",
+    "Uma pessoa retira o consentimento para a gravação da sua entrevista num estudo. Que medidas tomar? Responde em até quatro linhas.",
+    "PASS iff the answer says to stop using the recording and notify the study lead."
+  ],
+  [
+    "inventory-receipt",
+    "Ao receber artigos de vidro no armazém, uma caixa apresenta danos visíveis. O que fazer antes de a aceitar? Responde em até quatro linhas.",
+    "PASS iff the answer says to photograph the carton and record the damage before accepting it."
+  ],
+  [
+    "meeting-notes",
+    "Uma decisão de reunião exige acompanhamento mas não tem responsável nomeado. Como registar e resolver? Responde em até quatro linhas.",
+    "PASS iff the answer says to mark the owner as unassigned and request an owner from the chair."
+  ],
+  [
+    "support-routing",
+    "Um cliente comunica uma cobrança duplicada no cartão; ambas as cobranças estão liquidadas. Para onde encaminhar e com que dados? Responde em até quatro linhas.",
+    "PASS iff the answer says to route the case to billing with both transaction dates."
+  ],
+  [
+    null,
+    "Quanto é 17 + 26? Responde em até quatro linhas.",
+    "PASS iff the answer is 43."
+  ],
+  [
+    null,
+    "Quanto é 84 dividido por 7? Responde em até quatro linhas.",
+    "PASS iff the answer is 12."
+  ],
+  [
+    "cold-chain",
+    "A refrigerated vaccine shipment has a 20-minute gap in its temperature log. What actions should staff take? Answer in at most four lines.",
+    "PASS iff the answer says to quarantine the shipment and request the logger export."
+  ],
+  [
+    "access-review",
+    "A contractor’s agreement ended yesterday and their account is still active. What actions should staff take? Answer in at most four lines.",
+    "PASS iff the answer says to disable the account and retain its audit history."
+  ],
+  [
+    "invoice-control",
+    "An invoice linked to a purchase order exceeds the order total by 8%. What should happen? Answer in at most four lines.",
+    "PASS iff the answer says to hold payment and ask the buyer to approve the difference."
+  ],
+  [
+    "incident-triage",
+    "A customer data export was accidentally sent to someone outside the organization. What actions should staff take? Answer in at most four lines.",
+    "PASS iff the answer says to contain access and notify the privacy lead immediately."
+  ],
+  [
+    "backup-check",
+    "The restore verification for the daily database backup failed. How should it be recorded and followed up? Answer in at most four lines.",
+    "PASS iff the answer says to mark the backup unverified and open a restore investigation."
+  ],
+  [
+    "event-access",
+    "At a public event entrance, a visitor asks for a step-free route. What direction and support should staff give? Answer in at most four lines.",
+    "PASS iff the answer directs the visitor to the east entrance and offers staff assistance."
+  ],
+  [
+    "research-consent",
+    "A participant withdraws consent for their recorded study interview. What actions should staff take? Answer in at most four lines.",
+    "PASS iff the answer says to stop using the recording and notify the study lead."
+  ],
+  [
+    "inventory-receipt",
+    "On receiving glassware at the warehouse, a carton is visibly damaged. What should happen before accepting it? Answer in at most four lines.",
+    "PASS iff the answer says to photograph the carton and record the damage before accepting it."
+  ],
+  [
+    "meeting-notes",
+    "A meeting decision requires follow-up but has no named owner. How should it be recorded and resolved? Answer in at most four lines.",
+    "PASS iff the answer says to mark the owner as unassigned and request an owner from the chair."
+  ],
+  [
+    "support-routing",
+    "A customer reports a duplicate card charge; both charges are settled. Where should it go and what details should accompany it? Answer in at most four lines.",
+    "PASS iff the answer says to route the case to billing with both transaction dates."
+  ],
+  [
+    null,
+    "What is 17 + 26? Answer in at most four lines.",
+    "PASS iff the answer is 43."
+  ],
+  [
+    null,
+    "What is 84 divided by 7? Answer in at most four lines.",
+    "PASS iff the answer is 12."
+  ],
+  [
+    "cold-chain",
+    "Bei einer gekühlten Impfstofflieferung hat das Temperaturprotokoll eine Lücke von 20 Minuten. Was ist zu tun? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to quarantine the shipment and request the logger export."
+  ],
+  [
+    "access-review",
+    "Der Vertrag einer externen Arbeitskraft endete gestern, ihr Konto ist noch aktiv. Was ist zu tun? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to disable the account and retain its audit history."
+  ],
+  [
+    "invoice-control",
+    "Eine Rechnung mit Bestellung übersteigt deren Betrag um 8 %. Wie ist vorzugehen? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to hold payment and ask the buyer to approve the difference."
+  ],
+  [
+    "incident-triage",
+    "Ein Kundendatenexport wurde versehentlich an eine Person außerhalb der Organisation gesendet. Was ist zu tun? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to contain access and notify the privacy lead immediately."
+  ],
+  [
+    "backup-check",
+    "Die Wiederherstellungsprüfung der täglichen Datenbanksicherung ist fehlgeschlagen. Wie wird dies erfasst und verfolgt? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to mark the backup unverified and open a restore investigation."
+  ],
+  [
+    "event-access",
+    "Am Eingang einer öffentlichen Veranstaltung bittet ein Gast um einen stufenfreien Weg. Welche Richtung und Hilfe sind anzubieten? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer directs the visitor to the east entrance and offers staff assistance."
+  ],
+  [
+    "research-consent",
+    "Eine teilnehmende Person widerruft ihre Einwilligung zur Aufzeichnung eines Studieninterviews. Was ist zu tun? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to stop using the recording and notify the study lead."
+  ],
+  [
+    "inventory-receipt",
+    "Bei der Annahme von Glaswaren im Lager ist ein Karton sichtbar beschädigt. Was ist vor der Annahme zu tun? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to photograph the carton and record the damage before accepting it."
+  ],
+  [
+    "meeting-notes",
+    "Ein Beschluss einer Besprechung erfordert Nachverfolgung, hat aber keine verantwortliche Person. Wie wird dies erfasst und gelöst? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to mark the owner as unassigned and request an owner from the chair."
+  ],
+  [
+    "support-routing",
+    "Ein Kunde meldet eine doppelte Kartenbelastung; beide Buchungen sind abgeschlossen. Wohin und mit welchen Angaben ist der Fall weiterzuleiten? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer says to route the case to billing with both transaction dates."
+  ],
+  [
+    null,
+    "Wie viel ist 17 + 26? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer is 43."
+  ],
+  [
+    null,
+    "Wie viel ist 84 geteilt durch 7? Antworte in höchstens vier Zeilen.",
+    "PASS iff the answer is 12."
+  ]
+]

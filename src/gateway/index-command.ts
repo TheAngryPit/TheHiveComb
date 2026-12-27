@@ -18,7 +18,7 @@ const defaultIndexCalls = 30;
 export async function indexVault(options: IndexOptions, apply: boolean): Promise<IndexResult> {
   const provider = providers[options.provider];
   if (!provider) return { status: "blocked", reason: "unknown_provider", providers: Object.keys(providers) };
-  const batchSize = options.batchSize ?? defaultBatchSize;
+  const batchSize = options.batchSize ?? (process.env.THEHIVECOMB_ROSETTA === "1" ? 8 : defaultBatchSize);
   const maxCalls = options.maxCalls ?? defaultIndexCalls;
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > maxBatchSize) return { status: "blocked", reason: "invalid_batch_size", max_batch_size: maxBatchSize };
   if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > 100) return { status: "blocked", reason: "invalid_max_calls" };
@@ -26,6 +26,8 @@ export async function indexVault(options: IndexOptions, apply: boolean): Promise
   const root = await fs.realpath(options.vaultRoot).catch(() => null);
   if (!root || !(await fs.stat(root)).isDirectory()) return { status: "blocked", reason: "vault_root_not_a_directory" };
 
+  try { termsPath(options.gatewayDir); }
+  catch { return { status: "blocked", reason: "invalid_rosetta_locales" }; }
   let store: TermsStore;
   try {
     store = await readTerms(options.gatewayDir);
@@ -34,11 +36,13 @@ export async function indexVault(options: IndexOptions, apply: boolean): Promise
   }
   const vault = new OwnerVault(root);
   await vault.refresh(true);
-  const items: Item[] = vault.skillsForClassification().filter((skill) => !store.has(skill.hash))
+  if (!vault.scanComplete()) return { status: "blocked", reason: "incomplete_vault_scan" };
+  const eligible = vault.skillsForClassification().filter(skill => !vault.rosetta || skill.modelInvocable);
+  const items: Item[] = eligible.filter((skill) => !store.has(skill.hash))
     .map((skill) => ({ hash: skill.hash, name: skill.name, description: skill.description }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const plan = {
-    vault_skills: vault.count(), to_index: items.length, already_indexed: vault.count() - items.length, batch_size: batchSize,
+    vault_skills: vault.count(), to_index: items.length, already_indexed: eligible.length - items.length, ...(vault.rosetta ? { manual_skipped: vault.count() - eligible.length } : {}), batch_size: batchSize,
     calls_needed: planBatches(items, batchSize).length, max_calls: maxCalls, provider: provider.id, model, store: termsPath(options.gatewayDir),
   };
   if (!apply) return { status: "preview", reason: "nothing_changed", ...plan, note: "Run again with --apply to make these calls. Skills are never edited; terms are kept in the store file." };

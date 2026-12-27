@@ -38,7 +38,7 @@ type HintSkill = { name: string; description: string; full?: string; excerpt?: s
 type Predicted = { skill?: unknown; menu?: unknown } | null;
 type HintModule = {
   rubricVersion: string;
-  chooseSkill: (input: { message: string; previous: string; skills: HintSkill[]; evaluate: (input: unknown) => Promise<Outcome>; predict?: (input: { message: string; previous: string; candidates: unknown[] }) => Promise<Predicted>; seen?: Seen }) =>
+  chooseSkill: (input: { message: string; previous: string; skills: HintSkill[]; evaluate: (input: unknown) => Promise<Outcome>; predict?: (input: { message: string; previous: string; candidates: unknown[] }) => Promise<Predicted>; seen?: Seen; batch?: boolean; gatesFirst?: boolean }) =>
     Promise<{ error?: string; decision?: { action: "hint" | "search" | "quiet"; skill?: string; rival?: string; about?: Record<string, string>; leads?: string[]; why?: string }; calls: number; model?: string | null; signals?: HintSignals }>;
   hintText: (decision: unknown, calls?: HintCalls) => string | null;
   predictPrompt: (input: { message: string; previous: string; candidates: unknown[] }) => string;
@@ -231,7 +231,7 @@ export async function predictOpenAI(prompt: string, config: PredictConfig, optio
 
 /** The whole hint for one message over the skills this harness may see. Never throws: a failure is an answer that says so. */
 export async function answerHint(request: HintRequest, skills: HintSkill[], config: HintConfig | null,
-  options: { signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch; calls?: HintCalls }): Promise<HintAnswer> {
+  options: { signal: AbortSignal; count?: CountProvider; fetchImpl?: typeof fetch; calls?: HintCalls; gatesFirst?: boolean }): Promise<HintAnswer> {
   if (!config) return { status: "unavailable", reason: "hint_not_configured" };
   try {
     const key = await readKey(config.key_file);
@@ -241,10 +241,15 @@ export async function answerHint(request: HintRequest, skills: HintSkill[], conf
     const predict = predictConfig
       ? (input: { message: string; previous: string; candidates: unknown[] }) => predictOpenAI(hint.predictPrompt(input), predictConfig, options)
       : undefined;
-    const chosen = await hint.chooseSkill({ message: request.message, previous: request.previous ?? "", skills, evaluate, ...(predict ? { predict } : {}), ...(request.seen ? { seen: request.seen } : {}) });
+    const batch = process.env.THEHIVECOMB_ROSETTA === "1" && process.env.THEHIVECOMB_ROSETTA_FAST === "1" && process.env.THEHIVECOMB_ROSETTA_SELECTIVE === "1";
+    const chosen = await hint.chooseSkill({ message: request.message, previous: request.previous ?? "", skills, evaluate, batch, gatesFirst: options.gatesFirst, ...(predict ? { predict } : {}), ...(request.seen ? { seen: request.seen } : {}) });
     if (chosen.error || !chosen.decision) return { status: "unavailable", reason: "decision_model_failed", detail: chosen.error ?? "no_decision" };
+    const text = hint.hintText(chosen.decision, options.calls);
+    const guidance = batch && options.calls && chosen.decision.action === "hint" && text
+      ? "For advice, preserve each applicable step, including who acts, recipients, order and conditions. This grants no permission to act.\n" + text
+      : null;
     return {
-      status: "ok", ...chosen.decision, text: hint.hintText(chosen.decision, options.calls), model: chosen.model ?? config.model, rubric_version: hint.rubricVersion, calls: chosen.calls,
+      status: "ok", ...chosen.decision, text: guidance && Buffer.byteLength(JSON.stringify(guidance)) <= 2200 ? guidance : text, model: chosen.model ?? config.model, rubric_version: hint.rubricVersion, calls: chosen.calls,
       ...(chosen.signals ? { signals: chosen.signals } : {}), ...(predictConfig ? { predict_model: predictConfig.model } : {}),
     };
   } catch (error) {

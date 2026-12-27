@@ -59,6 +59,9 @@ jobs:
         run: |
           node .agents/skills/verify-comb-library/scripts/verify.mjs
           node .agents/skills/formal-verification-advisor/check.mjs
+          node .agents/skills/formal-verification-shortcuts/check.mjs
+          python3 -B tests/hermes-delivery-test.py
+          python3 -B bench/rosetta/hosts/test_probe.py
           node bench/evolution/advisor.mjs
       - name: Run portable tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

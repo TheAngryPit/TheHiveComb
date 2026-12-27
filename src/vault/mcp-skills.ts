@@ -34,7 +34,7 @@ const buildFolders = new Set(["dist", "node_modules", "build"]);
 const uriSafe = new RegExp(`^[A-Za-z0-9][A-Za-z0-9._-]{0,${maxSkillNameChars - 1}}$`);
 
 /** Answers are per harness (its scope, and discover's counts), so a shared cache must never serve one harness's answer to another. */
-const freshness = { ttlMs: 60_000, cacheScope: "private" } as const;
+export const freshness = { ttlMs: 60_000, cacheScope: "private" } as const;
 
 export type ManifestEntry = { uri: string; digest: string; size: number };
 export type ServedSkill = {

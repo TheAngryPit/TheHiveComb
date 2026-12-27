@@ -29,7 +29,7 @@ function out(status: string, reason: string, extra: object = {}): number {
   return status === "ok" || status === "listening" || status === "preview" ? 0 : 1;
 }
 
-const valueFlags = ["--run-id", "--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
+const valueFlags = ["--view-json", "--run-id", "--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
 
 /** What every target's installer may read: each takes the options of its own and ignores the rest. */
 export type TargetOptions = InstallOptions & CodexInstallOptions & OpenclawInstallOptions & HermesInstallOptions;
@@ -48,6 +48,8 @@ const usage = [
   "",
   "Main operations:",
   "  thehivecomb v2 gateway plugin-update|plugin-rollback --gateway-dir <dir> --json [--apply]",
+  "  thehivecomb v2 gateway index --gateway-dir <dir> --vault-root <dir> --json [--apply | --skill <name> [--harness-id <id> [--view-json <view>]]]",
+  "      Preview the index, build it with --apply, or inspect a selective pilot revision with --skill.",
   "  thehivecomb v2 gateway serve --gateway-dir <dir> --json [--port 4791]",
   "      Run the gateway in this terminal until you stop it.",
   "  thehivecomb v2 gateway autostart --gateway-dir <dir> --json [--port 4791] [--apply]",
@@ -108,7 +110,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     "autostart-remove": ["--label", "--launch-agents-dir"],
     stop: ["--label", "--launch-agents-dir"],
     classify: ["--vault-root", "--provider", "--model", "--provider-bin", "--batch-size", "--max-calls", "--apply"],
-    index: ["--vault-root", "--provider", "--model", "--provider-bin", "--batch-size", "--max-calls", "--apply"],
+    index: ["--vault-root", "--skill", "--harness-id", "--view-json", "--provider", "--model", "--provider-bin", "--batch-size", "--max-calls", "--apply"],
     pins: ["--action", "--harness", "--skill", "--skills-dir", "--vault-root", "--days", "--limit", "--apply"],
     assign: ["--action", "--harness", "--agent", "--skill", "--vault-root", "--openclaw-state-dir", "--openclaw-bin", "--apply"],
     scope: ["--action", "--harness-id", "--skill", "--category", "--days", "--limit", "--apply"],
@@ -309,6 +311,13 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     }
     if (operation === "index") {
       const number = (flag: string) => (flags.has(flag) ? Number(flags.get(flag)) : null);
+      if (flags.has("--skill")) {
+        if (given.some(flag => !["--vault-root", "--skill", "--harness-id", "--view-json"].includes(flag))) return out("invalid_request", "invalid_arguments");
+        const { reviewSelectiveIndex } = await import("./rosetta-selective.js");
+        const { status, reason, ...rest } = await reviewSelectiveIndex(gatewayDir, flags.get("--vault-root")!, flags.get("--skill")!, flags.get("--harness-id"), flags.get("--view-json"));
+        return out(status, reason, rest);
+      }
+      if (flags.has("--harness-id") || flags.has("--view-json")) return out("invalid_request", "invalid_arguments");
       const { indexVault } = await import("./index-command.js");
       const { status, reason, ...rest } = await indexVault({
         gatewayDir, vaultRoot: flags.get("--vault-root")!, provider: flags.get("--provider") ?? "claude", model: flags.get("--model") ?? null,

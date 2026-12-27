@@ -123,6 +123,19 @@ pub fn run(input: Value) -> Value {
                 Some(pos) => {
                     let item = cache.remove(pos).unwrap();
                     let index = &item.1;
+                    let visible = input["visible"].as_array().unwrap();
+                    let mut scoped = HashMap::new();
+                    let (documents, total) = if input["scope_statistics"] == true && visible.len() != index.entries.len() {
+                        for row in visible {
+                            let entry = &index.entries[row[0].as_u64().unwrap() as usize];
+                            for (word, _) in &entry.tokens {
+                                *scoped.entry(word.clone()).or_insert(0.0) += 1.0;
+                            }
+                        }
+                        (&scoped, visible.len() as f64)
+                    } else {
+                        (&index.documents, index.total)
+                    };
                     let words: Vec<_> = input["words"]
                         .as_array()
                         .unwrap()
@@ -130,21 +143,20 @@ pub fn run(input: Value) -> Value {
                         .map(|w| {
                             let word = w.as_str().unwrap();
                             let idf = (1.0
-                                + index.total
-                                    / (1.0 + index.documents.get(word).copied().unwrap_or(0.0)))
+                                + total
+                                    / (1.0 + documents.get(word).copied().unwrap_or(0.0)))
                             .ln();
                             (
                                 word,
                                 idf,
                                 word.encode_utf16().count() >= 3,
-                                variants(word, &index.documents),
+                                variants(word, documents),
                             )
                         })
                         .collect();
                     let mut scored = Vec::new();
                     let mut direct = false;
                     let mut partial = false;
-                    let visible = input["visible"].as_array().unwrap();
                     for row in visible {
                         let i = row[0].as_u64().unwrap() as usize;
                         let entry = &index.entries[i];

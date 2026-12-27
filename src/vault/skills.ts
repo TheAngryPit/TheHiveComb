@@ -77,6 +77,14 @@ const queryNoise = new Set([
   "como", "para", "uma", "por", "com", "dos", "que", "qual", "quero", "fazer",
 ]);
 
+export function arithmeticOnly(query: string) {
+  const expression = query.normalize("NFC").toLowerCase().trim().replace(/\s+/gu, " ")
+    .replace(/^(?:what is|how much is|calculate|quanto é|quanto dá|calcula|wie viel ist|wie viel sind|was ist|berechne) /u, "")
+    .replace(/[?.!] (?:(?:answer|reply|respond) (?:briefly|concisely)|(?:responde|responda) (?:brevemente|de forma (?:breve|curta|concisa)|em poucas palavras)|antworte (?:knapp|kurz|kurz und bündig))[.!]?$/u, "")
+    .replace(/[?.!] (?:answer|reply|respond|responde|responda|antworte) (?:in|em) (?:(?:up to|at most|até|no máximo|höchstens|maximal) )?[\p{L}\d]+ (?:lines?|linhas?|zeilen?|words?|palavras?|wörter|wörtern)[.!]?$/u, "");
+  return /^-?\d+(?:[.,]\d+)?(?: ?(?:[+*/×÷−-]|plus|minus|times|divided by|mais|menos|vezes|dividido por|mal|geteilt durch) ?-?\d+(?:[.,]\d+)?)+[?!.]?$/u.test(expression);
+}
+
 function searchWords(query: string) {
   const tokens = words(query).slice(0, 16);
   if (tokens.length < 2) return tokens;
@@ -193,11 +201,15 @@ async function listResources(root: string, handlePrefix: string): Promise<{ reso
 let nextSearchId = 0;
 const searchFinalizer = new FinalizationRegistry<number>(id => {
   try { engine("search", { action: "drop", id }); } catch {}
+  try { engine("rosetta", { action: "drop", id }); } catch {}
 });
 
 export class OwnerVault {
   private readonly searchId = ++nextSearchId;
   private searchDirty = true;
+  private languageDirty = true;
+  private readonly aliases = new WeakMap<VaultSkill, string>();
+  private readonly aliasPhrases = new WeakMap<VaultSkill, readonly string[]>();
   private skills = new Map<string, VaultSkill>();
   private resources = new Map<string, { skill: VaultSkill; resource: Resource }>();
   private scannedAt = 0;
@@ -214,6 +226,7 @@ export class OwnerVault {
     readonly root: string,
     private readonly readTypes: () => Promise<TypeStore> = async () => new Map(),
     private readonly readTerms: () => Promise<ReadonlyMap<string, { terms: readonly string[] }>> = async () => new Map(),
+    readonly rosetta = process.env.THEHIVECOMB_ROSETTA === "1",
   ) { searchFinalizer.register(this, this.searchId); }
 
   /** Rescans at most once a second, so a skill installed a moment ago is found without a restart. */
@@ -291,6 +304,10 @@ export class OwnerVault {
       };
       // a skill's search terms weigh no more than its description: they widen what finds it, they never outrank its own name
       const terms = (termsByHash.get(hash)?.terms ?? []).join(" ");
+      if (this.rosetta) {
+        this.aliases.set(skill, terms);
+        if (process.env.THEHIVECOMB_ROSETTA_SELECTIVE === "1" && process.env.THEHIVECOMB_ROSETTA_FAST === "1") this.aliasPhrases.set(skill, [...(termsByHash.get(hash)?.terms ?? [])]);
+      }
       for (const [text, weight] of [[name, 4], [entry, 2], [skill.description, 1], [terms, 1]] as const) {
         // A word counts once per field, so a long repetitive name or description cannot outscore a precise one.
         for (const word of new Set(words(text))) skill.tokens.set(word, (skill.tokens.get(word) ?? 0) + weight);
@@ -334,8 +351,13 @@ export class OwnerVault {
     for (const [handle, skill] of this.skills) if (!skills.has(handle)) this.retire(handle, skill.folder);
     for (const [handle, found] of this.resources) if (!resources.has(handle)) this.retire(handle, found.skill.folder);
     for (const handle of [...skills.keys(), ...resources.keys()]) this.retired.delete(handle);
-    this.skills = skills;
+    if (this.rosetta && !this.languageDirty) {
+      const previous = [...this.skills.values()];
+      this.languageDirty = previous.length !== skills.size || [...skills.values()].some((s, i) =>
+        previous[i]?.handle !== s.handle || this.aliases.get(previous[i]!) !== this.aliases.get(s));
+    }
     this.searchDirty = true;
+    this.skills = skills;
     this.resources = resources;
     this.complete = complete;
     this.scannedAt = Date.now();
@@ -353,6 +375,13 @@ export class OwnerVault {
     this.retired.delete(handle);
     this.retired.set(handle, folder);
     while (this.retired.size > retiredCap) this.retired.delete(this.retired.keys().next().value as string);
+  }
+
+  selectiveRows(allow: Allow = everything) {
+    if (!this.rosetta || !this.complete) return null;
+    const visible = this.all().filter(skill => skill.modelInvocable && allow(skill));
+    if (visible.some(skill => !this.aliasPhrases.has(skill))) return null;
+    return visible.map(skill => ({ folder: skill.folder, name: skill.name, hash: skill.hash, description: skill.description.normalize("NFC"), aliases: [...(this.aliasPhrases.get(skill) ?? [])] }));
   }
 
   /** Every current skill. */
@@ -461,6 +490,31 @@ export class OwnerVault {
     return n;
   }
 
+  discover(query: string, allow: Allow = everything) {
+    if (!this.rosetta || !this.complete || query.length > 4000 || arithmeticOnly(query)) return [];
+    const all = [...this.skills.values()];
+    const visible = all.flatMap((s, i) => s.modelInvocable && allow(s) ? [i] : []);
+    if (!visible.length) return [];
+    const id = this.searchId;
+    const rank = () => engine<Array<{ index: number; score: number; strong: boolean; hits: number; rareHits: number; corroborated: boolean }> | null>(
+      "rosetta", {action: "rank", id, query: query.normalize("NFC"), visible});
+    let result = this.languageDirty ? null : rank();
+    if (result === null) {
+      const entries = all.map(s => !s.modelInvocable ? {} : ({
+        name: s.name, description: s.description.normalize("NFC"),
+        body: s.body.subarray(0, 8192).toString("utf8").normalize("NFC"),
+        aliases: this.aliases.get(s) ?? "",
+      }));
+      engine("rosetta", {action: "put", id, entries});
+      this.languageDirty = false;
+      result = rank();
+    }
+    const allowed = new Set(visible);
+    return (result ?? []).filter(row => allowed.has(row.index)).map(row => ({
+      skill: all[row.index]!, score: row.score, strong: row.strong, hits: row.hits, rareHits: row.rareHits, corroborated: row.corroborated,
+    }));
+  }
+
   /**
    * Ranked candidates, best first, at most `limit`, each description cut to `searchDescriptionChars` (and marked when it was).
    * `remaining` says how many more matched, so an agent knows whether a wider look could find more.
@@ -470,12 +524,21 @@ export class OwnerVault {
     remaining: number;
   } {
     const all = [...this.skills.values()];
+    const exact = query.trim().toLowerCase();
+    const exactOnly = this.rosetta && arithmeticOnly(query);
+    const literalId = exactOnly && /^\d+(?:[-/]\d+)+$/u.test(exact) && /\d{2}/u.test(exact);
     const visible: Array<[number, number | string]> = [];
     for (const [i, skill] of all.entries()) {
-      if (!allow(skill)) continue;
+      if (!allow(skill) || (this.rosetta && !skill.modelInvocable)) continue;
+      if (exactOnly && skill.name.toLowerCase() !== exact) {
+        if (!literalId) continue;
+        const metadata = skill.name + " " + skill.description;
+        if (!metadata.match(/\d+(?:[-/]\d+)+/gu)?.includes(exact)) continue;
+      }
       const use = usage?.get(skill.folder) ?? 0;
       visible.push([i, Number.isFinite(use) ? use : String(use)]);
     }
+    if (exactOnly && !visible.length) return { candidates: [], remaining: 0 };
     const put = () => {
       const ordered = all.map((skill, i) => ({skill, i})).sort((a, b) => a.skill.name.localeCompare(b.skill.name));
       const tie = new Map(ordered.map(({i}, rank) => [i, rank]));
@@ -491,11 +554,33 @@ export class OwnerVault {
       this.searchDirty = false;
     };
     if (this.searchDirty) put();
-    const input = {action:"rank", id:this.searchId, words:searchWords(query), visible};
+    const queryTerms = searchWords(query);
+    const freeText = this.rosetta && /\s/u.test(exact) && !/^[\p{N}\s]+$/u.test(exact);
+    const input = {
+      action: "rank", id: this.searchId, visible, scope_statistics: this.rosetta,
+      words: freeText ? queryTerms.filter(term => !/^\p{N}+$/u.test(term)) : queryTerms,
+    };
     let rows = engine<Array<[number, number | null]> | null>("search", input);
     if (rows === null) { put(); rows = engine<Array<[number, number | null]>>("search", input); }
+    const ranked = this.rosetta ? this.discover(query, allow) : [];
+    if (freeText && input.words.length && input.words.length < queryTerms.length && (rows.length || ranked.length)) {
+      const textMatches = new Set(rows.map(([i]) => all[i]!));
+      for (const { skill } of ranked) textMatches.add(skill);
+      const withNumbers = engine<Array<[number, number | null]>>("search", { ...input, words: queryTerms });
+      rows = withNumbers.filter(([i]) => textMatches.has(all[i]!));
+    }
     const scored = rows.map(([i, score]) => ({skill:all[i]!, score:score ?? NaN}));
     if (rows.some(([, score]) => score === null)) scored.sort((a, b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
+    if (this.rosetta) {
+      const scores = new Map(scored.map(({skill, score}) => [skill, score]));
+      for (const {skill, score} of ranked) scores.set(skill, (scores.get(skill) ?? 0) + score);
+      for (const [skill, score] of scores) {
+        if (skill.name.toLowerCase() === exact) scores.set(skill, Math.max(...scores.values()) + 1);
+      }
+      scored.length = 0;
+      for (const [skill, score] of scores) scored.push({skill, score});
+      scored.sort((a,b) => b.score - a.score || a.skill.name.localeCompare(b.skill.name));
+    }
     const candidates = scored.slice(0, limit).map(({ skill, score }) => {
       const cut = skill.description.length > searchDescriptionChars;
       return {

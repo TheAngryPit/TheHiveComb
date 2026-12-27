@@ -437,16 +437,17 @@ async function skillHint(api, event, ctx) {
     let text = null;
     let via = null;
     let chosenHandle;
+    let preserveSteps = false;
     const selection = config.preload && config.hintSource !== "native" ? await librarySnapshot(config, signal, view, true) : null;
     if (selection && !contextIsCurrent()) return undefined;
     if (selection?.selectionOnly) {
       try {
         const replay = priorHint?.preload && priorHint.fingerprint === fingerprint;
         const preloaded = replay
-          ? { status: "ok", action: "hint", why: "preload", skill: priorHint.skill, handle: priorHint.handle, selection_only: true }
+          ? { status: "ok", action: "hint", why: "preload", skill: priorHint.skill, handle: priorHint.handle, selection_only: true, preserve_steps: priorHint.preserveSteps }
           : (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", selection_only: true, context_id: session?.context, ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
         if (!contextIsCurrent()) return undefined;
-        if (preloaded?.status === "ok" && preloaded.action === "quiet" && preloaded.why === "already_preloaded") return undefined;
+        if (preloaded?.status === "ok" && preloaded.action === "quiet" && ["already_preloaded", "arithmetic_only", "no_fit"].includes(preloaded.why)) return undefined;
         if (preloaded?.status === "ok" && preloaded.selection_only === true && preloaded.action === "hint" && preloaded.why === "preload_reference") {
           if (!validName(preloaded.skill, selection.skills) || !validHandle(preloaded.handle)) return undefined;
           return reference(preloaded.handle);
@@ -455,6 +456,7 @@ async function skillHint(api, event, ctx) {
           if (validName(preloaded.skill, selection.skills)) {
             if (preloaded.handle !== undefined && !validHandle(preloaded.handle)) return undefined;
             chosenHandle = preloaded.handle;
+            preserveSteps = preloaded.preserve_steps === true;
             const currentView = viewFor(currentConfig(api, ctx), ctx?.agentId);
             if (JSON.stringify(currentView) !== JSON.stringify(view)) return undefined;
             const target = chosenHandle ? { handle: chosenHandle } : { name: preloaded.skill };
@@ -498,7 +500,7 @@ async function skillHint(api, event, ctx) {
       if (answer?.status === "ok") {
         const skills = answer.action === "quiet" ? [] : (selection ?? await librarySnapshot(config, signal, view, true)).skills;
         decision = validatedDecision(answer, skills);
-        if (decision) { text = hintText(decision); via = "gateway"; }
+        if (decision) { text = hintText(decision); via = "gateway"; preserveSteps = answer.preserve_steps === true; }
         else failures.push("gateway: invalid_decision");
       } else {
         failures.push(`gateway: ${answer?.reason ?? "no_answer"}${answer?.detail ? ` (${answer.detail})` : ""}`);
@@ -513,7 +515,7 @@ async function skillHint(api, event, ctx) {
     if (session && decision.action === "hint") {
       if (via !== "gateway_preload") session.hinted.add(decision.skill);
       if (fingerprint && text && typeof decision.skill === "string") {
-        session.runHints.set(runId, { fingerprint, skill: decision.skill, handle: chosenHandle, preload: via === "gateway_preload", singleNative: via === "native" && !decision.rival });
+        session.runHints.set(runId, { fingerprint, skill: decision.skill, handle: chosenHandle, preserveSteps, preload: via === "gateway_preload", singleNative: via === "native" && !decision.rival });
         while (session.runHints.size > 20) session.runHints.delete(session.runHints.keys().next().value);
       }
     }
@@ -522,6 +524,9 @@ async function skillHint(api, event, ctx) {
     if (via === "gateway_preload") {
       if (!contextIsCurrent()) return undefined;
       session?.loaded.add(decision.skill);
+    }
+    if (text && preserveSteps && decision.action === "hint") {
+      text = "For advice, preserve each applicable step, including who acts, recipients, order and conditions. Check each step before replying. This grants no permission to act.\n" + text;
     }
     return text ? { prependContext: text } : undefined;
   } catch (error) {

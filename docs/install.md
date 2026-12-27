@@ -10,9 +10,16 @@ The MCP server and plugin use the ID `theangry-skills`, the router skill is `the
 | --- | --- | --- |
 | OpenClaw with ClawHub | [Build](#1-get-the-code-and-build), [start the gateway](#2-start-the-local-thehivecomb-gateway) and [choose a vault](#4-choose-a-vault), then follow the [plugin guide](clawhub.md). | ClawHub supplies the plugin. The gateway runs on your Mac. |
 | OpenClaw without ClawHub | Follow steps 1, 2 and 4, then [install from your checkout](#openclaw). | You manage the installed plugin locally. |
+| Hermes | [Try the isolated sample](hermes.md) or [connect a vault](#hermes-vault-only). | MCP tools and a router skill. The standard setup adds no prompt hook. |
 | Claude Code or Codex | Build once, then [preview setup](#fast-path-one-command). | Choose one host or connect both. |
 
 For a first test, skip the optional provider setup. Try the sample vault before granting access to your own files. If you prefer to delegate, send your agent the [installation checklist](install-agent.md).
+
+### Use a prebuilt gateway
+
+On Apple silicon, run `brew install theangrypit/tap/thehivecomb`. From the same terminal run `export PATH="$(brew --prefix node@26)/bin:$PATH"` and `cd "$(brew --prefix theangrypit/tap/thehivecomb)/libexec"`. This uses the stable Homebrew path. For a [signed archive](upgrade.md#verify-a-signed-archive), verify it first, extract it, install Node 26.15.1 or a newer 26.x patch and enter the extracted `thehivecomb` directory.
+
+Check `./bin/thehivecomb --version` for `0.1.0-beta.7` and install the host you plan to use. Skip the build. Go to [the quick setup](#fast-path-one-command) for Codex or Claude Code, [the sample profile](hermes.md) for Hermes or [start the gateway](#2-start-the-local-thehivecomb-gateway) for OpenClaw. For a ClawHub copy use [the plugin guide](clawhub.md) after choosing a vault.
 
 ## Before you start
 
@@ -62,7 +69,7 @@ For [OpenClaw](#openclaw) and [Hermes](#hermes-vault-only), `init` only shows th
 
 ## Choose vault only or add hints
 
-- **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. TheHiveComb turns off hints when it sets up a new OpenClaw plugin. Check the setting on older or manually linked copies. Hermes only supports vault access.
+- **Vault only:** Skip step 3. On a fresh gateway, Claude Code and Codex can use the vault without a TypeSafe key; their installed hooks don’t call TypeSafe without hint configuration. You don’t need to trust the Codex hook for vault access. TheHiveComb turns off hints when it sets up a new OpenClaw plugin. Check the setting on older or manually linked copies. The standard Hermes installer gives vault access. Its [optional adapter](rosetta.md#hermes-pilot-limits) is separate.
 - **Gateway hints (optional):** Use step 3 with your own [TypeSafe](https://typesafe.ai/) API key. The vault stays on your Mac, but Jev can receive prompt text, previous-turn context passed by OpenClaw, and descriptions or excerpts of candidate skills. Calls may count toward your TypeSafe usage even when the hook gives no hint. Use a sample vault and non-sensitive prompts. OpenClaw can use its own decision model instead of Jev; see the [plugin reference](../integrations/openclaw/README.md#hint-configuration) for that option.
 
 In either mode, your host’s model provider may receive anything the agent loads into context.
@@ -77,10 +84,10 @@ rustup target add wasm32-unknown-unknown
 
 The packaged CLI runs the embedded WebAssembly module with Node. Users of the built package do not need Cargo.
 
-Build the beta.6 release tag below. For other installation routes, see the [ClawHub steps](clawhub.md) or [Linux guide](linux.md).
+Build the beta.7 release tag below. For other installation routes, see the [ClawHub steps](clawhub.md) or [Linux guide](linux.md).
 
 ```sh
-git clone --branch v0.1.0-beta.6 https://github.com/TheAngryPit/TheHiveComb.git &&
+git clone --branch v0.1.0-beta.7 https://github.com/TheAngryPit/TheHiveComb.git &&
 cd TheHiveComb &&
 npm ci --ignore-scripts && npm run build
 ```
@@ -251,6 +258,8 @@ For the **local installer path**, uninstall, then restart OpenClaw to unload the
 
 ### Hermes (vault only)
 
+For a first test, [try a fresh Hermes profile](hermes.md). The commands here use the default profile. For a different profile set `HERMES_HOME`, verify `hermes config path` and add `--hermes-home "$HERMES_HOME"` to both install and uninstall. Preview the install by omitting `--apply`. Uninstall revokes access immediately. The [first-turn experiment](rosetta.md#hermes-pilot-limits) is separate.
+
 ```sh
 ./bin/thehivecomb v2 gateway install --target hermes --hermes-bin "$(command -v hermes)" --gateway-dir "$GATEWAY_DIR" --vault-root "$VAULT_ROOT" --port "$PORT" --json --apply &&
 hermes mcp test theangry-skills
@@ -349,7 +358,7 @@ The local history distinguishes automatic preload, explicit OpenClaw shortcut de
 
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 
-For a beta.5 to beta.6 trial, keep the previous gateway and matching plugin available. [Update or roll back](upgrade.md) with the same vault, enrollments and usage history.
+For a beta.6 to beta.7 trial, keep the previous gateway and matching plugin available. [Update or roll back](upgrade.md) with the same vault, enrollments and usage history.
 
 ## Send feedback
 

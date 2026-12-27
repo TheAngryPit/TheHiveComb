@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, lstatSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkNativePaths } from "./check-native-paths.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const linux = process.platform === "linux" && process.arch === "x64";
@@ -10,7 +11,8 @@ if (!linux && !(process.platform === "darwin" && ["arm64", "x64"].includes(proce
 const platform = linux ? "linux" : "macos";
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
 const json = (file) => JSON.parse(readFileSync(path.join(root, file), "utf8"));
-const version = json("integrations/openclaw/package.json").version;
+const version = json("package.json").version;
+if (json("integrations/openclaw/package.json").version !== version) throw new Error("OpenClaw plugin version mismatch");
 if (!/^\d+\.\d+\.\d+-beta\.\d+$/.test(version)) throw new Error("Expected a beta version");
 const locked = json("package-lock.json").packages["node_modules/yaml"].version;
 if (json("node_modules/yaml/package.json").version !== locked || json("package.json").dependencies.yaml !== locked) throw new Error("Installed yaml does not match the lockfile");
@@ -35,7 +37,8 @@ for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-types
 writeFileSync(path.join(stage, "README.txt"), `TheHiveComb ${version} for ${linux ? "Linux x86_64" : "macOS"}
 Source commit ${revision}
 OpenClaw plugin ${version} included. Requires Node.js 26.15.1 or later in the 26.x series.
-Updating beta.5? See docs/upgrade.md for upgrades and rollback.
+Hermes users can start with docs/hermes.md. The optional CLI adapter stays off until you enable it.
+See docs/upgrade.md for upgrades and rollback.
 Start with a sample vault and grant access only to trusted skills.
 Your agent may send loaded content to its model provider. Optional Jev hints can send prompt text, conversation excerpts and skill information to TypeSafe.
 ${linux ? "Linux preview. See docs/linux.md for setup and removal." : "The Developer ID signature on signed builds covers the native hook only."}
@@ -52,11 +55,14 @@ function built(dir) {
     else if (stat.isSymbolicLink()) throw new Error(`Symlink not allowed: ${relative}`);
   }
 }
-copy("docs/upgrade.md");
+for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md"]) copy(file);
 if (linux) copy("docs/linux.md");
 built("dist/src");
-copy("dist/src/native/comb_engine.wasm");
-copy(`dist/src/native/comb-hook-${process.platform}-${process.arch}`);
+for (const name of ["comb_engine.wasm", `comb-hook-${process.platform}-${process.arch}`]) {
+  const relative = `dist/src/native/${name}`;
+  copy(relative);
+  checkNativePaths(path.join(stage, relative));
+}
 const seen = new Set();
 for (const [crate, target] of [["hook", linux ? "x86_64-unknown-linux-gnu" : process.arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin"], ["engine", "wasm32-unknown-unknown"]]) {
   const metadata = JSON.parse(execFileSync("cargo", ["metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", target], { cwd: path.join(root, "rust", crate), encoding: "utf8" }));

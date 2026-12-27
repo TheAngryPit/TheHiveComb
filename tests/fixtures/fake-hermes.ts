@@ -57,7 +57,7 @@ const envMode = () => (process.env.FAKE_HERMES_ENV_MODE ? parseInt(process.env.F
 const envLines = () => { try { return fs.readFileSync(envPath, 'utf8').split('\\n'); } catch { return ['']; } };
 const definesKey = (line, key) => new RegExp('^\\\\s*(export\\\\s+)?' + key + '\\\\s*=').test(line);
 // Hermes rewrites the file with plain line endings
-const saveEnvLines = (lines) => { fs.mkdirSync(home, { recursive: true, mode: 0o700 }); fs.writeFileSync(envPath, lines.map((line) => line.replace(/\\r$/, '')).join('\\n'), { mode: envMode() }); };
+const saveEnvLines = (lines) => { const created = !fs.existsSync(envPath); fs.mkdirSync(home, { recursive: true, mode: 0o700 }); fs.writeFileSync(envPath, lines.map((line) => line.replace(/\\r$/, '')).join('\\n'), { mode: envMode() }); if (created && process.env.FAKE_HERMES_ENV_MODE) fs.chmodSync(envPath, envMode()); };
 // Hermes edits the file in place: comments and every other line stay; a key that is there is replaced where it is, a new one is appended
 const setEnvLine = (key, value) => { const lines = envLines(); const at = lines.findIndex((line) => definesKey(line, key)); if (at >= 0) lines[at] = key + '=' + value; else { if (lines[lines.length - 1] === '') lines.pop(); lines.push(key + '=' + value, ''); } saveEnvLines(lines); };
 const unsetEnvLine = (key) => saveEnvLines(envLines().filter((line) => !definesKey(line, key)));

@@ -1,10 +1,10 @@
-# Preparing a macOS beta
+# Preparing a gateway beta
 
-The ClawHub archive supplies the OpenClaw plugin. The macOS archive supplies the local CLI, gateway, WebAssembly engine, native hook, OpenClaw integration and pinned YAML runtime. This is a maintainer procedure. The [manual install](install.md) and [agent checklist](install-agent.md) describe the available installation routes.
+The ClawHub archive supplies the OpenClaw plugin. The macOS and Linux archives supply the local CLI, gateway, WebAssembly engine, native hook, OpenClaw integration, optional Hermes adapter and pinned YAML runtime. Verify their versions against the release tag. Follow the [Hermes walkthrough](hermes.md) with the extracted files, including removal and a denied read after revocation. This is a maintainer procedure. The [manual install](install.md) and [agent checklist](install-agent.md) describe the available installation routes.
 
 ## What testers should know
 
-A Developer ID signature identifies the signer of the native hook. The JavaScript and WebAssembly need separate verification through the archive digest and provenance. Apple notarization is an automated check. It cannot certify the behaviour of a skill you add or the actions your agent takes.
+A Developer ID signature identifies the signer of the native hook. Verify the [detached signature](upgrade.md#verify-a-signed-archive) and release provenance for the entire archive, including the JavaScript, Python and WebAssembly. Apple notarization is an automated check. It cannot certify the behaviour of a skill you add or the actions your agent takes.
 
 Include the version, architecture, source commit, verification steps and [data flows](../README.md#privacy-and-optional-costs) in each release. Keep the MIT license and dependency notices in the archive. Link to [private vulnerability reporting](../SECURITY.md). Review privacy and support obligations again before offering paid services or collecting usage data.
 
@@ -30,7 +30,7 @@ The script creates a private staging directory under `.scratch` or the directory
 
 ## Verify upgrades before distribution
 
-On each supported platform, extract the trusted beta.5 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
+On each supported platform, extract the trusted beta.6 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
 
 ```sh
 node scripts/check-gateway-upgrade.mjs "$PREVIOUS/bin/thehivecomb" "$CANDIDATE/bin/thehivecomb"
