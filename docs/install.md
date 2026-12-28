@@ -1,6 +1,6 @@
 # Install TheHiveComb on macOS
 
-For the Blood preview use the [signed disk image](upgrade.md#verify-a-signed-archive) on Apple silicon with macOS 26.7.3 or newer. Verify the file before opening it. Copy the entire thehivecomb folder to a new versioned location and eject the image. Leave the previous folder intact for recovery. See [the gateway selection guide](blood.md).
+For the Blood preview use the [signed disk image](upgrade.md#verify-a-signed-archive) on Apple silicon. We tested macOS 15.3.1, 26.7.3 and 27.3.1. Verify the file before opening it. Copy the entire thehivecomb folder to a new versioned location and eject the image. Leave the previous folder intact for recovery. See [the gateway selection guide](blood.md).
 
 Use Terminal in your logged-in macOS desktop session, as yourself and without sudo. The steps start one local service and connect one host. Start with vault access alone, or opt in to an external decision provider for automatic hints. Check the result at each step before moving on.
 
