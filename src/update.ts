@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { version as currentVersion } from "./version.js";
 
-const releaseKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII1Qc2uRFK69oTEJA6RbWDNPPo/ZCAIczT/9WDD9SPFJ TheHiveComb-release";
+export const releaseKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII1Qc2uRFK69oTEJA6RbWDNPPo/ZCAIczT/9WDD9SPFJ TheHiveComb-release";
 const allowedHosts = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]);
 const maxArchive = 512 * 1024 * 1024;
 
@@ -13,13 +13,14 @@ type Plan = { version: string; asset: string; url: string; current_version: stri
 export function updatePlan(version: string, platform = process.platform, arch = process.arch, format?: string): Plan {
   if (!/^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$/.test(version) || version.length > 48) throw new Error("invalid_release_version");
   if (format !== undefined && format !== "dmg" && format !== "tar.gz") throw new Error("unsupported_archive_format");
-  const target = platform === "darwin" && arch === "arm64" ? `darwin-arm64.${format ?? "dmg"}` : platform === "linux" && arch === "x64" && (format === undefined || format === "tar.gz") ? "linux-x64.tar.gz" : null;
+  const macFormat = format ?? (/^0\.1\.0-beta\.[1-7]$/.test(version) ? "tar.gz" : "dmg");
+  const target = platform === "darwin" && arch === "arm64" ? `darwin-arm64.${macFormat}` : platform === "linux" && arch === "x64" && (format === undefined || format === "tar.gz") ? "linux-x64.tar.gz" : null;
   if (!target) throw new Error("unsupported_platform");
   const asset = `thehivecomb-${version}-${target}`;
   return { version, asset, url: `https://github.com/TheAngryPit/TheHiveComb/releases/download/v${version}/${asset}`, current_version: currentVersion, automatic_install: false };
 }
 
-async function download(url: string, destination: string, limit: number): Promise<string> {
+export async function download(url: string, destination: string, limit: number): Promise<string> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 120_000);
   try {
@@ -72,6 +73,7 @@ export async function verifySignature(archive: string, signature: string, signer
 }
 
 export async function runUpdate(args: string[]): Promise<number> {
+  if (args.some(arg => /^--(apply|rollback|recover|auto)(=|$)/.test(arg))) return (await import("./update-managed.js")).runManaged(args);
   let version = "";
   let destination: string | undefined;
   let format: string | undefined;

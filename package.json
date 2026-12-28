@@ -41,6 +41,7 @@
     "docs/install.md",
     "docs/clawhub.md",
     "docs/upgrade.md",
+    "docs/managed-updates.md",
     "docs/install-agent.md",
     "docs/large-preload.md",
     "docs/library.md",

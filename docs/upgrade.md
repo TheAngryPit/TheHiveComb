@@ -4,6 +4,10 @@ Keep your existing gateway directory, vault, port and host profiles. For ClawHub
 
 The packaged gateway checks [Blood compatibility](blood.md) each time it starts. Keep the same vault and enrollments. For a manual recovery on the new version, add `--engine node` to the gateway serve command. Remove this flag before returning to a release that predates engine selection. ClawHub plugins stay under ClawHub management.
 
+## Automatic updates for direct installations
+
+Use the [optional standalone updater](managed-updates.md) to check on startup and roll back failed activations. Homebrew and ClawHub keep control of their own installs.
+
 ## Preview a signed direct download
 
 For a release archive, you can preview the source without changing anything. The version must be chosen explicitly from the release notes.
