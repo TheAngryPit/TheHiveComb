@@ -1,5 +1,7 @@
 # Install TheHiveComb on macOS
 
+For the Blood preview use the [signed disk image](upgrade.md#verify-a-signed-archive) on Apple silicon with macOS 27.3.1 or newer. Verify the file before opening it. Copy the entire thehivecomb folder to a new versioned location and eject the image. Leave the previous folder intact for recovery. See [the foreground gateway guide](blood.md).
+
 Use Terminal in your logged-in macOS desktop session, as yourself and without sudo. The steps start one local service and connect one host. Start with vault access alone, or opt in to an external decision provider for automatic hints. Check the result at each step before moving on.
 
 The MCP server and plugin use the ID `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and JSON replies use `theangryskills.*`. These are TheHiveComb components.

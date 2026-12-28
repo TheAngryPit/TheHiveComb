@@ -59,20 +59,28 @@ jobs:
           ./bin/thehivecomb --help > /dev/null
           cp "$GITHUB_WORKSPACE/scripts/check-host-install.mjs" scripts/
           node scripts/check-host-install.mjs openclaw "$host"
-      - name: Verify upgrade from beta.6 and return with the same enrollment
+      - name: Verify upgrade from beta.7 and return with the same enrollment
         run: |
           previous="$(mktemp -d)"
           cd "$previous"
           curl --fail --location --retry 2 --proto '=https' --proto-redir '=https' \
-            -o beta.tar.gz https://github.com/TheAngryPit/TheHiveComb/releases/download/v0.1.0-beta.6/thehivecomb-0.1.0-beta.6-linux-x64.tar.gz
-          echo "10e7f0b85a1d42c2ca20d9606f16efe0bd4f51d28b5cfaa508c2c198f19594ec  beta.tar.gz" | sha256sum --check
+            -o beta.tar.gz https://github.com/TheAngryPit/TheHiveComb/releases/download/v0.1.0-beta.7/thehivecomb-0.1.0-beta.7-linux-x64.tar.gz
+          echo "1286f5e80effa9b33f2519887f2810c22f7f6d40f279f55a329c36726834e784  beta.tar.gz" | sha256sum --check
           tar -xzf beta.tar.gz
           test -s "$RUNNER_TEMP/download/thehivecomb/docs/upgrade.md"
           node "$GITHUB_WORKSPACE/scripts/check-gateway-upgrade.mjs" \
             "$previous/thehivecomb/bin/thehivecomb" "$RUNNER_TEMP/download/thehivecomb/bin/thehivecomb"
+      - name: Separate the Node smoke build from distribution archives
+        run: |
+          cd "$RUNNER_TEMP/download"
+          test ! -e thehivecomb/bin/comb-gateway
+          for archive in *.tar.gz; do
+            mv "$archive" "node-only-$archive"
+            sha256sum "node-only-$archive" > "node-only-$archive.sha256"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: thehivecomb-linux-x64
-          path: ${{ runner.temp }}/download/*.tar.gz*
+          name: node-only-smoke-linux-x64
+          path: ${{ runner.temp }}/download/node-only-*.tar.gz*
           if-no-files-found: error
           retention-days: 14
