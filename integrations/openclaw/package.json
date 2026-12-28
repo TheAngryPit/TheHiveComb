@@ -20,7 +20,8 @@
     "hint.js",
     "openclaw.plugin.json",
     "skills",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "license": "MIT",
   "homepage": "https://github.com/TheAngryPit/TheHiveComb",

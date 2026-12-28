@@ -2,7 +2,23 @@
 
 Keep your existing gateway directory, vault, port and host profiles. For ClawHub installs, confirm the matching beta.8 plugin is available before changing the gateway. Keep the matching beta.7 archive for recovery. You do not need to export skills, reconnect hosts or run SQL.
 
-For the optional [Blood gateway](blood.md), first complete the default upgrade below. The Blood foreground command does not update plugins.
+The packaged gateway checks [Blood compatibility](blood.md) each time it starts. Keep the same vault and enrollments. For a manual recovery on the new version, add `--engine node` to the gateway serve command. Remove this flag before returning to a release that predates engine selection. ClawHub plugins stay under ClawHub management.
+
+## Preview a signed direct download
+
+For a release archive, you can preview the source without changing anything. The version must be chosen explicitly from the release notes.
+
+```sh
+thehivecomb update --version 0.1.0-beta.8
+```
+
+To fetch the release into a new private staging folder, pass an existing private directory you own. The command downloads only from GitHub release asset hosts and verifies the detached signature using the Comb release key before reporting success.
+
+```sh
+thehivecomb update --version 0.1.0-beta.8 --download "$HOME/Downloads/comb-staging"
+```
+
+The parent directory must already exist and not be writable by other users. The command prints the new folder, the verified file and its SHA-256. For older macOS releases distributed as tarballs, add `--format tar.gz`. Signature verification authenticates the file bytes, not its release version. Verify the version after inspecting the package. This command does not install, restart, check for a running gateway, update a plugin or perform rollback. For Homebrew and other managed installations continue using the manager. To apply a direct download, follow the update and recovery steps below.
 
 ## Update in place
 

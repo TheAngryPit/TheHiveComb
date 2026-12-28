@@ -26,7 +26,7 @@ try {
   assert.ok(existsSync(installed), `installing the tarball put nothing at node_modules/${packageName}: the package name in integrations/openclaw/package.json must be "${packageName}"`);
 
   const license = readFileSync(path.resolve(pluginRoot, "../../LICENSE"), "utf8").trim();
-  assert.ok(readFileSync(path.join(installed, "README.md"), "utf8").includes(license), "the standalone plugin must include the complete MIT notice");
+  assert.equal(readFileSync(path.join(installed, "LICENSE"), "utf8").trim(), license, "the standalone plugin must include the complete MIT licence");
   const pkg = readJson(path.join(installed, "package.json"));
   assert.equal(pkg.name, packageName);
   assert.match(pkg.openclaw?.compat?.pluginApi ?? "", /^>=[1-9]\d{3}\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?$/, "openclaw.compat.pluginApi must be exactly a version floor such as >=2026.11.10");

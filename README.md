@@ -12,7 +12,9 @@ You have a skill that turns meeting notes into actions. It keeps deadlines and n
 
 A bigger library shouldn’t mean a bigger prompt on every turn. Discovery still costs context, and an agent can skip a search. The beta gives you a way to see what loaded and check whether it helped.
 
-**[Try the Hermes beta](docs/hermes.md)** · [The Bloody Beta · optional Blood gateway](docs/blood.md) · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
+> **Public beta.** Keep a backup of your vault and the previous gateway before updating. If a workflow breaks, [report the steps](https://github.com/TheAngryPit/TheHiveComb/issues/new/choose) without prompts, tokens or private files. [Upgrade and recovery](docs/upgrade.md).
+
+**[Try the Hermes beta](docs/hermes.md)** · [The Bloody Beta · how the gateway starts](docs/blood.md) · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
 
 ## Get started
 

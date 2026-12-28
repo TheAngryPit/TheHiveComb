@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { hashPluginFiles } from '../src/gateway/install-openclaw.js';
+import { refreshOpenclaw } from '../src/gateway/install-openclaw.js';
+import { bloodPluginSafe } from '../src/gateway/blood.js';
 import { fakeOpenclawSource } from './fixtures/fake-openclaw.js';
 import { startDaemon } from './fixtures/gateway.js';
 
-const files = ['README.md', 'hint.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
+const files = ['LICENSE', 'README.md', 'hint.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
 type Env = { base: string; gateway: string; state: string; vault: string; bin: string; plugin: string; receipt: string; token: string };
 
 async function withEnv(run: (env: Env) => Promise<void>) {
@@ -30,6 +33,56 @@ const uninstall = (env: Env) => command(env, 'uninstall', ['--target', 'openclaw
 const readJson = async (file: string) => JSON.parse(await fs.readFile(file, 'utf8'));
 const pluginBytes = async (env: Env) => Promise.all(files.map(async (name) => ({ name, bytes: await fs.readFile(path.join(env.plugin, name)) })));
 const snapshot = async (env: Env) => ({ config: await fs.readFile(path.join(env.state, 'openclaw.json'), 'utf8'), token: await fs.readFile(env.token, 'utf8'), identity: (await readJson(env.receipt)).harness_id });
+
+test('Blood starts only when plugin preview needs no modification', async () => {
+  await withEnv(async (env) => {
+    const absent = await refreshOpenclaw(env.gateway, 'auto', false);
+    assert.equal(absent.reason, 'not_installed');
+    assert.equal(bloodPluginSafe(absent), true);
+    assert.equal(install(env).exit, 0);
+    const current = await refreshOpenclaw(env.gateway, 'auto', false);
+    assert.equal(current.reason, 'plugin_current');
+    assert.equal(bloodPluginSafe(current), true);
+    await oldPlugin(env);
+    const old = await pluginBytes(env);
+    const pending = await refreshOpenclaw(env.gateway, 'auto', false);
+    assert.equal(pending.reason, 'plugin_update_available');
+    assert.equal(bloodPluginSafe(pending), false);
+    assert.deepEqual(await pluginBytes(env), old);
+    await fs.appendFile(path.join(env.plugin, 'index.js'), '\noperator edit\n');
+    const changed = await refreshOpenclaw(env.gateway, 'auto', false);
+    assert.equal(changed.reason, 'plugin_modified');
+    assert.equal(bloodPluginSafe(changed), false);
+  });
+});
+
+test('packaged gateway uses Node to update an old plugin before starting Blood', { skip: !existsSync('bin/comb-gateway') }, async () => {
+  await withEnv(async (env) => {
+    assert.equal(install(env).exit, 0);
+    const old = await oldPlugin(env);
+    const explicit = spawnSync(process.execPath, ['dist/src/cli.js', 'v2', 'gateway', 'serve', '--gateway-dir', env.gateway, '--port', '0', '--engine', 'blood', '--json'], { encoding: 'utf8', timeout: 5_000 });
+    assert.equal(explicit.status, 1, explicit.stdout);
+    assert.equal(JSON.parse(explicit.stdout).reason, 'blood_plugin_refresh_required');
+    assert.deepEqual(await pluginBytes(env), old);
+    const first = await startDaemon(env.gateway);
+    try {
+      const processLine = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(first.child.pid)], { encoding: 'utf8' });
+      assert.doesNotMatch(processLine, /(?:bin|libexec)\/comb-gateway/);
+      assert.notDeepEqual(await pluginBytes(env), old);
+    } finally {
+      first.child.kill('SIGTERM');
+      await new Promise<void>((resolve) => first.child.once('exit', () => resolve()));
+    }
+    const second = await startDaemon(env.gateway);
+    try {
+      const processLine = execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(second.child.pid)], { encoding: 'utf8' });
+      assert.match(processLine, /(?:bin|libexec)\/comb-gateway/);
+    } finally {
+      second.child.kill('SIGTERM');
+      await new Promise<void>((resolve) => second.child.once('exit', () => resolve()));
+    }
+  });
+});
 
 async function oldPlugin(env: Env) {
   const pkg = path.join(env.plugin, 'package.json');
@@ -176,5 +229,26 @@ test('restart completes a journaled rollback interrupted between directory renam
     assert.equal((await readJson(env.receipt)).pending_sha256, undefined);
     await serve(env);
     assert.deepEqual(await pluginBytes(env), old);
+  });
+});
+
+
+test('updates a previous six-file install to include the standalone licence and can roll back', async () => {
+  await withEnv(async (env) => {
+    assert.equal(install(env).exit, 0);
+    await oldPlugin(env);
+    await fs.rm(path.join(env.plugin, 'LICENSE'));
+    const previous = await Promise.all(files.filter(name => name !== 'LICENSE').map(async name => ({ name, bytes: await fs.readFile(path.join(env.plugin, name)) })));
+    const receipt = await readJson(env.receipt);
+    receipt.plugin_sha256 = hashPluginFiles(previous);
+    await fs.writeFile(env.receipt, JSON.stringify(receipt));
+    const before = await snapshot(env);
+    const updated = command(env, 'plugin-update', ['--apply']);
+    assert.equal(updated.body.reason, 'plugin_updated', updated.stdout);
+    assert.deepEqual(await fs.readFile(path.join(env.plugin, 'LICENSE')), await fs.readFile('LICENSE'));
+    const rollback = command(env, 'plugin-rollback', ['--apply']);
+    assert.equal(rollback.body.reason, 'plugin_rolled_back', rollback.stdout);
+    await assert.rejects(fs.stat(path.join(env.plugin, 'LICENSE')), { code: 'ENOENT' });
+    assert.deepEqual(await snapshot(env), before);
   });
 });

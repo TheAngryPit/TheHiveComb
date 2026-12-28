@@ -38,7 +38,7 @@ function copy(relative, sourceRoot = root) {
     copyFileSync(source, path.join(stage, relative));
   } else throw new Error(`Unexpected file: ${relative}`);
 }
-for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-typesafe-key.sh", "bin/thehivecomb", "bin/theangry-skills", "integrations/openclaw/package.json", "integrations/openclaw/openclaw.plugin.json", "integrations/openclaw/index.js", "integrations/openclaw/hint.js", "integrations/openclaw/README.md", "integrations/openclaw/skills/skill-vault/SKILL.md", "node_modules/yaml/package.json", "node_modules/yaml/LICENSE", "node_modules/yaml/dist", "node_modules/yaml/util.js"]) copy(file);
+for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-typesafe-key.sh", "bin/thehivecomb", "bin/theangry-skills", "integrations/openclaw/package.json", "integrations/openclaw/openclaw.plugin.json", "integrations/openclaw/index.js", "integrations/openclaw/hint.js", "integrations/openclaw/README.md", "integrations/openclaw/LICENSE", "integrations/openclaw/skills/skill-vault/SKILL.md", "node_modules/yaml/package.json", "node_modules/yaml/LICENSE", "node_modules/yaml/dist", "node_modules/yaml/util.js"]) copy(file);
 writeFileSync(path.join(stage, "README.txt"), `TheHiveComb ${version} for ${linux ? "Linux x86_64" : "macOS"}
 Source base commit ${revision}${dirty ? " (working tree contains uncommitted changes)" : ""}
 OpenClaw plugin ${version} included. Requires Node.js 26.15.1 or later in the 26.x series.

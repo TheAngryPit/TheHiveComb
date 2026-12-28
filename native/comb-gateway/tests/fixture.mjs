@@ -21,7 +21,7 @@ export const tool = (name, args, extra = {}) => rpc("tools/call", {name, argumen
 export function snapshotBinary(source, destination) {
   const root = dirname(dirname(source));
   if (basename(source) === "comb-gateway" && basename(dirname(source)) === "bin" &&
-      (existsSync(join(root, "manifest.json")) ||
+      (existsSync(join(root, "manifest.json")) || existsSync(join(root, "lib", "libsqlite3.dylib")) ||
        (existsSync(join(root, "lib", "manifest")) && existsSync(join(root, "libexec", "comb-gateway")))) &&
       existsSync(join(root, "lib"))) {
     cpSync(root, destination, {recursive:true, errorOnExist:true, force:false});

@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import sys
 
+from provenance import copy_common_licenses, write_manifest
+
 if len(sys.argv) != 3:
     raise SystemExit('usage: build.py VERIFIED_BINARY EMPTY_OUTPUT_DIRECTORY')
 binary = pathlib.Path(sys.argv[1]).resolve(strict=True)
@@ -28,6 +30,7 @@ for line in listing.splitlines():
             libs[name] = pathlib.Path(path).resolve(strict=True)
 if not libs or 'libllhttp.so' in libs:
     raise SystemExit('Unexpected dependency closure')
+owners = {}
 notices = {'comb-LICENSE': pathlib.Path(__file__).resolve().parents[4] / 'LICENSE', 'node-llhttp-static': pathlib.Path(os.environ['LLHTTP_COPYRIGHT'])}
 if not notices['comb-LICENSE'].is_file():
     raise SystemExit('Missing Comb license')
@@ -42,6 +45,7 @@ for name, path in libs.items():
     if not notice.is_file():
         raise SystemExit(f'Missing copyright notice for {package}')
     notices[package] = notice
+    owners[name] = package
 for d in ('bin', 'lib', 'libexec', 'notices'):
     (out / d).mkdir()
 shutil.copyfile(binary, out / 'libexec/comb-gateway')
@@ -50,6 +54,8 @@ for name, path in libs.items():
     shutil.copyfile(path, out / 'lib' / name)
 for name, path in notices.items():
     shutil.copyfile(path, out / 'notices' / (name + '.txt'))
+copy_common_licenses(out / 'notices')
+write_manifest(out / 'notices/dependency-provenance.json', libs, owners)
 (out / 'lib/manifest').write_text(''.join(name + '\n' for name in sorted(libs)))
 shutil.copyfile(pathlib.Path(__file__).with_name('launcher.sh'), out / 'bin/comb-gateway')
 os.chmod(out / 'bin/comb-gateway', 0o755)

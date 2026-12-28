@@ -488,7 +488,6 @@ async function skillHint(api, event, ctx) {
               (view.only && !view.only.includes(item.name)) || view.except.includes(item.name)) return undefined;
           inlineReceipt = item.receipt;
         } else if (inline && preloaded?.action === "hint") {
-          // Validate legacy membership without repeating selection.
           if (preloaded.inline_preload !== undefined || preloaded.inline !== undefined || preloaded.selection_only !== true) return undefined;
           selection = await librarySnapshot(config, signal, view, true, true);
           if (!contextIsCurrent() || !selection.selectionOnly) return undefined;

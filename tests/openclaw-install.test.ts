@@ -48,7 +48,7 @@ const receiptFile = (env: Env) => path.join(env.gateway, 'installs', 'openclaw.j
 const configFile = (env: Env) => path.join(env.state, 'openclaw.json');
 const pluginDir = (env: Env) => path.join(env.gateway, 'installs', 'openclaw-plugin');
 const tokenFile = (env: Env) => path.join(env.gateway, 'installs', 'openclaw.token');
-const pluginFiles = ['README.md', 'hint.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
+const pluginFiles = ['LICENSE', 'README.md', 'hint.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
 /** The files under a folder, at any depth, as sorted "/" separated paths. */
 const filesUnder = async (dir: string) => (await fs.readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => !e.isDirectory()).map((e) => path.relative(dir, path.join(e.parentPath, e.name))).sort();
 const calls = async (env: Env) => (await fs.readFile(env.log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);
@@ -393,7 +393,8 @@ test('a copy made by the earlier four-file plugin is still recognised and remove
     assert.equal(apply(env).exit, 0);
     // What the previous version installed: no skills folder, and a receipt hash over the four files it had.
     await fs.rm(path.join(pluginDir(env), 'skills'), { recursive: true });
-    const earlier = pluginFiles.filter((name) => !name.startsWith('skills/'));
+    await fs.rm(path.join(pluginDir(env), 'LICENSE'));
+    const earlier = pluginFiles.filter((name) => name !== 'LICENSE' && !name.startsWith('skills/'));
     const receipt = JSON.parse(await fs.readFile(receiptFile(env), 'utf8'));
     receipt.plugin_sha256 = hashPluginFiles(await Promise.all(earlier.map(async (name) => ({ name, bytes: await fs.readFile(path.join(pluginDir(env), name)) }))));
     await fs.writeFile(receiptFile(env), JSON.stringify(receipt));

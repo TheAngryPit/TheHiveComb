@@ -70,6 +70,11 @@ async function main(argv: string[]): Promise<number> {
     }
   }
 
+  if (command === "update") {
+    try { return await (await import("./update.js")).runUpdate(rest); }
+    catch (error) { process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n"); return 1; }
+  }
+
   if (command === "init") {
     const { runInit } = await import("./init.js");
     return runInit(rest);
@@ -415,6 +420,8 @@ const usage = [
   "       thehivecomb audit [--native-root <dir>] [--vault-root <dir>]",
   "         Choose at least one root. Advice and audit are read-only.",
   "       thehivecomb --version",
+  "       thehivecomb update --version <release> [--download <private-directory>] [--format dmg|tar.gz]",
+  "         Preview or download a signed release. Installation remains a separate step.",
   "       thehivecomb import <folder|skills:owner/repo|clawhub:slug> --vault-root <dir> [--skill <name>] [--apply]",
   "         Preview by default. Only --apply may fetch or write a skill.",
   "       thehivecomb bench doctor | run | report <run-dir> | suite",

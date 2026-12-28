@@ -1,6 +1,10 @@
 # Try the Blood gateway
 
-The Bloody Beta adds an optional foreground gateway for owner vaults. The usual gateway, login items and shortcuts keep their current behavior. The OpenClaw plugin alone does not install the executable. Use the complete package for your platform. The CLI still needs Node 26.15.1 or later on the 26.x line.
+The packaged gateway chooses Blood at startup for compatible local owner vaults. Keep using the same commands and shortcuts. The CLI and setup tools still use Node 26.15.1 or later on the 26.x line. Installing just the OpenClaw plugin does not install a gateway.
+
+A fresh setup can start on Node while the first host connects. At the next restart, the gateway checks the registered vaults, provider settings and native executable. An incompatible configuration keeps Node and reports the reason in `engine_fallback`. Changing these settings while the gateway runs does not switch engines. Restart when idle before using a new layout or provider.
+
+If a locally managed OpenClaw plugin needs a refresh, automatic startup uses Node for that run. It binds the port before touching the plugin. Check the returned plugin status and restart OpenClaw when idle if required. A later gateway restart can use Blood. A held rollback remains in place. An explicit Blood start refuses a pending refresh.
 
 ## First run
 
@@ -12,17 +16,17 @@ profile="$(mktemp -d)"
 mkdir -p "$profile/vault/brief"
 printf '%s\n' '---' 'name: brief' 'description: Summarize an assignment' '---' 'List the owner and deadline. Mark missing values as unassigned.' > "$profile/vault/brief/SKILL.md"
 ./bin/thehivecomb v2 gateway enroll --gateway-dir "$profile/gateway" --mode owner-vault --host hermes --vault-root "$profile/vault" --json
-./bin/thehivecomb v2 gateway serve --gateway-dir "$profile/gateway" --port 4792 --engine blood --json
+./bin/thehivecomb v2 gateway serve --gateway-dir "$profile/gateway" --port 4792 --json
 ```
 
 Use the printed loopback URL and that host's token in a disposable client. See the [Hermes guide](hermes.md). Check that a named load returns the instructions. Stop the foreground process with Ctrl-C. Remove only the sample profile after disconnecting the test client.
 
 ## Switch and reverse
 
-Keep the previous package intact. Stop its foreground process before switching. Use the same gateway directory, enrollment and port. Start the new package with the serve command above. Check a permitted load and a revoked token. If it fails, stop the candidate and run the previous package's serve command without the engine flag. Leave the gateway directory in place to preserve newer usage and revocations. Follow [the plugin rollback steps](upgrade.md) separately if you updated OpenClaw. Existing autostart services continue to use Node.
+Keep the previous package intact. Stop its foreground process before switching. Use the same gateway directory, enrollment and port. Start the new package with the serve command above. Check a permitted load and a revoked token. If it fails, stop the candidate and run the previous package's serve command without the engine flag. Leave the gateway directory in place to preserve newer usage and revocations. Follow [the plugin rollback steps](upgrade.md) separately if you updated OpenClaw. To keep beta.8 and use Node, add `--engine node` to the serve command. Use `--engine blood` only to require Blood and refuse an incompatible setup.
 
 ## Limits
 
-This preview requires a private local registry and canonical vault paths below the parent of the gateway directory. Keep other layouts on the default engine. Use a private key file directly in the gateway directory for optional TypeSafe hints or preload. Blood supports the standard TypeSafe origin and loopback HTTP. Keep custom remote endpoints on Node. Enabling a provider can send request text and skill metadata to it and incur charges.
+Blood requires a private local registry and canonical vault paths below the parent of the gateway directory. Other layouts use Node. Use a private key file directly in the gateway directory for optional TypeSafe hints or preload. Blood supports the standard TypeSafe origin and loopback HTTP. Keep custom remote endpoints on Node. Enabling a provider can send request text and skill metadata to it and incur charges.
 
 OpenClaw's optional inlinePreload combines selection and delivery when preload is enabled. Keep compactHistory off unless you grant model request access and want previous verified injections of different skills omitted from eligible embedded requests. Stored conversation history is unchanged. Neither option is required for manual loads.
