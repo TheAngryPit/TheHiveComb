@@ -1,0 +1,412 @@
+namespace comb.hint
+
+pub struct Skill {pub name:str,pub description:str,pub full:str,pub excerpt:str}
+pub struct Step {pub kind:str,pub payload:str}
+priv struct Ranked {name:str,p:f64,first:u64,known:bool}
+priv struct Candidate {name:str,p:f64,rerank:f64,fits:f64,known:bool}
+pub struct Session {
+ host:str,message:str,previous:str,skills:Vec<Skill>,names:Map<str,str>,hinted:Vec<str>,loaded:Vec<str>,predict:bool,
+ stage:str, group:u64=0, groups:Vec<Vec<Skill>>=[], finalists:Vec<Skill>=[], order:Vec<Ranked>=[],
+ gates:std.json.Value=std.json.Value.Null, candidates:Vec<Candidate>=[], pick:Option<str>=.None,
+ model:str="jev-latest", gate_model:str="",predict_model:str="", calls:i64=0, unknown_top:bool=false,
+ predicted:std.json.Value=std.json.Value.Null, result:str="", batch:bool=false, gates_first:bool=false, incomplete:bool=false
+}
+priv fn q(s:str)->str {std.json.encode(s)}
+priv fn field(v:std.json.Value,k:str)->std.json.Value {v.get(k) ?? std.json.Value.Null}
+priv fn text(v:std.json.Value,k:str)->str {field(v,k).as_str() ?? ""}
+priv fn prob(v:std.json.Value)->Option<f64> {
+ match field(v,"probabilityTrue") {std.json.Value.Number {value} => {let n=std.num.parse_f64(value.text) ?? std.f64.from_bits(0x7ff0000000000000);if std.f64.is_finite(n) {.Some(n)} else {.None}}, _ => .None}
+}
+priv fn numeric(v:std.json.Value)->Option<f64> {match v {std.json.Value.Number {value} => {let n=std.num.parse_f64(value.text) ?? std.f64.from_bits(0x7ff0000000000000);if std.f64.is_finite(n) {.Some(n)} else {.None}}, _ => .None}}
+priv fn member(xs:Vec<str>,s:str)->bool {for x in xs {if x==s {return true}};false}
+priv fn label(s:str)->str {if member(["prototype","constructor","__proto__","toString","valueOf","hasOwnProperty"],s) {std.text.join([s.clone(),"-skill"],"")} else {s.clone()}}
+priv fn safe(s:str)->bool {
+ if s.is_empty() || s.len()>200 {return false}
+ let first=s.byte(0)
+ if !(first>=48 && first<=57 || first>=65 && first<=90 || first>=97 && first<=122) {return false}
+ for c in s.chars() {if !(c>=48 && c<=57 || c>=65 && c<=90 || c>=97 && c<=122 || c==46 || c==95 || c==45) {return false}}
+ true
+}
+priv fn utf16_len(s:str)->u64 {let n:u64=0;for c in s.chars() {n=n+if c>65535 {2} else {1}};n}
+priv fn truncate(s:str,max:u64)->str {
+ let i:u64=0;let units:u64=0
+ while i<s.len() {let b=s.byte(i);let n:u64=if b<128 {1} else if b<224 {2} else if b<240 {3} else {4};let width:u64=if n==4 {2} else {1};if units+width>max {return s[..i].clone()};units=units+width;i=i+n}
+ s.clone()
+}
+pub fn start(host:str,message:str,previous:str,skills:Vec<Skill>,seen_hinted:Vec<str>,seen_loaded:Vec<str>,predict:bool)->Session {
+ let unique:Vec<Skill>=[]
+ let positions:Map<str,u64>=Map.new()
+ for skill in skills {
+  if !safe(skill.name) {continue}
+  let key=label(skill.name)
+  if positions.get_cloned_str(key) is .Some(i) {
+   unique[i]=skill.clone()
+  } else {
+   positions.insert(key,unique.len())
+   unique.push(skill.clone())
+  }
+ }
+ let groups:Vec<Vec<Skill>>=[]
+ let chars:u64=0
+ for s in unique {chars=chars+utf16_len(s.name)+utf16_len(s.description)}
+ if unique.len()<=255 && chars<=90000 {groups.push(unique.clone())} else {
+  let offset:u64=0
+  while offset<unique.len() {let group:Vec<Skill>=[];let i=offset;while i<unique.len() && i<offset+120 {group.push(unique[i].clone());i=i+1};groups.push(group);offset=offset+120}
+ }
+ let stage=if unique.len()<2 {"small"} else {"gate"}
+ let names=labels(unique)
+ for skill in unique {
+  if names.get_view_str(skill.name).is_none() {names.insert(skill.name.clone(),skill.name.clone())}
+ }
+ Session {host:host.clone(),message:message.clone(),previous:previous.clone(),skills:unique,names,hinted:seen_hinted.clone(),loaded:seen_loaded.clone(),predict,stage,groups}
+}
+pub fn configure(mut s:Session,model:str,predict_model:str) {s.model=model.clone();s.predict_model=predict_model.clone()}
+pub fn configure_batch(mut s:Session,batch:bool,gates_first:bool) {
+ s.batch=batch;s.gates_first=batch && gates_first
+ if s.stage=="gate" && batch && !gates_first && s.groups.len()==1 {
+  let chars:u64=0;for skill in s.skills {chars=chars+utf16_len(skill.name)+utf16_len(skill.description)}
+  if chars<=45000 {s.stage="combined"}
+ }
+}
+priv fn state(s:Session)->str {if s.previous=="" {"{\"request\":${q(s.message)}}"} else {"{\"request\":${q(s.message)},\"previous_reply\":${q(truncate(s.previous,1500))}}"}}
+priv fn options(group:Vec<Skill>,reverse:bool)->str {
+ let entries:Vec<str>=[];let n=group.len();let i:u64=0
+ while i<n {let s=if reverse {group[n-i-1]} else {group[i]};entries.push("${q(label(s.name))}:${q(s.description)}");i=i+1}
+ "{${std.text.join(entries,",")}}"
+}
+priv fn triage(group:Vec<Skill>)->str {
+ let ins=q("Which of these skills, if any, is the right one to load to help with the work that `request` asks for?")
+ "{\"skill\":{\"type\":\"choice\",\"instructions\":$ins,\"criteria\":${options(group,false)}},\"skill_r\":{\"type\":\"choice\",\"instructions\":$ins,\"criteria\":${options(group,true)}}}"
+}
+priv fn lookup(skills:Vec<Skill>,name:str)->Skill {for s in skills {if s.name==name {return s.clone()}};Skill {name:name.clone(),description:"",full:"",excerpt:""}}
+priv fn rerank(s:Session)->str {
+ let positions:Map<str,u64>=Map.new()
+ let options:Vec<str>=[];let questions:Vec<str>=[];let i:u64=0
+ while i<s.order.len() && i<5 {
+  let skill=if s.order[i].known {lookup(s.skills,s.order[i].name)} else {Skill {name:"undefined",description:"",full:"",excerpt:""}}
+  let full=skill.full.clone()
+  let detail=if full=="" {skill.excerpt.clone()} else if skill.excerpt=="" {full.clone()} else {std.text.join([full.clone(),skill.excerpt.clone()]," — ")}
+  let key=label(skill.name)
+  let entry="${q(key)}:${q(detail)}"
+  if positions.get_cloned_str(key) is .Some(pos) {options[pos]=move entry}
+  else {positions.insert(key,options.len());options.push(move entry)}
+  let described=if s.order[i].known {full.clone()} else {"undefined"}
+  let instruction="Does the skill `${skill.name}` do the specific thing that `request` asks for? It is described as: $described"
+  questions.push("\"fits_$i\":{\"type\":\"boolean\",\"instructions\":${q(instruction)}}")
+  i=i+1
+ }
+ let lead="Exactly one of these skills is the best one to load for the work that `request` asks for. Which one? Read what each actually does, not just its name."
+ let rest=if questions.len()>0 {",${std.text.join(questions,",")}"} else {""}
+ "{\"skill\":{\"type\":\"choice\",\"instructions\":${q(lead)},\"criteria\":{${std.text.join(options,",")}}}$rest}"
+}
+priv fn request(s:Session,questions:str)->str {"{\"state\":${state(s)},\"questions\":$questions}"}
+priv fn labels(group:Vec<Skill>)->Map<str,str> {
+ let keys:Map<str,str>=Map.new()
+ for s in group {keys.insert(label(s.name),s.name.clone())}
+ keys
+}
+priv fn add_score(mut order:Vec<Ranked>,mut positions:Map<str,u64>,offered:Map<str,str>,key:str,n:f64) {
+ let known=offered.get_cloned_str(key)
+ let name=(known ?? key.clone()).clone()
+ if positions.get_cloned_str(name) is .Some(i) {
+  order[i].p+=n
+ } else {
+  let first=order.len()
+  positions.insert(name.clone(),first)
+  order.push(Ranked {name,p:n,first,known:known.is_some()})
+ }
+}
+priv fn rank_answers(offered:Map<str,str>,answers:std.json.Value)->Vec<Ranked> {
+ let positions:Map<str,u64>=Map.new()
+ let out:Vec<Ranked>=[]
+ for key in ["skill","skill_r"] {
+  let ans=field(answers,key)
+  let scores=field(ans,"probabilities")
+  if scores is std.json.Value.Object {keys,values} && keys.len()>0 {
+   for i in 0..keys.len() {
+    let n=numeric(values.get(i)) ?? 0.0
+    add_score(mut out,mut positions,offered,keys.get(i),n/2.0)
+   }
+  } else {
+   let choice=text(ans,"choice")
+   if choice!="" {add_score(mut out,mut positions,offered,choice,0.5)}
+  }
+ }
+ out.sort_by(|a:Ranked,b:Ranked| {
+  if a.p>b.p {std.Ordering.Less}
+  else if a.p<b.p {std.Ordering.Greater}
+  else {a.first.cmp(b.first)}
+ })
+ out
+}
+priv fn p_json(p:Option<f64>)->str {match p {.Some(n) => std.json.encode(n), .None => "null"}}
+priv fn gate_signals(v:std.json.Value)->str {
+ "{\"is_task\":${p_json(prob(field(v,"is_task")))},\"missing_context\":${p_json(prob(field(v,"missing_context")))},\"prose\":${p_json(prob(field(v,"prose")))},\"named\":${p_json(prob(field(v,"named")))}}"
+}
+priv fn gate_reason(g:std.json.Value)->str {
+ let task=prob(field(g,"is_task"))
+ if task is .None {return "incomplete_answer"}
+ if (task ?? 0.0)<0.3 {return "not_a_task"}
+ if (prob(field(g,"missing_context")) ?? 0.0)>=0.7 {return "missing_context"}
+ if (prob(field(g,"prose")) ?? 0.0)>=0.8 && (prob(field(g,"named")) ?? 0.0)<0.5 {return "no_skill_needed"}
+ ""
+}
+priv fn rounded(v:f64)->f64 {std.f64.floor(v*1000.0+0.5)/1000.0}
+priv fn initial_signals(s:Session)->str {
+ let candidates:Vec<str>=[];let i:u64=0
+ while i<s.order.len() && i<5 {let r=s.order[i];candidates.push("{${if r.known {"\"name\":${q(r.name)},"} else {""}}\"p\":${std.json.encode(rounded(r.p))}}");i=i+1}
+ "{\"gates\":${gate_signals(s.gates)},\"candidates\":[${std.text.join(candidates,",")}]}"
+}
+priv fn no_signal_quiet(s:Session,why:str)->str {
+ let pred=if s.predict && s.predict_model!="" {",\"predict_model\":${q(s.predict_model)}"} else {""}
+ "{\"status\":\"ok\",\"action\":\"quiet\",\"why\":${q(why)},\"text\":null,\"model\":${q(emitted_model(s))},\"rubric_version\":\"skill-hint-8\",\"calls\":${s.calls}$pred}"
+}
+priv fn emitted_model(s:Session)->str {if s.gate_model=="" {s.model.clone()} else {s.gate_model.clone()}}
+priv fn result_small(s:Session)->str {let pred=if s.predict && s.predict_model!="" {",\"predict_model\":${q(s.predict_model)}"} else {""};"{\"status\":\"ok\",\"action\":\"quiet\",\"why\":\"library_too_small\",\"text\":null,\"model\":${q(s.model)},\"rubric_version\":\"skill-hint-8\",\"calls\":0$pred}"}
+priv fn result_quiet(s:Session,why:str)->str {let pred=if s.predict && s.predict_model!="" {",\"predict_model\":${q(s.predict_model)}"} else {""};"{\"status\":\"ok\",\"action\":\"quiet\",\"why\":${q(why)},\"text\":null,\"model\":${q(emitted_model(s))},\"rubric_version\":\"skill-hint-8\",\"calls\":${s.calls},\"signals\":${initial_signals(s)}$pred}"}
+priv fn to_name_array(v:std.json.Value)->Vec<str> {
+ let out:Vec<str>=[]
+ if v is std.json.Value.List {items} {for i in 0..items.len() {if items.get(i) is std.json.Value.Str {value} {out.push(value.clone())}}}
+ out
+}
+priv fn finish(mut s:Session) {
+ let pick=match s.pick {.Some(v) => v.clone(), .None => ""}
+ let chosen:Option<Candidate>=.None
+ for c in s.candidates {if c.known && c.name==pick {chosen=.Some(c.clone());break}}
+ let strong=match chosen {.Some(c) => c.rerank>=0.5 && c.fits>=0.5, .None => false}
+ let predicted_skill=text(s.predicted,"skill")
+ let predicted_menu=to_name_array(field(s.predicted,"menu"))
+ let has_prediction=!(s.predicted is std.json.Value.Null)
+ let action="quiet";let why="no_candidate_fits";let skill="";let rival="";let leads:Vec<str>=[]
+ if strong && (!has_prediction || predicted_skill==pick) {
+  action="hint";skill=pick.clone();why=if has_prediction {"both_judges_agree"} else {"strong_fit"}
+  let score=match chosen {.Some(c) => c.rerank, .None => 0.0}
+  for c in s.candidates {if c.known && c.name!=pick && c.fits>=0.8 && score-c.rerank<0.3 {rival=c.name.clone();why="close_rival";break}}
+ } else {
+  if strong {leads.push(pick.clone())}
+  if predicted_skill!="" && !member(leads,predicted_skill) {leads.push(predicted_skill.clone())}
+  let sorted=s.candidates.clone();let changed=true
+  while changed {changed=false;let i:u64=1;while i<sorted.len() {if sorted[i].fits>sorted[i-1].fits {let x=sorted[i].clone();sorted[i]=sorted[i-1].clone();sorted[i-1]=x;changed=true};i=i+1}}
+  for c in sorted {if c.known && c.fits>=0.6 && !member(leads,c.name) {leads.push(c.name.clone())}}
+  for name in predicted_menu {if !member(leads,name) {leads.push(name.clone())}}
+  while leads.len()>3 {let fallback=leads[leads.len()-1].clone();let _=leads.remove(leads.len()-1) ?? fallback}
+  if leads.len()>0 {action="search";why=if strong {"judges_disagree"} else {"no_strong_fit"}}
+ }
+ let repeat=""
+ if action=="hint" && member(s.loaded,skill) {repeat=skill.clone();action="quiet";why="already_loaded"}
+ else if action=="hint" && member(s.hinted,skill) {repeat=skill.clone();action="quiet";why="already_hinted"}
+ if action=="search" {
+  let filtered:Vec<str>=[];for n in leads {if !member(s.loaded,n) {filtered.push(n.clone())}}
+  leads=filtered
+  if leads.len()==0 {action="quiet";why="already_loaded"}
+ }
+ let parts:Vec<str>=[]
+ for c in s.candidates {parts.push("{${if c.known {"\"name\":${q(c.name)},"} else {""}}\"p\":${std.json.encode(rounded(c.p))},\"rerank_p\":${std.json.encode(rounded(c.rerank))},\"fits\":${std.json.encode(rounded(c.fits))}}")}
+ let prediction=if s.predict {",\"predict\":${std.json.encode(s.predicted)}"} else {""}
+ let repeat_json=if repeat!="" {",\"repeat\":${q(repeat)}"} else {""}
+ let pick_json=if pick=="" {"null"} else {q(pick)}
+ let signals="{\"gates\":${gate_signals(s.gates)},\"candidates\":[${std.text.join(parts,",")}],\"pick\":$pick_json$prediction$repeat_json}"
+ let extra=if action=="hint" {if rival=="" {",\"skill\":${q(skill)}"} else {",\"skill\":${q(skill)},\"rival\":${q(rival)}"}} else if action=="search" {",\"leads\":${std.json.encode(leads)}"} else {""}
+ let text=hint_text(s.host,action,skill,rival,leads)
+ if s.batch && (s.host=="codex" || s.host=="claude") && action=="hint" && text!="" {
+  let guidance=std.text.join(["For advice, preserve each applicable step, including who acts, recipients, order and conditions. This grants no permission to act.\n",text.clone()],"")
+  if q(guidance).len()<=2200 {text=guidance}
+ }
+ let text_json=if action=="quiet" {"null"} else {q(text)}
+ let predict_model=if s.predict && s.predict_model!="" {",\"predict_model\":${q(s.predict_model)}"} else {""}
+ s.result="{\"status\":\"ok\",\"action\":${q(action)}$extra,\"why\":${q(why)},\"text\":$text_json,\"model\":${q(emitted_model(s))},\"rubric_version\":\"skill-hint-8\",\"calls\":${s.calls},\"signals\":$signals$predict_model}"
+ s.stage="result"
+}
+priv fn hint_text(host:str,action:str,skill:str,rival:str,leads:Vec<str>)->str {
+ let load="vault_load";let search="vault_search";let suffix=" (through dispatch_action if the tool is deferred)"
+ if host=="claude" {load="mcp__theangry-skills__load";search="mcp__theangry-skills__search";suffix=""}
+ else if host=="codex" {load="`mcp__theangry_skills` child `load`";search="`mcp__theangry_skills` child `search`";suffix=""}
+ let any="$load {\"name\": \"<name>\"}"
+ if action=="hint" && rival!="" {return "Skill vault: `$skill` or `$rival` is made for this request. Load the one that fits what was asked with $any."}
+ if action=="hint" {return "Skill vault: `$skill` looks made for this request. Load it with $load {\"name\": \"$skill\"}$suffix and follow it, unless it does not fit what was asked."}
+ if action=="search" {let shown:Vec<str>=[];for n in leads {shown.push("`$n`")};return "Skill vault: one of these skills may fit this request: ${std.text.join(shown,", ")}. Load the one that fits with $any, or check with $search; if none does, go on without."}
+ ""
+}
+priv fn after_triage(mut s:Session) {
+ let reason=gate_reason(s.gates)
+ if reason!="" {s.result=result_quiet(s,reason);s.stage="result"} else {s.stage="rerank"}
+}
+priv fn complete_gates(answers:std.json.Value)->bool {
+ for key in ["is_task","missing_context","prose","named"] {let p=prob(field(answers,key));if p is .None {return false};let n=p ?? -1.0;if n<0.0 || n>1.0 {return false}}
+ true
+}
+priv fn valid_choice(group:Map<str,str>,answer:std.json.Value)->bool {
+ let choice=text(answer,"choice");if choice=="" {return false}
+ let scores=field(answer,"probabilities")
+ if scores is std.json.Value.Object {keys,values} {
+  if keys.len()!=group.len() {return false}
+  let seen=false
+  for i in 0..keys.len() {
+   let key=keys.get(i);if key==choice {seen=true}
+   let known=group.get_view_str(key).is_some()
+   let value=numeric(values.get(i));if !known || value is .None {return false};let v=value ?? -1.0;if v<0.0 || v>1.0 {return false}
+  }
+  return seen
+ }
+ false
+}
+priv fn valid_triage(group:Map<str,str>,answers:std.json.Value)->bool {valid_choice(group,field(answers,"skill")) && valid_choice(group,field(answers,"skill_r"))}
+priv fn incomplete(mut s:Session) {s.result=no_signal_quiet(s,"incomplete_answer");s.stage="result"}
+priv fn collect_finalists(mut s:Session, ranked:Vec<Ranked>) {
+ for i in 0..ranked.len() {
+  if i==5 {break}
+  if !ranked[i].known {s.unknown_top=true;continue}
+  let name=ranked[i].name
+  let already=for f in s.finalists {if f.name==name {break true}} else {false}
+  if !already {s.finalists.push(lookup(s.skills,name))}
+ }
+}
+
+priv fn accept_group(mut s:Session,answers:std.json.Value) {
+ if s.batch && !valid_triage(labels(s.groups[s.group]),answers) {s.incomplete=true}
+ if !s.incomplete {
+  let ranked=rank_answers(s.names,answers)
+  if s.groups.len()>1 {collect_finalists(mut s,ranked)} else {s.order=ranked}
+ }
+ s.calls+=1
+ s.group+=1
+ if s.group<s.groups.len() {return}
+ if s.incomplete {incomplete(mut s);return}
+ if s.unknown_top {
+  s.result="{\"status\":\"unavailable\",\"reason\":\"hint_failed\"}"
+  s.stage="result"
+  return
+ }
+ if s.groups.len()>1 {s.stage="merge"} else {after_triage(mut s)}
+}
+
+priv fn valid_rerank(s:Session,answers:std.json.Value) -> bool {
+ let offered:Map<str,str>=Map.new()
+ for i in 0..s.order.len() {
+  if i==5 {break}
+  if !s.order[i].known {return false}
+  let name=s.order[i].name
+  offered.insert(label(name),name.clone())
+  let fit=prob(field(answers,"fits_$i")) ?? -1.0
+  if fit<0.0 || fit>1.0 {return false}
+ }
+ valid_choice(offered,field(answers,"skill"))
+}
+
+pub fn accept(mut s:Session,model:str,answers:std.json.Value) {
+ if s.stage=="combined" {
+  s.gates=answers.clone();s.gate_model=model.clone();s.calls=s.calls+1
+  let keys=labels(s.groups[0])
+  if !complete_gates(answers) || !valid_triage(keys,answers) {incomplete(mut s);return}
+  s.order=rank_answers(keys,answers);after_triage(mut s);return
+ }
+ if s.stage=="gate" {
+  s.gates=answers.clone();s.gate_model=model.clone();s.calls=s.calls+1
+  if s.batch && s.gates_first {
+   let reason=if complete_gates(answers) {gate_reason(answers)} else {"incomplete_answer"}
+   if reason!="" {s.result=result_quiet(s,reason);s.stage="result";return}
+  } else if s.batch && !complete_gates(answers) {s.incomplete=true}
+  s.stage="triage";return
+ }
+ if s.stage=="triage" {accept_group(mut s,answers);return}
+ if s.stage=="merge" {
+  s.calls+=1
+  if s.batch && !valid_triage(labels(s.finalists),answers) {incomplete(mut s);return}
+  s.order=rank_answers(s.names,answers)
+  after_triage(mut s)
+  return
+ }
+ if s.stage=="rerank" {
+  s.calls+=1
+  if s.batch && !valid_rerank(s,answers) {incomplete(mut s);return}
+  if model!="" {s.gate_model=model.clone()}
+  let choice=field(answers,"skill");let pick=text(choice,"choice")
+  s.pick=s.names.get_cloned_str(pick)
+  let probabilities=field(choice,"probabilities")
+  let i:u64=0
+  while i<s.order.len() && i<5 {
+   let name=if s.order[i].known {s.order[i].name.clone()} else {"undefined"}
+   let rerank=numeric(field(probabilities,label(name))) ?? 0.0
+   let fits=prob(field(answers,"fits_$i")) ?? 0.0
+   s.candidates.push(Candidate {name:name.clone(),p:s.order[i].p,rerank,fits,known:s.order[i].known})
+   i=i+1
+  }
+  if s.predict {s.stage="predict"} else {finish(mut s)}
+ }
+}
+pub fn accept_failure(mut s:Session,reason:str) {
+ if s.stage=="combined" || s.stage=="gate" && s.gates_first {s.calls=s.calls+1} else if s.stage=="gate" || s.stage=="triage" {s.calls=1+s.groups.len().to_i64()} else {s.calls=s.calls+1}
+ s.result="{\"status\":\"unavailable\",\"reason\":\"decision_model_failed\",\"detail\":${q(reason)}}"
+ s.stage="result"
+}
+priv fn allowed(s:Session,name:str)->bool {let i:u64=0;while i<s.order.len() && i<10 {if s.order[i].known && s.order[i].name==name {return true};i=i+1};false}
+pub fn accept_prediction(mut s:Session,answer:std.json.Value) {
+ if s.stage!="predict" {return}
+ if answer is std.json.Value.Object {..} {
+  let name=text(answer,"skill");let skill=if allowed(s,name) {q(name)} else {"null"}
+  let filtered:Vec<str>=[]
+  for n in to_name_array(field(answer,"menu")) {if allowed(s,n) && filtered.len()<3 {filtered.push(n.clone())}}
+  let raw="{\"skill\":$skill,\"menu\":${std.json.encode(filtered)}}"
+  s.predicted=std.json.decode<std.json.Value>(raw) ?? std.json.Value.Null
+ } else {s.predicted=std.json.Value.Null}
+ finish(mut s)
+}
+priv fn fixed2(v:f64)->str {
+ let bits=std.f64.to_bits(v)
+ let negative=(bits>>63u64)!=0 && v!=0.0
+ let exp=((bits>>52u64)&2047u64).to_i64()
+ let mantissa=(bits & 4503599627370495u64) | if exp==0 {0u64} else {4503599627370496u64}
+ let shift=if exp==0 {1072i64} else {1073-exp}
+ let scaled=mantissa*25u64
+ let n:u64=if shift>=64 {0} else if shift>0 {
+  let k=shift.to_u64();let base=scaled>>k;let remainder=scaled & ((1u64<<k)-1u64)
+  base+if remainder>=(1u64<<(k-1)) {1u64} else {0u64}
+ } else {std.f64.floor((if negative {0.0-v} else {v})*100.0+0.5).to_u64()}
+ let whole=n/100u64;let fraction=n%100u64
+ "${if negative {"-"} else {""}}$whole.${if fraction<10 {"0"} else {""}}$fraction"
+}
+priv fn prediction_prompt(s:Session)->str {
+ let prior=if s.previous=="" {""} else {"\nThe agent's previous reply:\n\"\"\"\n${truncate(s.previous,1500)}\n\"\"\"\n"}
+ let lines:Vec<str>=[];let i:u64=0
+ while i<s.order.len() && i<10 {
+  let r=s.order[i];let skill=lookup(s.skills,r.name);let fits:Option<f64>=.None
+  for c in s.candidates {if c.known==r.known && (c.name==r.name || !r.known) {fits=.Some(c.fits);break}}
+  let f=match fits {.Some(v) => ", fits ${fixed2(v)}", .None => ""}
+  let desc=if r.known {skill.full.clone()} else {"undefined"}
+  let name=if r.known {r.name.clone()} else {"undefined"}
+  lines.push("- $name (p ${fixed2(r.p)}$f): $desc")
+  i=i+1
+ }
+ "You pick which skill, if any, an AI agent should load before working on a user's request.\nA skill is a written procedure. Load one only when it is made for the work asked; a skill in the same area but for a different task is not a fit. Chat, thanks, quick facts and requests no listed skill is made for get no skill.\n${prior}\nThe request:\n\"\"\"\n${s.message}\n\"\"\"\n\nCandidates, from a fast first pass (p = its probability that the skill is the one; fits = probability it does what is asked):\n${std.text.join(lines,"\n")}\n\nAnswer with JSON only: {\"skill\": \"<name or null>\", \"menu\": [\"<up to 3 names worth showing the agent, best first, or empty>\"], \"why\": \"<one short sentence>\"}"
+}
+pub fn step(mut s:Session)->Step {
+ if s.stage=="small" {return Step {kind:"result",payload:result_small(s)}}
+ if s.stage=="combined" {let gate=gate_questions();let tri=triage(s.groups[0]);let joined=std.text.join([gate[..gate.len()-1].clone(),",",tri[1..].clone()],"");return Step {kind:"evaluate",payload:request(s,joined)}}
+ if s.stage=="gate" {return Step {kind:"evaluate",payload:request(s,gate_questions())}}
+ if s.stage=="triage" {return Step {kind:"evaluate",payload:request(s,triage(s.groups[s.group]))}}
+ if s.stage=="merge" {return Step {kind:"evaluate",payload:request(s,triage(s.finalists))}}
+ if s.stage=="rerank" {return Step {kind:"evaluate",payload:request(s,rerank(s))}}
+ if s.stage=="predict" {return Step {kind:"predict",payload:prediction_prompt(s)}}
+ Step {kind:"result",payload:s.result.clone()}
+}
+pub fn first_wave(s:Session)->Vec<Step> {
+ let out:Vec<Step>=[]
+ if s.stage=="combined" {let gate=gate_questions();let tri=triage(s.groups[0]);let joined=std.text.join([gate[..gate.len()-1].clone(),",",tri[1..].clone()],"");out.push(Step {kind:"evaluate",payload:request(s,joined)});return out}
+ if s.stage!="gate" {return out}
+ out.push(Step {kind:"evaluate",payload:request(s,gate_questions())})
+ if s.gates_first {return out}
+ for group in s.groups {out.push(Step {kind:"evaluate",payload:request(s,triage(group))})}
+ out
+}
+pub fn dispatch(mut s:Session,initial:bool)->Vec<Step> {
+ if initial {
+  let wave=first_wave(s)
+  if wave.len()>0 {return wave}
+ }
+ if s.stage=="triage" && s.group==0 && s.gates_first {
+  let out:Vec<Step>=[]
+  for group in s.groups {out.push(Step {kind:"evaluate",payload:request(s,triage(group))})}
+  return out
+ }
+ [step(mut s)]
+}

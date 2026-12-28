@@ -1,0 +1,188 @@
+namespace comb
+priv struct Offer {
+    index:u64
+    name:str
+    folder:str
+    handle:str
+    description:str
+    category:str
+}
+priv struct RequestHint {
+    message:str
+    previous:str
+    mode:str
+    select_only:bool
+    started:bool
+    seen:bool
+    hinted:Vec<str>
+    loaded:Vec<str>
+}
+priv struct Rate {
+    harness:str
+    starts:Vec<i64>=[]
+}
+priv struct Ticket {
+    r:Request
+    input:RequestHint
+    started:i64
+    stage:str="preload"
+    deadline:i64
+    config:Provider
+    menu:Vec<Offer>
+    ranked:Vec<comb.rank.Discovery>=[]
+    candidates:Vec<str>=[]
+    generation:str
+    scan_complete:bool
+    id:str=""
+    fast:bool=false
+    selective:bool=false
+    local_preroll:bool=false
+    advisory_revision:str=""
+    index_digest:str=""
+    session:Option<comb.hint.Session> = .None
+    responses:Vec<Option<ProviderAnswer>>=[]
+    remaining:u64=0
+    key_digest:str=""
+    gates_first:bool=false
+    prior:bool=false
+    disconnected:bool=false
+    meter:Meter=Meter {}
+}
+priv struct Routing {
+    rates:Vec<Rate>=[]
+    waiting:Map<u64,Ticket>
+    recent:Vec<DecisionCache>=[]
+}
+priv fn take_slot(mut service:Routing,harness:str) -> bool needs {Local} {
+    let active=0u64
+    for slot in service.waiting.keys_view() {
+        if service.waiting.get_view(slot) is .Some(job) && job.r.h.id==harness {active+=1}
+    }
+    if active>=4 {return false}
+    let now=Local.mono()
+    let fresh:Vec<Rate>=[]
+    let times:Vec<i64>=[]
+    for row in service.rates {
+        if row.harness==harness {
+            for at in row.starts {if at>now-60000 {times.push(at)}}
+        } else if row.starts.len()>0 && row.starts[row.starts.len()-1]>now-60000 {fresh.push(row.clone())}
+    }
+    if times.len()>=60 {return false}
+    times.push(now)
+    fresh.push(Rate {harness:harness.clone(),starts:times})
+    service.rates=fresh
+    true
+}
+priv fn seen_names(raw:std.json.Value) -> Vec<str> {
+    let out:Vec<str>=[]
+    if raw.is_array() {
+        for j in 0..raw.len() {
+            if (raw.at(j) ?? std.json.Value.Null).as_str() is .Some(s) && utf16_len(s)<=200 {out.push(s.clone())}
+            if out.len()>=100 {break}
+        }
+    }
+    out
+}
+priv fn last_chars(s:str,max:u64) -> str {
+    let n=utf16_len(s)
+    if n<=max {return s.clone()}
+    let prefix=comb.vault.name_limit(s,n-max)
+    let cut=if utf16_len(prefix)<n-max {prefix.len()+4} else {prefix.len()}
+    byte_text(s,cut,s.len())
+}
+priv fn parse_input(r:Request) -> RequestHint {
+    let raw=get(r.params,"message")
+    let previous=get(r.params,"previous")
+    let seen=js(r.params,"seen")
+    let trigger=trigger_of(r.params) ?? ""
+    RequestHint {message:if std.text.trim(raw)=="" {""} else {comb.vault.name_limit(raw,4000)},
+        previous:if std.text.trim(previous)=="" {""} else {last_chars(previous,4000)},
+        mode:get(r.params,"preload"),select_only:r.h.host=="openclaw" && flag(r.params,"selection_only"),
+        started:trigger=="" || trigger=="manual" || trigger=="user",seen:seen.is_object(),
+        hinted:seen_names(js(seen,"hinted")),loaded:seen_names(js(seen,"loaded"))}
+}
+priv fn visible_for_hint(snap:Snapshot,r:Request,identity_only:bool) -> Vec<u64> needs {Local} {
+    let p=r.access
+    let ids:Vec<u64>=[]
+    if !p.valid || identity_only && p.identities.len()==0 || r.h.host!="hermes" && p.identities.len()>0 {return []}
+    if r.h.host!="hermes" || !p.limited {return visible(snap,p)}
+    if !snap.data.complete {return []}
+    let counts:Map<str,u64>=Map.new()
+    for s in snap.data.skills {
+        let n=counts.get_str(s.name) ?? 0u64
+        counts.insert(s.name.clone(),n+1)
+    }
+    for i in 0..snap.data.skills.len() {
+        let s=snap.data.skills[i]
+        if (counts.get_str(s.name) ?? 0u64)!=1 || position(p.only,s.name).is_none() {continue}
+        let hash=if p.identities.len()>0 {digest(s.body)} else {""}
+        if permitted(p,s.folder,s.name,snap.extra[i].category.name,s.model_invocable,s.user_invocable,hash) {ids.push(i)}
+    }
+    ids
+}
+priv fn offers(snap:Snapshot,ids:Vec<u64>,automatic:bool) -> Vec<Offer> {
+    let out:Vec<Offer>=[]
+    for i in ids {
+        let s=snap.data.skills[i]
+        if !automatic || s.model_invocable {
+            out.push(Offer {index:i,name:s.name.clone(),folder:s.folder.clone(),handle:s.handle.clone(),description:s.description.clone(),category:snap.extra[i].category.name.clone()})
+        }
+    }
+    out.sort_by(|a:Offer,b:Offer| comb.vault.compare_utf16(a.name,b.name))
+    out
+}
+priv fn shortcut_word(message:str) -> str needs {comb.rank.Unicode} {
+    let n=0u64
+    for cp in message.chars() {
+        if comb.rank.Unicode.space(cp)!=0 {break}
+        if cp>127 {return ""}
+        n+=1
+    }
+    if n<2 || n>201 || message.byte(0)!=36 && message.byte(0)!=47 {return ""}
+    let word=byte_text(message,1,n)
+    for i in 0..word.len() {
+        let c=word.byte(i)
+        if !(name_char(c) || c>=65 && c<=90 || i>0 && (c==45 || c==46 || c==95)) {return ""}
+    }
+    word
+}
+priv fn load_command(host:str) -> str {
+    match host {
+        "codex" => "`mcp__theangry_skills` child `load`",
+        "claude" => "mcp__theangry-skills__load",
+        "hermes" => "mcp__theangry_skills__load",
+        _ => "vault_load",
+    }
+}
+priv fn quiet(r:Request,why:str) -> Reply {
+    rpc(r.id,"\"status\":\"ok\",\"action\":\"quiet\",\"why\":${q(why)},\"text\":null")
+}
+priv fn not_available(r:Request,reason:str) -> Reply {
+    rpc(r.id,"\"status\":\"unavailable\",\"reason\":${q(reason)}")
+}
+priv fn shortcut_hint(r:Request,snap:Snapshot,request:RequestHint) -> Option<Reply> needs {comb.rank.Unicode} {
+    let host=r.h.host
+    if !request.started || host!="codex" && host!="claude" {return .None}
+    let name=shortcut_word(request.message)
+    if name=="" {return .None}
+    if by_name(snap,r.access,name).is_some() {
+        let text="Use the requested skill if already loaded. Otherwise call ${load_command(host)} {\"name\": \"${name}\"} and follow its instructions. If unavailable, tell the user."
+        return .Some(rpc(r.id,"\"status\":\"ok\",\"action\":\"hint\",\"why\":\"shortcut\",\"skill\":${q(name)},\"text\":${q(text)}"))
+    }
+    if host=="codex" && request.message.byte(0)==36 || host=="claude" && request.message.byte(0)==47 {return .Some(quiet(r,"unknown_shortcut"))}
+    .None
+}
+priv fn candidates_generation(snap:Snapshot,ids:Vec<u64>) -> str needs {Local} {
+    let data:Vec<Vec<str>>=[]
+    for i in ids {let s=snap.data.skills[i];data.push([s.folder.clone(),s.handle.clone()])}
+    digest(std.json.encode(data))
+}
+priv fn preloaded_by(r:Request,request:RequestHint,rosetta:bool) -> bool {
+    if !request.started || request.mode=="skip" {return false}
+    match r.h.host {
+        "openclaw" | "claude" => true,
+        "codex" => request.mode=="auto",
+        "hermes" => rosetta && request.mode=="only",
+        _ => false,
+    }
+}

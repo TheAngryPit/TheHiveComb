@@ -1,0 +1,65 @@
+namespace comb.rank
+pub struct ShortlistRow { name: str, full: str }
+pub struct ShortlistIndex { count: u64, postings: Map<str,Vec<u64>> }
+pub struct ShortlistResult { indices: Vec<u64>, why: str }
+pub fn build_shortlist(rows: Vec<ShortlistRow>) -> ShortlistIndex needs { Unicode } fails { std.Malformed } {
+    let postings:Map<str,Vec<u64>>=Map.new();let i:u64=0
+    for row in rows {
+        let text=row.name.clone();text.push(" ");text.push(row.full)
+        let unique:Vec<str>=[]
+        for word in js_words(text)? {if !unique.contains(word) {unique.push(word.clone())}}
+        for word in unique {
+            postings.push_entry(word.clone(),i)
+        }
+        i=i+1
+    }
+    ShortlistIndex {count:i,postings:move postings}
+}
+pub fn shortlist(index: ShortlistIndex, message: str, visible: Vec<u64>, limit: u64) -> ShortlistResult needs { Unicode } fails { std.Malformed } {
+    let positions:Map<u64,u64>=Map.new();let p:u64=0
+    for row in visible {
+        if row>=index.count || positions.contains(row) {fail std.Malformed {at:0}}
+        positions.insert(row,p);p=p+1
+    }
+    if visible.len()<=limit {return ShortlistResult {indices:visible.slice(0,visible.len()),why:""}}
+    if limit==0 {fail std.Malformed {at:0}}
+    let words:Vec<str>=[]
+    for word in js_words(message)? {if !words.contains(word) {words.push(word.clone())}}
+    let counts:Vec<u64>=Vec.filled(visible.len(),0)
+    for word in words {
+        let .Some(list)=index.postings.get_view_str(word) else {continue}
+        for row in list.view_of() {if positions.lookup(row) is .Some(pos) {counts[pos]+=1}}
+    }
+    let ranked:Vec<u64>=[];let i:u64=0
+    while i<visible.len() {if counts[i]>0 {ranked.push(i)};i=i+1}
+    ranked.sort_by(|a:u64,b:u64| {
+        if counts[a]>counts[b] {std.Ordering.Less} else if counts[a]<counts[b] {std.Ordering.Greater}
+        else if a<b {std.Ordering.Less} else if a>b {std.Ordering.Greater} else {std.Ordering.Equal}
+    })
+    if ranked.is_empty() {return ShortlistResult {indices:[],why:"no_shortlist_match"}}
+    if ranked.len()>limit && counts[ranked[limit-1]]==counts[ranked[limit]] {return ShortlistResult {indices:[],why:"ambiguous_shortlist"}}
+    let out:Vec<u64>=[];i=0
+    while i<ranked.len() && i<limit {out.push(visible[ranked[i]]);i=i+1}
+    ShortlistResult {indices:move out,why:""}
+}
+test "shortlist ranks visible matches once per term and refuses ties at 200" {
+    provide {Unicode} {
+        let rows:Vec<ShortlistRow>=[]
+        let visible:Vec<u64>=[]
+        for i in 0..203 {
+            rows.push(ShortlistRow {name:"entry",full:if i<2 {"photon photon aurora"} else if i==2 {"aurora"} else {"archive"}})
+            if i>0 {visible.push(i)}
+        }
+        let index=build_shortlist(rows)?
+        let words=index.postings.get_view_str("photon")
+        assert words.is_some()
+        let cut=shortlist(index,"aurora aurora photon",visible,200)?
+        assert cut.indices.len()==2 && cut.indices[0]==1 && cut.indices[1]==2
+        let tie=shortlist(index,"entry",visible,200)?
+        assert tie.indices.is_empty() && tie.why=="ambiguous_shortlist"
+        let exact=shortlist(index,"archive",visible,200)?
+        assert exact.indices.len()==200 && exact.indices[0]==3 && exact.indices[199]==202
+        let absent=shortlist(index,"photon",visible.slice(1,202),200)?
+        assert absent.indices.is_empty() && absent.why=="no_shortlist_match"
+    }
+}

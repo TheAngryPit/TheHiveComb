@@ -1,6 +1,6 @@
 {
   "name": "thehivecomb",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.8",
   "private": true,
   "description": "One skill vault for every agent host: a local MCP gateway that lets Claude Code, Codex, OpenClaw and Hermes find and load your skills.",
   "license": "MIT",
@@ -30,6 +30,7 @@
     "docs/README.md",
     "docs/beta-6.md",
     "docs/beta-7.md",
+    "docs/blood.md",
     "docs/hermes.md",
     "docs/brand/banner.png",
     "docs/brand/icon.png",
@@ -40,6 +41,7 @@
     "docs/install.md",
     "docs/clawhub.md",
     "docs/upgrade.md",
+    "docs/managed-updates.md",
     "docs/install-agent.md",
     "docs/large-preload.md",
     "docs/library.md",

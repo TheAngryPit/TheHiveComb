@@ -187,6 +187,27 @@ test('stop ends a process whose command line is our exact serve command', async 
   assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
 });
 
+test('stop recognizes an explicit engine before the gateway path', async (t) => {
+  const machine = await cleanMachine(t);
+  await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });
+  const ours = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'v2', 'gateway', 'serve', '--engine', 'node', '--gateway-dir', machine.gateway, '--json', '--port', '1'], { stdio: 'ignore' });
+  t.after(() => { ours.kill(); });
+  const exited = new Promise((resolve) => ours.once('exit', resolve));
+  const pid = ours.pid;
+  assert.ok(pid !== undefined);
+  await fs.writeFile(path.join(machine.gateway, 'init-gateway.pid'), `${pid}\n`, { mode: 0o600 });
+  const child = await new Promise<{ stdout: string }>((resolve) => {
+    execFile(process.execPath, [path.join(import.meta.dirname, '../src/cli.js'), 'v2', 'gateway', 'stop', '--gateway-dir', machine.gateway, '--label', machine.label, '--launch-agents-dir', machine.agents, '--json'],
+      { cwd: machine.scratch, encoding: 'utf8', timeout: 60_000, env: machine.env }, (_error, stdout) => resolve({ stdout }));
+  });
+  const body: unknown = JSON.parse(child.stdout.trim().split('\n')[0] ?? '');
+  assert.ok(isRecord(body), child.stdout);
+  assert.equal(body.reason, 'gateway_stopped', JSON.stringify(body));
+  await exited;
+  assert.equal(alive(pid), false);
+  assert.equal(await exists(path.join(machine.gateway, 'init-gateway.pid')), false);
+});
+
 test('stop answers unavailable and keeps the pid file when it cannot read the command line of the process', { skip: process.platform !== 'linux' }, async (t) => {
   const machine = await cleanMachine(t, refusingLaunchctl, false);
   await fs.mkdir(machine.gateway, { recursive: true, mode: 0o700 });

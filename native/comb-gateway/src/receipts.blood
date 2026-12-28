@@ -1,0 +1,449 @@
+namespace comb
+priv struct Correlation {
+    session:Option<str>
+    run:Option<str>
+    call:Option<str>
+    recipient:Option<str>
+    context:str
+}
+priv struct Receipt {
+    activation:comb.db.Activation
+    usage:Option<comb.db.Use>
+    key:str
+}
+priv struct InlineReceipt {
+    token:str
+    binding:str
+    expires:i64
+    receipt:Receipt
+}
+priv struct Journal {
+    db:comb.db.Connection=comb.db.empty()
+    path:str
+    retry:i64=0
+    initialized:bool=false
+    recorded:bool=false
+    open_until:i64=0
+    waiting:Vec<WaitingWrite>=[]
+    maintenance:i64=0
+    observe:bool
+    pending:Vec<Vec<Receipt>>
+    inline_pending:Vec<Vec<InlineReceipt>>
+    inline_ready:Vec<InlineReceipt>=[]
+    ranks:comb.db.RankCache
+    delivered:History
+    generation:u64=0
+}
+priv fn journal(root:str,observe:bool) -> Journal {
+    let pending:Vec<Vec<Receipt>>=[]
+    let inline_pending:Vec<Vec<InlineReceipt>>=[]
+    for i in 0..128 {pending.push([]);inline_pending.push([])}
+    Journal {path:"$root/usage.sqlite",observe,pending,inline_pending,delivered:history(),ranks:comb.db.RankCache {}}
+}
+priv struct WaitingWrite {
+    at:i64
+    value:comb.db.Write
+}
+priv fn pause_journal(mut j:Journal) needs {Local,comb.db.Sqlite} {
+    // Closing clears the handle even on failure. Both outcomes suspend writes.
+    if j.db.is_open() {let _=j.db.close()}
+    j.generation+=1
+    j.maintenance=0
+    j.initialized=false
+    j.recorded=false
+    j.open_until=0
+    j.waiting=[]
+    j.retry=Local.mono()+60000
+    j.ranks=comb.db.RankCache {}
+}
+priv fn defer_open(mut j:Journal) needs {Local,comb.db.Sqlite} {
+    let now=Local.mono()
+    if j.open_until==0 {j.open_until=now+1000}
+    if now>=j.open_until {pause_journal(mut j);return}
+    j.maintenance=now+25
+}
+priv fn try_open(mut j:Journal) -> bool needs {Local,comb.db.Sqlite} {
+    j.initialized=comb.db.open_journal(mut j.db,j.path,50) catch {std.Malformed {..} => {pause_journal(mut j);return false}}
+    if !j.initialized {defer_open(mut j);return false}
+    j.retry=0
+    j.maintenance=Local.mono()+25
+    true
+}
+priv fn ready(mut j:Journal) -> bool needs {Local,comb.db.Sqlite} {
+    if j.open_until!=0 {return false}
+    if j.initialized {return true}
+    if j.retry!=0 && Local.mono()<j.retry {return false}
+    try_open(mut j)
+}
+priv fn enqueue(mut queue:Vec<WaitingWrite>,move value:comb.db.Write,at:i64) {
+    if queue.len()>=200 && value is .Measurement {..} {return}
+    let bounded:comb.db.Write=match value {
+        .Change {item} => {
+            let change=comb.db.bounded_change(item)
+            if change.name=="" {return}
+            .Change {item:change}
+        },
+        .Hint {item} => .Hint {item:comb.db.bounded_hint(item)},
+        _ => value.clone(),
+    }
+    if queue.len()>=200 {
+        let oldest=0u64
+        for i in 0..queue.len() {
+            if queue[i].value is .Measurement {..} {oldest=i;break}
+        }
+        let _=queue.remove(oldest) catch {std.NotFound {..} => return}
+    }
+    queue.push(WaitingWrite {at,value:move bounded})
+}
+priv fn record(mut j:Journal,move value:comb.db.Write) needs {Local,comb.db.Sqlite} {
+    let at=Local.now()
+    if ready(mut j) {
+        let written=comb.db.record(mut j.db,value,at) catch {std.Malformed {..} => {pause_journal(mut j);return}}
+        if written {j.recorded=true;return}
+        if j.recorded {pause_journal(mut j);return}
+        defer_open(mut j)
+    }
+    if j.open_until!=0 {enqueue(mut j.waiting,move value,at)}
+}
+priv fn resume_open(mut j:Journal) needs {Local,comb.db.Sqlite} {
+    if !j.initialized && !try_open(mut j) {return}
+    let start=Local.mono()
+    while j.waiting.len()>0 {
+        let entry=j.waiting[0]
+        let written=comb.db.record(mut j.db,entry.value,entry.at) catch {std.Malformed {..} => {pause_journal(mut j);return}}
+        if !written {defer_open(mut j);return}
+        j.recorded=true
+        let _=j.waiting.remove(0) catch {std.NotFound {..} => {pause_journal(mut j);return}}
+        if Local.mono()!=start && j.waiting.len()>0 {j.maintenance=Local.mono();return}
+    }
+    j.open_until=0
+    j.maintenance=Local.mono()+25
+}
+priv fn drain_open(mut j:Journal) needs {Local,comb.db.Sqlite} {
+    while j.open_until!=0 && j.waiting.len()>0 {
+        resume_open(mut j)
+        if j.open_until!=0 && j.maintenance>Local.mono() {let _=comb.db.Sqlite.wait(25)}
+    }
+}
+priv fn journal_wait(next:i64,now:i64) -> i32 {
+    if next<=now {return 0}
+    if next-now<250 {(next-now).to_i32()} else {250}
+}
+priv fn maintain_journal(mut j:Journal) needs {Local,comb.db.Sqlite} {
+    if !j.db.is_open() || j.maintenance==0 || Local.mono()<j.maintenance {return}
+    if j.open_until!=0 {resume_open(mut j);return}
+    let more=comb.db.maintain_idle(mut j.db,Local.now(),50) catch {std.Malformed {..} => {pause_journal(mut j);return}}
+    j.maintenance=Local.mono()+(if more {25i64} else {600000i64})
+}
+priv fn optional(s:str) -> Option<str> {if s=="" {.None} else {.Some(s.clone())}}
+priv fn run_id(v:std.json.Value,key:str) -> Option<str> {
+    let s=get(v,key)
+    if s.len()==0 || s.len()>128 {return .None}
+    for i in 0..s.len() {
+        let c=s.byte(i)
+        if !(name_char(c) || c>=65 && c<=90 || c==46 || c==95 || c==45 || c==58) {return .None}
+    }
+    .Some(s)
+}
+priv fn unique_id() -> str needs {Local} {
+    let id=[0u8;16]
+    if Local.rand(mut id)!=0 {return ""}
+    id[6]=(id[6]&15)|64
+    id[8]=(id[8]&63)|128
+    "${std.enc.hex_str(id[..4])}-${std.enc.hex_str(id[4..6])}-${std.enc.hex_str(id[6..8])}-${std.enc.hex_str(id[8..10])}-${std.enc.hex_str(id[10..])}"
+}
+priv fn correlation(r:Request,data:std.json.Value) -> Correlation needs {Local} {
+    let session=run_id(data,"session_id")
+    let run=run_id(data,"run")
+    let first=run_id(data,"claudecode/toolUseId")
+    let call=if first.is_some() {first} else {run_id(data,"tool_call_id")}
+    let value=run_id(data,"context_id")
+    let delegate=run_id(data,"delegate_id")
+    if (has(data,"context_id") && value.is_none()) || (has(data,"delegate_id") && delegate.is_none()) {
+        return Correlation {session,run:.None,call,recipient:.None,context:""}
+    }
+    let parts:Vec<Option<str>>=[value,delegate]
+    let context=std.json.encode(parts)
+    let recipient:Option<str> = .None
+    if context!="[null,null]" {
+        let raw=[0u8;32]
+        if Local.mac(r.h.id,context,mut raw)!=0 {return Correlation {session,run:.None,call,recipient:.None,context:""}}
+        recipient=.Some(std.enc.hex_32(raw))
+    }
+    Correlation {session,run,call,recipient,context}
+}
+priv fn delivery_key(r:Request,c:Correlation,folder:str,revision:Option<str>) -> str {
+    if c.context=="" || revision.is_none() || c.session.is_none() && c.run.is_none() {return ""}
+    let run=if c.session.is_some() {Option<str>.None} else {c.run.clone()}
+    let parts:Vec<Option<str>>=[.Some(r.h.id.clone()),optional(r.access.agent),c.session.clone(),run,.Some(c.context.clone()),.Some(folder.clone()),revision.clone()]
+    std.json.encode(parts)
+}
+priv fn was_delivered(j:Journal,key:str) -> bool needs {Local} {
+    key!="" && seen_at(j.delivered,key,Local.mono())
+}
+// A receipt may be acknowledged only by the same enrolled host, agent,
+// session, run, delegate, context, permission scope and OpenClaw view.
+priv fn inline_binding(r:Request) -> str needs {Local} {
+    let c=correlation(r,r.params)
+    if !r.access.valid || r.access.agent=="" || c.session.is_none() || c.run.is_none() ||
+        run_id(r.params,"context_id").is_none() || c.context=="" {return ""}
+    let parts:Vec<Option<str>>=[.Some(r.h.id.clone()),.Some(r.h.host.clone()),.Some(r.h.hash.clone()),.Some(r.access.agent.clone()),
+        c.session,c.run,.Some(c.context),.Some(r.access.scope.clone()),
+        .Some(std.json.encode(js(r.meta,"theangryskills/view")))]
+    digest(std.json.encode(parts))
+}
+priv fn prune_inline(mut j:Journal,now:i64) {
+    if j.inline_ready.is_empty() {return}
+    let keep:Vec<InlineReceipt>=[]
+    for entry in j.inline_ready {if entry.expires>now {keep.push(entry.clone())}}
+    j.inline_ready=keep
+}
+// Staging is tied to the request slot and is promoted only on successful send.
+priv fn stage_inline(mut j:Journal,r:Request,move receipt:Receipt) -> str needs {Local} {
+    let binding=inline_binding(r)
+    if binding=="" || r.slot<0 || r.slot>=128 {return ""}
+    let bytes=[0u8;16]
+    if Local.rand(mut bytes)!=0 {return ""}
+    let token=std.enc.hex_str(bytes)
+    let at=Local.mono()
+    j.inline_pending[r.slot.to_u64()].push(InlineReceipt {token:token.clone(),binding,expires:at+1800000,receipt:move receipt})
+    token
+}
+priv fn acknowledge_inline(mut j:Journal,r:Request) needs {Local,comb.db.Sqlite} {
+    let token=get(r.params,"inline_receipt")
+    if token.len()!=32 || !hex(token) {return}
+    let binding=inline_binding(r)
+    if binding=="" {return}
+    prune_inline(mut j,Local.mono())
+    for i in 0..j.inline_ready.len() {
+        if j.inline_ready[i].token!=token || j.inline_ready[i].binding!=binding {continue}
+        let item=j.inline_ready[i].clone()
+        let _=try j.inline_ready.remove(i)
+        let a=item.receipt.activation.clone()
+        a.delivered=true
+        record_delivery(mut j.delivered,item.receipt.key,Local.mono())
+        record(mut j,.Activation {item:a,usage:item.receipt.usage.clone()})
+        return
+    }
+}
+priv fn finish(mut j:Journal,i:u64,sent:bool) needs {Local,comb.db.Sqlite} {
+    let receipts=j.pending[i].clone()
+    j.pending[i]=[]
+    let pending_inline=j.inline_pending[i].clone()
+    j.inline_pending[i]=[]
+    if sent && !pending_inline.is_empty() {
+        let now=Local.mono()
+        prune_inline(mut j,now)
+        for entry in pending_inline {
+            if entry.expires<=now {continue}
+            if j.inline_ready.len()>=256 {let _=try j.inline_ready.remove(0)}
+            j.inline_ready.push(entry.clone())
+        }
+    }
+    for receipt in receipts {
+        let a=receipt.activation.clone()
+        a.delivered=sent
+        if sent && (a.source=="preload" || a.host=="openclaw" && (a.source=="vault_load" || a.source=="shortcut")) {
+            record_delivery(mut j.delivered,receipt.key,Local.mono())
+        }
+        record(mut j,.Activation {item:a,usage:receipt.usage.clone()})
+    }
+}
+priv fn usage_for(r:Request,s:comb.vault.Skill,op:str) -> comb.db.Use {
+    comb.db.Use {host:r.h.host.clone(),harness:.Some(r.h.id.clone()),agent:optional(r.access.agent),
+        folder:s.folder.clone(),hash:s.hash.clone(),op:op.clone()}
+}
+priv fn receipt_for(r:Request,s:comb.vault.Skill,source:str,c:Correlation,revision:comb.vault.Revision) -> Receipt needs {Local} {
+    let a=comb.db.Activation {host:r.h.host.clone(),harness:.Some(r.h.id.clone()),agent:optional(r.access.agent),
+        session:c.session.clone(),run:c.run.clone(),folder:s.folder.clone(),revision:revision.revision.clone(),
+        revision_status:revision.status.clone(),activation:unique_id(),source:source.clone(),tool_call:c.call.clone(),
+        delivered:false,recipient:c.recipient.clone()}
+    let usage:Option<comb.db.Use>=if source=="vault_load" {.Some(usage_for(r,s,"load"))} else {.None}
+    Receipt {activation:a,usage,key:delivery_key(r,c,s.folder,revision.revision)}
+}
+priv fn post_read(mut j:Journal,snap:Snapshot,dir:str,r:Request,move delivery:Delivery) -> Reply needs {Local,comb.db.Sqlite,comb.vault.Os} {
+    if delivery.op=="" {
+        if (r.method=="skills/get" || r.method=="resources/read") && !authorized(dir,r.h,r.access) {return deny(401,"token_required")}
+        return delivery.reply
+    }
+    let s=snap.data.skills[delivery.index]
+    let pending:Vec<Receipt>=[]
+    if delivery.op=="load" {
+        let shortcut=r.h.host=="openclaw" && r.access.user && r.access.valid
+        let preload=r.h.host=="openclaw" && flag(r.meta,"preload")
+        if !preload || utf16_len(std.text.from_utf8_lossy(s.body))<=8000 {
+            let source=if shortcut {"shortcut"} else if preload {"preload"} else {"vault_load"}
+            let evidence=comb.vault.revision_evidence(s)
+            pending.push(receipt_for(r,s,source,correlation(r,r.meta),evidence))
+        }
+    }
+    if !authorized(dir,r.h,r.access) {return deny(401,"token_required")}
+    if delivery.op!="load" {
+        record(mut j,.Use {item:usage_for(r,s,delivery.op)})
+    }
+    j.pending[r.slot.to_u64()]=pending
+    delivery.reply
+}
+priv fn ok_reply(id:str) -> Reply {rpc(id,r#""status":"ok""#)}
+priv fn invalid(id:str,why:str) -> Reply {rpc(id,"\"status\":\"invalid_request\",\"reason\":${q(why)}")}
+priv fn finished(mut j:Journal,r:Request) -> Reply needs {Local,comb.db.Sqlite} {
+    let .Some(run)=run_id(r.params,"run") else {return invalid(r.id,"run_required")}
+    acknowledge_inline(mut j,r)
+    let f=comb.db.Finish {host:r.h.host.clone(),harness:r.h.id.clone(),agent:optional(r.access.agent),session:run_id(r.params,"session_id"),run}
+    record(mut j,.Finish {item:f})
+    ok_reply(r.id)
+}
+priv fn reported_read(mut j:Journal,r:Request,snap:Snapshot) -> Reply needs {Local} {
+    let name=js(r.params,"name")
+    if name.is_str() && by_name(snap,r.access,name.as_str() ?? "") is .Some(i) {
+        let unknown=comb.vault.Revision {revision:.None,status:"unknown"}
+        let receipt=receipt_for(r,snap.data.skills[i],"native_read",correlation(r,r.params),unknown)
+        j.pending[r.slot.to_u64()].push(receipt)
+        return rpc(r.id,r#""status":"ok","recorded":true"#)
+    }
+    rpc(r.id,r#""status":"ok","recorded":false"#)
+}
+priv fn reported_change(mut j:Journal,r:Request) -> Reply needs {Local,comb.db.Sqlite} {
+    let action=get(r.params,"action")
+    let source=get(r.params,"source")
+    let name=js(r.params,"name")
+    if !(action=="created" || action=="updated" || action=="removed") || !name.is_str() ||
+       !(source=="workshop" || source=="clawhub" || source=="source-install" || source=="upload" || source=="plugin") {return invalid(r.id,"change_required")}
+    let raw=js(r.params,"agents")
+    let agents:Vec<str>=[]
+    if raw.is_array() {
+        for i in 0..raw.len() {
+            if (raw.at(i) ?? std.json.Value.Null).as_str() is .Some(agent) {agents.push(agent.clone())}
+        }
+    }
+    let change=comb.db.Change {host:r.h.host.clone(),harness:.Some(r.h.id.clone()),action,source,name:name.as_str() ?? "",
+        workspace:js(r.params,"workspace").as_str(),agents,version:js(r.params,"version").as_str(),
+        content_sha256:js(r.params,"content_sha256").as_str()}
+    record(mut j,.Change {item:change})
+    ok_reply(r.id)
+}
+priv fn folder_of(snap:Snapshot,p:Permission,name:std.json.Value) -> Option<str> {
+    let .Some(s)=name.as_str() else {return .None}
+    let .Some(i)=by_name(snap,p,s) else {return .None}
+    .Some(snap.data.skills[i].folder.clone())
+}
+priv fn trigger_of(v:std.json.Value) -> Option<str> {
+    let raw=get(v,"trigger")
+    match raw {
+        "user" | "cron" | "heartbeat" | "event" | "manual" | "memory" | "overflow" | "agent" | "system" => .Some(raw),
+        _ => .None
+    }
+}
+priv fn reported_hint(mut j:Journal,r:Request,snap:Snapshot) -> Reply needs {Local,comb.db.Sqlite} {
+    let p=r.params
+    let action=get(p,"action")
+    if !(action=="hint" || action=="search" || action=="quiet" || action=="skipped") {return invalid(r.id,"action_required")}
+    let outcome=if action=="hint" {"selected"} else {action.clone()}
+    measured(mut j,r,"native",outcome,Meter {},number_or_unknown(js(p,"calls")),-1,-1,false,false)
+    let leads:Vec<str>=[]
+    let list=js(p,"leads")
+    if list.is_array() {
+        for i in 0..list.len() {
+            if folder_of(snap,r.access,list.at(i) ?? std.json.Value.Null) is .Some(s) {leads.push(s.clone())}
+        }
+    }
+    if folder_of(snap,r.access,js(p,"rival")) is .Some(s) {leads.push(s.clone())}
+    let hint=comb.db.Hint {host:r.h.host.clone(),harness:.Some(r.h.id.clone()),agent:optional(r.access.agent),
+        rubric:.Some(js(p,"rubric_version").as_str() ?? "unknown"),model:js(p,"model").as_str(),predict_model:.None,action,
+        folder:folder_of(snap,r.access,js(p,"skill")),leads,why:js(p,"why").as_str(),signals:.Some(js(p,"signals")),
+        calls:js(p,"calls").as_f64(),ms:js(p,"ms").as_f64(),trigger:trigger_of(p),session:run_id(p,"session_id"),revision:.None,recipient:.None}
+    record(mut j,.Hint {item:hint})
+    ok_reply(r.id)
+}
+priv fn ranking(mut j:Journal,r:Request,renew:bool) -> comb.db.Rank needs {Local,comb.db.Sqlite,comb.db.Collation} {
+    let empty=comb.db.no_rank()
+    if !ready(mut j) {return empty}
+    comb.db.rank_cached(mut j.db,mut j.ranks,r.h.id,Local.now(),renew) catch {std.Malformed {..} => {pause_journal(mut j);empty}}
+}
+
+test "a full opening queue retains new receipts and refuses surplus measurements" {
+    let queue:Vec<WaitingWrite>=[]
+    for i in 0..201 {
+        let item=comb.db.Measurement {host:"codex",stage:"native",outcome:"quiet",counters:[]}
+        enqueue(mut queue,.Measurement {item},i.to_i64())
+    }
+    assert queue.len()==200 && queue[0].at==0 && queue[199].at==199
+    let finish=comb.db.Finish {host:"codex",harness:"codex-a",agent:.None,session:.None,run:"first"}
+    enqueue(mut queue,.Finish {item:finish},201)
+    assert queue.len()==200 && queue[0].at==1 && queue[199].at==201
+    assert queue[199].value is .Finish {..}
+
+    // Preserve a paired activation ahead of replaceable counters.
+    let event=comb.db.Activation {host:"codex",harness:.None,agent:.None,session:.None,run:.None,folder:"test",
+        revision:.None,revision_status:"unknown",activation:"11111111-2222-3333-4444-555555555555",
+        source:"vault_load",tool_call:.None,delivered:true,recipient:.None}
+    let usage=comb.db.Use {host:"codex",harness:.None,agent:.None,folder:"test",hash:"00000000000000000000000000000000",op:"load"}
+    queue[0]=WaitingWrite {at:1,value:.Activation {item:event,usage:.Some(usage)}}
+    let invalid=comb.db.Change {host:"codex",harness:.None,action:"created",source:"plugin",name:"a/b",
+        workspace:.None,agents:[],version:.None,content_sha256:.None}
+    enqueue(mut queue,.Change {item:invalid},202)
+    assert queue.len()==200 && queue[0].at==1 && queue[199].at==201
+    let next=comb.db.Finish {host:"codex",harness:"codex-a",agent:.None,session:.None,run:"second"}
+    enqueue(mut queue,.Finish {item:next},203)
+    assert queue.len()==200 && queue[0].value is .Activation {..}
+    assert queue[1].at==3 && queue[198].at==201 && queue[199].at==203
+}
+
+test "inline receipt requires sent response and matching context once" {
+    provide {Local,comb.db.Sqlite} {
+        let j=journal("/unavailable-inline-test",false)
+        j.retry=9000000000000000
+        let params=decode(r#"{"session_id":"s1","run":"r1","context_id":"ctx1","delegate_id":"d1"}"#)
+        let meta=decode(r#"{"theangryskills/view":{"agent":"agent","only":["alpha"]}}"#)
+        let r=Request {slot:0,id:"1",method:"theangryskills/hint",params,meta,modern:false,
+            h:Enrollment {id:"openclaw-0123456789abcdef",host:"openclaw"},access:Permission {agent:"agent",scope:"scope"}}
+        let activation=comb.db.Activation {host:"openclaw",harness:.Some(r.h.id.clone()),agent:.Some("agent"),
+            session:.Some("s1"),run:.Some("r1"),folder:"alpha",revision:.Some("rev"),revision_status:"known",
+            activation:"11111111-2222-3333-4444-555555555555",source:"preload",tool_call:.None,delivered:false,recipient:.None}
+        let receipt=Receipt {activation,usage:.None,key:"delivery"}
+        let token=stage_inline(mut j,r,receipt.clone())
+        assert token.len()==32 && hex(token)
+        finish(mut j,0,false)
+        assert j.inline_ready.is_empty()
+        let token=stage_inline(mut j,r,receipt.clone())
+        finish(mut j,0,true)
+        assert j.inline_ready.len()==1
+        let ack=r.clone()
+        ack.params=decode("{\"session_id\":\"s1\",\"run\":\"r1\",\"context_id\":\"ctx1\",\"delegate_id\":\"wrong\",\"inline_receipt\":\"$token\"}")
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1 && !was_delivered(j,"delivery")
+        ack.params=decode("{\"session_id\":\"s1\",\"run\":\"r1\",\"context_id\":\"ctx1\",\"delegate_id\":\"d1\",\"inline_receipt\":\"$token\"}")
+        ack.access.scope="changed"
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1 && !was_delivered(j,"delivery")
+        ack.access.scope="scope"
+        ack.access.agent="other"
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1
+        ack.access.agent="agent"
+        ack.h.id="openclaw-aaaaaaaaaaaaaaaa"
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1
+        ack.h.id=r.h.id.clone()
+        ack.meta=decode(r#"{"theangryskills/view":{"agent":"agent","only":[]}}"#)
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1
+        ack.meta=r.meta.clone()
+        ack.params=decode("{\"session_id\":\"s2\",\"run\":\"r1\",\"context_id\":\"ctx1\",\"delegate_id\":\"d1\",\"inline_receipt\":\"$token\"}")
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1
+        ack.params=decode("{\"session_id\":\"s1\",\"run\":\"r2\",\"context_id\":\"ctx1\",\"delegate_id\":\"d1\",\"inline_receipt\":\"$token\"}")
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1
+        ack.params=decode("{\"session_id\":\"s1\",\"run\":\"r1\",\"context_id\":\"ctx2\",\"delegate_id\":\"d1\",\"inline_receipt\":\"$token\"}")
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.len()==1
+        ack.params=decode("{\"session_id\":\"s1\",\"run\":\"r1\",\"context_id\":\"ctx1\",\"delegate_id\":\"d1\",\"inline_receipt\":\"$token\"}")
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.is_empty() && was_delivered(j,"delivery")
+        acknowledge_inline(mut j,ack)
+        assert j.inline_ready.is_empty()
+        r.access.agent=""
+        assert stage_inline(mut j,r,receipt.clone())==""
+    }
+}

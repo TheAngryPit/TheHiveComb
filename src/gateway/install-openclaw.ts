@@ -33,7 +33,7 @@ const skillMarker = path.join(".openclaw", "source-origin.json");
 const pluginId = "theangry-skills";
 /** The files of the plugin, as they sit in integrations/openclaw. Nothing else is copied. */
 /** Paths relative to the plugin folder, "/" separated. The entry skill sits in a folder of its own, as OpenClaw reads plugin skills. */
-const pluginFileNames = ["openclaw.plugin.json", "package.json", "index.js", "hint.js", "README.md", "skills/skill-vault/SKILL.md"] as const;
+const pluginFileNames = ["openclaw.plugin.json", "package.json", "index.js", "hint.js", "README.md", "LICENSE", "skills/skill-vault/SKILL.md"] as const;
 
 export type OpenclawInstallOptions = {
   gatewayDir: string;

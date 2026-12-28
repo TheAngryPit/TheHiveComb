@@ -7,7 +7,7 @@ export const backgroundPidFile = "init-gateway.pid";
 
 type Background = { state: "stopped" | "not_running" | "not_ours" | "did_not_stop" | "unverifiable"; pid?: number };
 
-const servedFolder = /v2 gateway serve --gateway-dir (.+?) --port \d/;
+const servedFolder = /v2 gateway serve (?:(?:--engine (?:node|blood)|--json|--owner-vault) )*--gateway-dir (.+?)(?= --(?:engine|port|json|owner-vault)(?: |$))/;
 
 function alive(pid: number): boolean {
   try {
@@ -39,7 +39,7 @@ async function procCommandLine(pid: number): Promise<string | null> {
 function gatewayCommandLine(pid: number): Promise<string | null> {
   if (process.platform === "linux") return procCommandLine(pid);
   return new Promise((resolve) => {
-    execFile("pgrep", ["-fl", "v2 gateway serve --gateway-dir "], { encoding: "utf8", timeout: 5000 }, (error, stdout) => {
+    execFile("pgrep", ["-fl", "v2 gateway serve "], { encoding: "utf8", timeout: 5000 }, (error, stdout) => {
       if (error !== null) resolve(error.code === 1 ? "" : null);
       else resolve(stdout.split("\n").find((line) => line.startsWith(`${pid} `)) ?? "");
     });

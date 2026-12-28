@@ -1,0 +1,66 @@
+namespace comb
+
+priv struct History {
+    by_key:Map<str,u64>
+    by_time:std.BTreeMap<u64,(str,i64)>
+    next:u64=0
+}
+priv fn history() -> History {
+    History {by_key:Map.new(),by_time:std.BTreeMap.new()}
+}
+priv fn seen_at(h:History,key:str,now:i64) -> bool {
+    let .Some(order)=h.by_key.get_cloned_str(key) else {return false}
+    let .Some(entry)=h.by_time.get_view(order) else {return false}
+    entry.1>now-7200000
+}
+priv fn record_delivery(mut h:History,key:str,now:i64) {
+    if key=="" {return}
+    if h.by_key.remove(key) is .Some(order) {
+        let _=h.by_time.remove(order)
+    }
+    while h.by_time.first_key_value_cloned() is .Some(oldest) {
+        if h.by_time.len()<5000 && oldest.1.1>now-7200000 {break}
+        let _=h.by_time.pop_first()
+        let _=h.by_key.remove(oldest.1.0)
+    }
+    let order=h.next
+    h.next+=1
+    h.by_key.insert(key.clone(),order)
+    h.by_time.insert(order,(key.clone(),now))
+}
+
+test "delivery history expires on the exact boundary and reads never refresh it" {
+    let h=history()
+    record_delivery(mut h,"",0)
+    assert h.by_key.len()==0 && h.by_time.len()==0
+    record_delivery(mut h,"session",100)
+    assert seen_at(h,"session",7200099)
+    assert !seen_at(h,"session",7200100)
+    record_delivery(mut h,"next",7200100)
+    assert h.by_time.len()==1 && h.by_key.len()==1
+    assert h.by_key.get_view_str("session").is_none()
+    assert seen_at(h,"next",7200100)
+}
+test "reads leave the oldest delivery in place and redelivery refreshes it" {
+    let h=history()
+    for i in 0..5000 {record_delivery(mut h,"s-$i",100)}
+    assert seen_at(h,"s-0",100)
+    record_delivery(mut h,"s-5000",100)
+    assert !seen_at(h,"s-0",100)
+    assert seen_at(h,"s-1",100)
+    record_delivery(mut h,"s-1",100)
+    record_delivery(mut h,"s-5001",100)
+    assert !seen_at(h,"s-2",100)
+    assert seen_at(h,"s-1",100)
+    for i in 5002..18000 {
+        record_delivery(mut h,"s-$i",102)
+        record_delivery(mut h,"s-$i",102)
+        assert h.by_time.len()==5000 && h.by_key.len()==5000
+    }
+    assert !seen_at(h,"s-12999",120)
+    assert seen_at(h,"s-13000",120)
+    assert seen_at(h,"s-17999",7200101)
+    record_delivery(mut h,"s-17999",7200102)
+    assert h.by_time.len()==1 && h.by_key.len()==1
+    assert seen_at(h,"s-17999",7200102)
+}

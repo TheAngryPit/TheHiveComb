@@ -26,6 +26,7 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+      "compactHistory": {"type":"boolean","default":false,"description":"Only on embedded Responses turns with a new inline skill, omit exact prior injections of different skills from the outgoing request. Requires allowModelRequest. Stored history stays intact."},
       "gatewayUrl": {
         "type": "string",
         "description": "The gateway MCP endpoint, for example http://127.0.0.1:4791/mcp."
@@ -54,6 +55,10 @@
           "gateway"
         ],
         "description": "Where the hint's judgment comes from: auto (the agent's decision model, then the gateway's), native (only the agent's), or gateway (only the gateway's). Default auto."
+      },
+      "inlinePreload": {
+        "type": "boolean",
+        "description": "Experimental. Combine selection and delivery with a compatible Blood gateway. Requires preload. Off by default."
       },
       "preload": {
         "type": "boolean",

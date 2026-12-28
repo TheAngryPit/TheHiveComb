@@ -1,0 +1,81 @@
+namespace comb.db
+priv fn index_key(s:str) -> Option<u64> {
+ if s=="" || s.len()>10 || (s.len()>1 && s.byte(0)==48) {return .None}
+ for c in s.chars() {if c<48 || c>57 {return .None}}
+ let n=std.num.parse_u64(s) ?? 4294967295
+ if n>=4294967295 {.None} else {.Some(n)}
+}
+priv fn js_number(text:str) -> str {
+ let value=std.num.parse_f64(text) ?? std.f64.from_bits(0x7ff0000000000000)
+ if !std.f64.is_finite(value) {return "null"}
+ if value==0.0 {return "0"}
+ let raw=std.json.encode(value)
+ let parts=std.text.split(raw,"e")
+ if parts.len()==1 {if raw.ends_with(".0") {return raw[..raw.len()-2].clone()};return raw}
+ let mantissa=parts[0]
+ let exponent=std.num.parse_i64(parts[1]) ?? 0
+ if exponent>=21 || exponent<=-7 {
+  let mant=if mantissa.ends_with(".0") {mantissa[..mantissa.len()-2].clone()} else {mantissa.clone()}
+  return std.text.join([mant,"e",if exponent>=0 {"+"} else {""},std.text.show(exponent)],"")
+ }
+ let negative=mantissa.starts_with("-")
+ let digits=(if negative {mantissa[1..].clone()} else {mantissa.clone()}).replace(".","")
+ let point=1+exponent
+ let number=""
+ if negative {number.push("-")}
+ if point<=0 {
+  number.push("0.")
+  let zero:i64=0
+  while zero<0-point {number.push("0");zero=zero+1}
+  number.push(digits)
+ } else if point>=digits.len().to_i64() {
+  number.push(digits)
+  let zero=digits.len().to_i64()
+  while zero<point {number.push("0");zero=zero+1}
+ } else {
+  number.push(digits[..point.to_u64()])
+  number.push(".")
+  number.push(digits[point.to_u64()..])
+ }
+ number
+}
+priv fn js_json(value:std.json.Value) -> str {
+ match value {
+  std.json.Value.Null => "null",
+  std.json.Value.Bool {value} => if value {"true"} else {"false"},
+  std.json.Value.Str {value} => std.json.encode(value),
+  std.json.Value.Number {value} => js_number(value.text),
+  std.json.Value.List {items} => {
+   let out:Vec<str>=[]
+   for i in 0..items.len() {out.push(js_json(items.get(i)))}
+   std.text.join(["[",std.text.join(out,","),"]"],"")
+  },
+  std.json.Value.Object {keys,values} => {
+   let ordered:Vec<(u64,u64)>=[]
+   let other:Vec<u64>=[]
+   for i in 0..keys.len() {
+    let already=false
+    for j in 0..i {if keys.get(j)==keys.get(i) {already=true;break}}
+    if already {continue}
+    match index_key(keys.get(i)) {.Some(n) => ordered.push((n,i)), .None => other.push(i)}
+   }
+   let fields:Vec<str>=[]
+   while ordered.len()>0 {
+    let best:u64=0
+    for i in 1..ordered.len() {if ordered[i].0<ordered[best].0 {best=i}}
+    let entry=ordered[best]
+    let fallback=ordered[best]
+    let _=ordered.remove(best) ?? fallback
+    let last=entry.1
+    for j in entry.1..keys.len() {if keys.get(j)==keys.get(entry.1) {last=j}}
+    fields.push(std.text.join([std.json.encode(keys.get(entry.1)),":",js_json(values.get(last))],""))
+   }
+   for i in other {
+    let last=i
+    for j in i..keys.len() {if keys.get(j)==keys.get(i) {last=j}}
+    fields.push(std.text.join([std.json.encode(keys.get(i)),":",js_json(values.get(last))],""))
+   }
+   std.text.join(["{",std.text.join(fields,","),"}"],"")
+  }
+ }
+}

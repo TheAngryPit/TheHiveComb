@@ -1,0 +1,134 @@
+namespace comb
+priv fn resume_request(mut state:State,root:str,i:i32,part:i32) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    let k=i.to_u64()
+    let exchange=i+part*128
+    let .Some(job)=state.routing.waiting.remove(k) else {Http.dispose(exchange);return unavailable()}
+    let answer=response_from(exchange,job.stage=="predict")
+    Http.dispose(exchange)
+    if job.stage!="predict" {count_answer(mut job.meter,answer)}
+    if job.stage=="preload" {
+        job.disconnected=Http.end_preload(i)!=0
+        if answer.error!="" {return preload_error(mut state,root,move job,answer.error)}
+        let decision=decide(answer.answers,job.candidates)
+        decision.model=if answer.model=="" {job.config.model.clone()} else {answer.model.clone()}
+        let pinned=pin(job.config.model) && job.config.model==answer.model
+        return deliver_vote(mut state,root,move job,move decision,pinned)
+    }
+    complete_wave(mut state,root,move job,part.to_u64(),move answer)
+}
+priv fn no_hint(mut state:State,job:Ticket,error:str) -> Reply needs {Local,comb.db.Sqlite} {
+    measured(mut state.journal,job.r,"hint","unavailable",job.meter,-1,0,-1,false,false)
+    not_available(job.r,error)
+}
+priv fn fallback(mut state:State,root:str,move job:Ticket) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let config=provider(root,"hint")
+    job.meter=Meter {}
+    if !config.enabled {
+        let why=if config.error!="" {config.error.clone()} else {"hint_not_configured"}
+        return no_hint(mut state,job,why)
+    }
+    let (key,error)=read_key(root,config.key_file)
+    if error!="" {return no_hint(mut state,job,error)}
+    let i=ensure_snapshot(mut state,root,job,job.r.access.identities.len()>0)
+    let choices:Vec<comb.hint.Skill>=[]
+    let snap=state.snapshots[i]
+    for item in job.menu {
+        let .Some(k)=snap.by_handle.get_cloned_str(item.handle) else {return not_available(job.r,"skill_changed")}
+        let s=snap.data.skills[k]
+        if s.name!=item.name || !allowed(snap,job.r.access,k) {return not_available(job.r,"skill_changed")}
+        choices.push(comb.hint.Skill {name:s.name.clone(),description:comb.vault.name_limit(item.description,280),full:item.description.clone(),excerpt:excerpt(s.body,700)})
+    }
+    let input=job.input
+    let host=job.r.h.host
+    let session=comb.hint.start(host,input.message,input.previous,choices,input.hinted,input.loaded,config.predict_model!="")
+    let weak=job.ranked.len()==0 || job.ranked[0].hits<2 || job.ranked[0].rare_hits==0
+    comb.hint.configure(mut session,config.model,config.predict_model)
+    comb.hint.configure_batch(mut session,job.selective,job.gates_first || (host=="openclaw" && input.mode=="skip" && weak))
+    let now=Local.mono()
+    job.deadline=if !job.prior {now+7000} else if job.started+7000<now+2000 {now+2000} else {job.started+7000}
+    job.config=config
+    job.key_digest=digest(key)
+    schedule(mut state,root,move job,move session,true)
+}
+priv fn hint_payload(step:comb.hint.Step,c:Provider) -> str {
+    if step.kind=="predict" {
+        return "{\"model\":${q(c.predict_model)},\"messages\":[{\"role\":\"user\",\"content\":${q(step.payload)}}],\"temperature\":0}"
+    }
+    let body=std.text.replace(step.payload,"\"type\":\"boolean\"","\"type\":\"noul\"")
+    "${body[..body.len()-1].clone()},\"model\":${q(c.model)}}"
+}
+priv fn schedule(mut state:State,root:str,move job:Ticket,move s:comb.hint.Session,initial:bool) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let steps=comb.hint.dispatch(mut s,initial)
+    if steps.len()==0 || steps.len()>64 {return no_hint(mut state,job,"hint_failed")}
+    if steps[0].kind=="result" {return hint_finished(mut state,root,job,steps[0].payload)}
+    if !authorized(root,job.r.h,job.r.access) {return deny(401,"token_required")}
+    let (key,err)=read_key(root,job.config.key_file)
+    let current=provider(root,"hint")
+    if err!="" || digest(key)!=job.key_digest || current.fingerprint!=job.config.fingerprint {return no_hint(mut state,job,"hint_key_unreadable")}
+    let predict=steps[0].kind=="predict"
+    let url=if predict {job.config.predict_url.clone()} else {job.config.url.clone()}
+    let token=key
+    if predict {
+        token=""
+        if job.config.predict_key_file!="" {
+            let (pk,error)=read_key(root,job.config.predict_key_file)
+            if error!="" {
+                comb.hint.accept_prediction(mut s,std.json.Value.Null)
+                return hint_finished(mut state,root,job,comb.hint.step(mut s).payload)
+            }
+            token=pk
+        }
+    }
+    job.stage=if predict {"predict"} else {"hint"}
+    job.remaining=0
+    job.responses=[]
+    let slot=job.r.slot
+    for j in 0..steps.len() {
+        let payload=hint_payload(steps[j],job.config)
+        let ms=job.deadline-Local.mono()
+        if predict && ms>3500 {ms=3500}
+        if ms<=0 || Http.submit(slot+j.to_i32()*128,url,token,payload,ms.to_i32())!=0 {
+            for index in 0..j {Http.dispose(slot+index.to_i32()*128)}
+            if predict {comb.hint.accept_prediction(mut s,std.json.Value.Null)} else {
+                let reason=if ms<=0 {"timed_out"} else {"unreachable"}
+                comb.hint.accept_failure(mut s,"unavailable: $reason")
+            }
+            return hint_finished(mut state,root,job,comb.hint.step(mut s).payload)
+        }
+        job.remaining+=1
+        job.responses.push(.None)
+    }
+    job.session=.Some(s)
+    state.routing.waiting.insert(slot.to_u64(),job)
+    Reply {code:0,text:""}
+}
+priv fn complete_wave(mut state:State,root:str,move job:Ticket,part:u64,move result:ProviderAnswer) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    if part>=job.responses.len() || job.remaining==0 || job.responses[part].is_some() {return no_hint(mut state,job,"hint_failed")}
+    job.responses[part]=.Some(result)
+    job.remaining-=1
+    if job.remaining>0 {
+        let slot=job.r.slot.to_u64()
+        state.routing.waiting.insert(slot,job)
+        return Reply {code:0,text:""}
+    }
+    let saved=move job.session
+    job.session=.None
+    let .Some(s)=saved else {return no_hint(mut state,job,"hint_failed")}
+    let failure=""
+    for response in job.responses {
+        if response is .Some(ans) && ans.error!="" {failure=ans.error.clone();break}
+    }
+    if job.stage=="predict" {
+        if job.responses[0] is .Some(ans) {comb.hint.accept_prediction(mut s,ans.prediction)}
+    } else if failure!="" {
+        comb.hint.accept_failure(mut s,"unavailable: $failure")
+    } else {
+        for response in job.responses {
+            if response is .Some(ans) {
+                if ans.model=="" {comb.hint.accept(mut s,job.config.model,ans.answers)}
+                else {comb.hint.accept(mut s,ans.model,ans.answers)}
+            }
+        }
+    }
+    schedule(mut state,root,move job,move s,false)
+}

@@ -1,0 +1,57 @@
+namespace comb
+priv fn index(mut snap:Snapshot,rosetta:bool) -> bool needs {comb.rank.Unicode} {
+    if snap.index is .Some(prior) && prior.rosetta_index.is_some()==rosetta {return true}
+    let rows:Vec<comb.rank.RawRow>=[]
+    for i in 0..snap.data.skills.len() {
+        let s=snap.data.skills[i]
+        let n=std.num.min<u64>(8192,s.body.len())
+        let body:Vec<u8>=if rosetta && s.model_invocable {s.body.slice(0,n)} else {[]}
+        rows.push(comb.rank.RawRow {name:s.name.clone(),folder:s.folder.clone(),description:s.description.clone(),
+            aliases:std.text.join(snap.extra[i].aliases," "),body,model_invocable:s.model_invocable})
+    }
+    let built=if rosetta {
+        comb.rank.build_snapshot(move rows) catch {std.Malformed {..} => return false}
+    } else {
+        comb.rank.build_search_only(move rows) catch {std.Malformed {..} => return false}
+    }
+    snap.index=.Some(built)
+    true
+}
+priv fn scored_visible(snap:Snapshot,ids:Vec<u64>,scores:Vec<comb.db.Score>) -> Vec<comb.rank.Visible> {
+    let uses:Map<str,f64>=Map.new()
+    for item in scores {uses.insert(item.folder.clone(),item.score)}
+    let result:Vec<comb.rank.Visible>=[]
+    for i in ids {result.push(comb.rank.Visible {index:i,usage:uses.get_str(snap.data.skills[i].folder) ?? 0.0})}
+    result
+}
+priv fn score_text(value:f64) -> str {
+    if !std.f64.is_finite(value) {return "null"}
+    let score=(value*100.0+0.5).floor()/100.0
+    if score>=0.0 && score<9007199254740991.0 && score.floor()==score {return "${score.to_u64()}"}
+    std.json.encode(score)
+}
+priv fn search_result(snap:Snapshot,m:comb.rank.Scored) -> str {
+    let s=snap.data.skills[m.index]
+    let cut=utf16_len(s.description)>280
+    let flag=if cut {",\"description_truncated\":true"} else {""}
+    let text=if cut {"${comb.vault.name_limit(s.description,279)}…"} else {s.description.clone()}
+    "{\"handle\":${q(s.handle)},\"name\":${q(s.name)},\"description\":${q(text)}$flag,\"type\":${std.json.encode(s.kind)},\"category\":${q(snap.extra[m.index].category.name)},\"score\":${score_text(m.score)}}"
+}
+priv fn search(mut snap:Snapshot,r:Request,args:std.json.Value,ranking:comb.db.Rank,rosetta:bool) -> Reply needs {comb.rank.Unicode} {
+    let text=std.text.trim(get(args,"query"))
+    if text=="" {return reason(r,"invalid_request","query_required","search with { query: \"a short description of the task\" }")}
+    if utf16_len(text)>256 {return reason(r,"invalid_request","query_too_long","search with a query of at most 256 characters")}
+    let limit=number(args,"limit",10,20)
+    let ids=visible(snap,r.access)
+    if !index(mut snap,rosetta) {return unavailable()}
+    let .Some(snapshot)=snap.index else {return unavailable()}
+    let permitted=scored_visible(snap,ids,ranking.scores)
+    let matches=comb.rank.rank_search(snapshot,text,permitted,rosetta,snap.data.complete) catch {std.Malformed {..} => return unavailable()}
+    let candidates:Vec<str>=[]
+    for entry in matches {
+        if candidates.len()>=limit {break}
+        if !allowed(snap,r.access,entry.index) {return unavailable()}
+        candidates.push(search_result(snap,entry))
+    }
+    answer(r,"ok","\"candidates\":${array(candidates)},\"remaining\":${matches.len()-candidates.len()},\"total_skills\":${ids.len()},\"scope\":${q(scope_label(r.access))}${partial(snap)}")
+}

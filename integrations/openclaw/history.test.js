@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {trimPastPreloads as project} from './index.js';
+const msg = text => ({role:"user",content:[{type:"input_text",text}]});
+const event = (...input) => ({runtime:"embedded",requestKind:"turn",payload:{input,tools:["read"]}});
+test("preserve user and assistant, remove only earlier verified injection, leave original intact",()=>{
+  const session = {runHints:new Map([["1",{block:"A.",skill:"a"}],["2",{block:"B.",skill:"b"}]])};
+  const a=msg("meta A. question A"), b=msg("meta B. question B");
+  const answer={...a,role:"assistant"};
+  assert.equal(project(event(a),session,"1"),undefined);
+  const prev=session.runHints.get("1").projection;
+  session.pastBlocks=new Map([[prev.digest,prev]]);
+  const request=event(a,answer,b);
+  const copy=structuredClone(request);
+  assert.deepEqual(project(request,session,"2").payload,event(msg("meta  question A"),answer,b).payload);
+  assert.deepEqual(request,copy);
+  for(const other of [event(a,a),event(a,a,b),event(msg("edited A. question A"),b),event(a,msg("B.B. text")),event(a,msg("no block")),{...request,requestKind:"compaction"},{...request,runtime:"cli"}])assert.equal(project(other,session,"2"),undefined);
+  assert.equal(project(request,undefined,"2"),undefined);
+  assert.equal(project(request,session,"3"),undefined);
+  session.runHints.get("2").skill="a";
+  assert.equal(project(request,session,"2"),undefined);
+});

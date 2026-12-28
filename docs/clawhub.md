@@ -2,19 +2,19 @@
 
 Check that both the GitHub release and ClawHub package are available before upgrading. If either is missing, keep your current pair.
 
-Use **@theangrypit/thehivecomb 0.1.0-beta.7** with the matching [Comb gateway](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.7). OpenClaw calls the installed plugin `theangry-skills`. Choose the exact version below even if registry labels change.
+Use **@theangrypit/thehivecomb 0.1.0-beta.8** with the matching [Comb gateway](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.8). OpenClaw calls the installed plugin `theangry-skills`. Choose the exact version below even if registry labels change.
 
 **Already connected?** [Update the gateway](upgrade.md) first. If you linked the bundled plugin through the Comb installer, follow [the linked plugin checks](upgrade.md#check-the-linked-plugin) and stop there. Only [update through ClawHub](#update-a-clawhub-copy) if you originally installed through ClawHub. Both copies use the same plugin ID.
 
-## Verify beta.7 before enabling or restarting
+## Verify beta.8 before enabling or restarting
 
-Use `openclaw plugins inspect theangry-skills` in the same profile. For an exact beta.7 pin, check these values against the [release notes](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.7).
+Use `openclaw plugins inspect theangry-skills` in the same profile. For an exact beta.8 pin, check these values against the [release notes](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.8).
 
 ```text
 Source: clawhub
-Spec: clawhub:@theangrypit/thehivecomb@0.1.0-beta.7
-Version: 0.1.0-beta.7
-ClawPack sha256: 787c8a0498c8f5f4030916f68adf894b406c025f1d7185e64d15905d91a8e3c8
+Spec: clawhub:@theangrypit/thehivecomb@0.1.0-beta.8
+Version: 0.1.0-beta.8
+ClawPack sha256: e69d33a4dbd9b31c13ff806a9ca997797594e8527de10de0e6bf6491fec86593
 ```
 
 A normal update may keep the original version selector in `Spec`. Check that it still identifies the same package and publisher. Verify the installed `Version` and ClawPack hash independently of that selector. Stop if the source, publisher, installed version or hash differs or cannot be verified. OpenClaw can report `provenance-invalid` for this community plugin. ClawHub links the package to source but provides no build attestation. A matching hash identifies the package. If your policy requires official provenance, leave the plugin disabled.
@@ -26,12 +26,12 @@ A normal update may keep the original version selector in `Spec`. Check that it 
 3. Install once. Explicitly disable the plugin before granting vault access. Some OpenClaw versions keep existing defaults with `--no-enable`.
 
 ```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.7 --no-enable --accept-capabilities
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.8 --no-enable --accept-capabilities
 openclaw plugins disable theangry-skills
 openclaw plugins inspect theangry-skills
 ```
 
-Confirm `Status: disabled` and [verify the package](#verify-beta7-before-enabling-or-restarting) before enrollment.
+Confirm `Status: disabled` and [verify the package](#verify-beta8-before-enabling-or-restarting) before enrollment.
 
 Continue at **Run once** in the [enrollment and configuration steps](../integrations/openclaw/README.md#clawhub-beta). Save the enrollment ID, confirm `hint` is false and check for a successful `vault_load` of `meeting-checklist` in a fresh session.
 
@@ -46,15 +46,15 @@ openclaw plugins inspect theangry-skills
 openclaw plugins update theangry-skills --dry-run
 ```
 
-If beta.7 is already installed, verify it and skip replacement. Otherwise confirm the publisher and ClawHub source, then **stop the OpenClaw gateway that owns the inspected copy** before applying either update.
+If beta.8 is already installed, verify it and skip replacement. Otherwise confirm the publisher and ClawHub source, then **stop the OpenClaw gateway that owns the inspected copy** before applying either update.
 
-- If the preview offers beta.7, run `openclaw plugins update theangry-skills` and inspect the result.
-- A **pinned beta.6** can report “up to date”. Only for that case, replace the plugin files with the exact version below.
+- If the preview offers beta.8, run `openclaw plugins update theangry-skills` and inspect the result.
+- A **pinned beta.7** can report “up to date”. Only for that case, replace the plugin files with the exact version below.
 - For any other result, stop and check the version available from the publisher.
 
 ```sh
-openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.7 --force
+openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.8 --force
 openclaw plugins inspect theangry-skills
 ```
 
-After either update path, [verify the package](#verify-beta7-before-enabling-or-restarting) and check the saved settings before restarting. Keep the existing enrollment. To roll back, restore the previous trusted ClawHub version, check the same settings and follow the [gateway recovery steps](upgrade.md#recover-or-return-to-beta6).
+After either update path, [verify the package](#verify-beta8-before-enabling-or-restarting) and check the saved settings before restarting. Keep the existing enrollment. To roll back, restore the previous trusted ClawHub version, check the same settings and follow the [gateway recovery steps](upgrade.md#recover-or-return-to-beta7).

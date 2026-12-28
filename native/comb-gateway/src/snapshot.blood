@@ -1,0 +1,239 @@
+namespace comb
+priv struct Settings {
+    observe:bool
+    rosetta:bool
+    selective:bool
+    fast:bool
+    local_preroll:bool=false
+    bitmaps:bool=false
+    terms_file:str
+}
+priv fn env(name:str) -> str needs {std.sys.Env} {std.sys.Env.var(name) ?? ""}
+priv fn term_path(rosetta:bool,selective:bool) -> str needs {std.sys.Env} {
+    if !rosetta {return "search-terms.json"}
+    let raw=std.text.trim(env("THEHIVECOMB_ROSETTA_LOCALES"))
+    let locales:Vec<str>=[]
+    let list=if raw=="" {"pt-PT,de"} else {raw.clone()}
+    let split=std.text.split(list,",")
+    if split.len()>4 {return ""}
+    for part in split {
+        let locale=std.text.trim(part)
+        let language=std.text.ascii_lower_str(before(locale,"-"))
+        if language.len()<2 || language.len()>3 {return ""}
+        for c in language.chars() {if c<97 || c>122 {return ""}}
+        let normalized=language.clone()
+        if locale.contains("-") {
+            let code=std.text.ascii_upper_str(locale[language.len()+1..].clone())
+            if code.len()!=2 {return ""}
+            for c in code.chars() {if c<65 || c>90 {return ""}}
+            normalized.push("-")
+            normalized.push(code)
+        }
+        if normalized!="en" && !locales.contains(normalized) {locales.push(normalized)}
+    }
+    let version=if selective {"selective-v1"} else {"v1"}
+    "search-terms-rosetta-$version-${std.text.join(locales,"_")}.json"
+}
+priv fn settings() -> Settings needs {std.sys.Env} {
+    let rosetta=env("THEHIVECOMB_ROSETTA")=="1"
+    let selective=env("THEHIVECOMB_ROSETTA_SELECTIVE")=="1"
+    Settings {observe:env("THEHIVECOMB_DECISION_RECEIPTS")=="1",rosetta,selective,fast:env("THEHIVECOMB_ROSETTA_FAST")=="1",local_preroll:env("THEHIVECOMB_LOCAL_PREROLL")=="1",bitmaps:env("THEHIVECOMB_VISIBILITY_BITMAP")=="1",terms_file:term_path(rosetta,selective)}
+}
+priv struct Entry {
+    category:Category
+    lower_name:str
+    lower_folder:str
+    aliases:Vec<str>
+}
+priv struct Snapshot {
+    root:str
+    scanned:i64=0
+    last:i64=0
+    data:comb.vault.Scan
+    libraries:Vec<LibraryView>=[]
+    extra:Vec<Entry>=[]
+    by_handle:Map<str,u64>
+    visibility:Option<VisibilityIndex> = .None
+    retired:Vec<(str,str)>=[]
+    branches:comb.rank.BranchIndex
+    shortlist:Option<comb.rank.ShortlistIndex> = .None
+    index:Option<comb.rank.Snapshot> = .None
+}
+priv struct State {
+    journal:Journal
+    rank_jobs:RankPending=RankPending {}
+    routing:Routing
+    snapshots:Vec<Snapshot>=[]
+    rules:Vec<Rule>
+    config:Settings
+}
+priv fn slot(mut state:State,root:str) -> u64 needs {Local} {
+    let now=Local.mono()
+    let oldest=0u64
+    for i in 0..state.snapshots.len() {
+        if state.snapshots[i].root==root {state.snapshots[i].last=now;return i}
+        if state.snapshots[i].last<state.snapshots[oldest].last {oldest=i}
+    }
+    let empty=Snapshot {branches:comb.rank.empty_branches(),root:root.clone(),last:now,data:comb.vault.Scan {skills:[],complete:false},by_handle:Map.new()}
+    if state.snapshots.len()<8 {state.snapshots.push(empty);return state.snapshots.len()-1}
+    state.snapshots[oldest]=empty
+    oldest
+}
+priv fn changed(data:comb.vault.Scan,root:str) -> bool needs {comb.vault.Os,std.tasks.Tasks} {
+    for s in data.skills {
+        let stamp=comb.vault.file_stamp(root,s.folder) ?? []
+        if stamp!=s.stamp {return true}
+    }
+    false
+}
+priv fn preserve_stale(old:Snapshot,live:Map<str,u64>) -> Vec<(str,str)> {
+    let stale:Vec<(str,str)>=[]
+    for pair in old.retired {
+        if live.get_view_str(pair.0).is_none() {stale.push(pair.clone())}
+    }
+    for s in old.data.skills {
+        if live.get_view_str(s.handle).is_none() {stale.push((s.handle.clone(),s.folder.clone()))}
+    }
+    for s in old.data.skills {
+        for resource in s.resources {
+            if live.get_view_str(resource.handle).is_none() {stale.push((resource.handle.clone(),s.folder.clone()))}
+        }
+    }
+    if stale.len()>2000 {return stale.slice(stale.len()-2000,stale.len())}
+    stale
+}
+priv struct Reuse {search:bool=false, shortlist:bool=false, branches:bool=false}
+priv fn index_inputs(old:comb.vault.Scan,prior:Vec<Entry>,next:comb.vault.Scan,extra:Vec<Entry>,rosetta:bool) -> Reuse {
+    let count=old.skills.len()
+    if !old.complete || !next.complete || next.skills.len()!=count || prior.len()!=count || extra.len()!=count {
+        return Reuse {}
+    }
+    let keep=Reuse {search:true,shortlist:true,branches:true}
+    for i in 0..count {
+        let a=old.skills[i]
+        let b=next.skills[i]
+        if a.name!=b.name || a.description!=b.description {return Reuse {}}
+        if prior[i].category.name!=extra[i].category.name {keep.branches=false}
+        if a.folder!=b.folder || a.model_invocable!=b.model_invocable || prior[i].aliases!=extra[i].aliases {keep.search=false}
+        if keep.search && rosetta && a.model_invocable {
+            let n=std.num.min<u64>(8192,a.body.len())
+            if n!=std.num.min<u64>(8192,b.body.len()) || !std.bytes.eq(a.body.view_of()[..n],b.body.view_of()[..n]) {keep.search=false}
+        }
+    }
+    keep
+}
+priv fn refresh(mut snap:Snapshot,dir:str,config:Settings,items:Vec<Rule>,force:bool,decision:bool) needs {Local,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    if !force && snap.scanned>0 && Local.mono()-snap.scanned<1000 && !(decision && changed(snap.data,snap.root)) {return}
+    let data=if snap.data.complete {comb.vault.scan_incremental(snap.root,snap.data)} else {comb.vault.scan(snap.root)}
+    let stored=types(dir,items)
+    let aliases=terms(dir,config.terms_file)
+    let by_handle:Map<str,u64>=Map.new()
+    let extra:Vec<Entry>=[]
+    for i in 0..data.skills.len() {
+        let s=data.skills[i]
+        by_handle.insert(s.handle.clone(),i)
+        for res in s.resources {by_handle.insert(res.handle.clone(),i)}
+        extra.push(Entry {category:category(s,stored,items),lower_name:std.text.lower(s.name),
+            lower_folder:std.text.lower(s.folder),aliases:aliases.get_str(s.hash) ?? []})
+    }
+    snap.retired=preserve_stale(snap,by_handle)
+    snap.by_handle=by_handle
+    if snap.index.is_some() || snap.shortlist.is_some() || !snap.branches.ready.is_empty() {
+        let keep=index_inputs(snap.data,snap.extra,data,extra,config.rosetta)
+        if !keep.search {snap.index=.None}
+        if !keep.shortlist {snap.shortlist=.None}
+        if !keep.branches {snap.branches=comb.rank.empty_branches()}
+    }
+    snap.libraries.clear()
+    snap.data=data
+    snap.extra=extra
+    snap.visibility=if config.bitmaps && snap.data.skills.len()>=128 {.Some(visibility_index(snap.data))} else {.None}
+    snap.scanned=Local.mono()
+}
+priv fn allowed(snap:Snapshot,p:Permission,i:u64) -> bool {
+    if i>=snap.data.skills.len() {return false}
+    let s=snap.data.skills[i]
+    permitted(p,s.folder,s.name,snap.extra[i].category.name,s.model_invocable,s.user_invocable,"")
+}
+priv fn visible(snap:Snapshot,p:Permission) -> Vec<u64> {
+    let result:Vec<u64>=[]
+    if p.limited && p.identities.len()==0 && p.only.list.len()<snap.data.skills.len()/4 {
+        if snap.visibility is .Some(index) {
+            if index.count==snap.data.skills.len() {
+                let words=matching_bits(index,p.only.list)
+                for word in 0..words.len() {
+                    let bits=words[word]
+                    let bit=0u64
+                    while bits!=0 {
+                        if (bits & 1u64)!=0 {
+                            let i=word*64+bit
+                            if allowed(snap,p,i) {result.push(i)}
+                        }
+                        bit+=1
+                        bits=bits>>1u64
+                    }
+                }
+                return result
+            }
+        }
+    }
+    for i in 0..snap.data.skills.len() {if allowed(snap,p,i) {result.push(i)}}
+    result
+}
+priv fn by_name(snap:Snapshot,p:Permission,name:str) -> Option<u64> {
+    let wanted=std.text.lower(std.text.trim(name))
+    let matched:Option<u64> = .None
+    for i in 0..snap.extra.len() {
+        let e=snap.extra[i]
+        if e.lower_folder==wanted && allowed(snap,p,i) {return .Some(i)}
+        if matched.is_none() && e.lower_name==wanted && allowed(snap,p,i) {matched=.Some(i)}
+    }
+    matched
+}
+test "derived inputs survive refresh independently and stay in row order" {
+    let a=comb.vault.Skill {
+        handle:"h",folder:"alpha",aliases:[],dir:"a",hash:"aa",name:"alpha",description:"Letters",
+        kind:.None,model_invocable:true,user_invocable:true,stamp:[],body:[97u8],resources:[],resources_complete:true
+    }
+    let b=comb.vault.Skill {folder:"beta",name:"beta",..a.clone()}
+    let row=Entry {category:Category {},lower_name:"alpha",lower_folder:"alpha",aliases:["alfabeto"]}
+    let prior=comb.vault.Scan {complete:true,skills:[a.clone(),b.clone()]}
+    let next=comb.vault.Scan {complete:true,skills:[a.clone(),b.clone()]}
+    let rows:Vec<Entry>=[row.clone(),row.clone()]
+    let changed:Vec<Entry>=[row.clone(),row.clone()]
+    let same=index_inputs(prior,rows,next,changed,true)
+    assert same.search && same.shortlist && same.branches
+    changed[1].category.name="legal"
+    let category=index_inputs(prior,rows,next,changed,true)
+    assert category.search && category.shortlist && !category.branches
+    changed[1]=row.clone()
+    changed[1].aliases.push("alfabet")
+    let aliases=index_inputs(prior,rows,next,changed,true)
+    assert !aliases.search && aliases.shortlist && aliases.branches
+    changed[1]=row.clone()
+    next.skills[1].model_invocable=false
+    let access=index_inputs(prior,rows,next,changed,true)
+    assert !access.search && access.shortlist && access.branches
+    next.skills[1]=b.clone()
+    next.skills[1].body[0]=98
+    assert !index_inputs(prior,rows,next,changed,true).search
+    assert index_inputs(prior,rows,next,changed,false).search
+    next.skills[1]=b.clone()
+    next.skills[1].description="Numbers"
+    let description=index_inputs(prior,rows,next,changed,true)
+    assert !description.search && !description.shortlist && !description.branches
+    next.skills=[b.clone(),a.clone()]
+    let positions=index_inputs(prior,rows,next,changed,true)
+    assert !positions.search && !positions.shortlist && !positions.branches
+    next.skills=[a.clone(),b.clone()]
+    next.complete=false
+    let bad=index_inputs(prior,rows,next,changed,true)
+    assert !bad.search && !bad.shortlist && !bad.branches
+    next.complete=true
+    prior.skills[0].body=Vec.filled(8193,97u8)
+    next.skills[0].body=Vec.filled(8193,97u8)
+    next.skills[0].body[8192]=99
+    assert index_inputs(prior,rows,next,changed,true).search
+    next.skills[0].body[8191]=98
+    assert !index_inputs(prior,rows,next,changed,true).search
+}

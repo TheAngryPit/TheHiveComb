@@ -1,5 +1,7 @@
 # Install TheHiveComb on macOS
 
+For the Blood preview use the [signed disk image](upgrade.md#verify-a-signed-archive) on Apple silicon. We tested macOS 15.3.1, 26.7.3 and 27.3.1. Verify the file before opening it. Copy the entire thehivecomb folder to a new versioned location and eject the image. Leave the previous folder intact for recovery. See [the gateway selection guide](blood.md).
+
 Use Terminal in your logged-in macOS desktop session, as yourself and without sudo. The steps start one local service and connect one host. Start with vault access alone, or opt in to an external decision provider for automatic hints. Check the result at each step before moving on.
 
 The MCP server and plugin use the ID `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and JSON replies use `theangryskills.*`. These are TheHiveComb components.
@@ -19,7 +21,7 @@ For a first test, skip the optional provider setup. Try the sample vault before 
 
 On Apple silicon, run `brew install theangrypit/tap/thehivecomb`. From the same terminal run `export PATH="$(brew --prefix node@26)/bin:$PATH"` and `cd "$(brew --prefix theangrypit/tap/thehivecomb)/libexec"`. This uses the stable Homebrew path. For a [signed archive](upgrade.md#verify-a-signed-archive), verify it first, extract it, install Node 26.15.1 or a newer 26.x patch and enter the extracted `thehivecomb` directory.
 
-Check `./bin/thehivecomb --version` for `0.1.0-beta.7` and install the host you plan to use. Skip the build. Go to [the quick setup](#fast-path-one-command) for Codex or Claude Code, [the sample profile](hermes.md) for Hermes or [start the gateway](#2-start-the-local-thehivecomb-gateway) for OpenClaw. For a ClawHub copy use [the plugin guide](clawhub.md) after choosing a vault.
+Check `./bin/thehivecomb --version` for `0.1.0-beta.8` and install the host you plan to use. Skip the build. Go to [the quick setup](#fast-path-one-command) for Codex or Claude Code, [the sample profile](hermes.md) for Hermes or [start the gateway](#2-start-the-local-thehivecomb-gateway) for OpenClaw. For a ClawHub copy use [the plugin guide](clawhub.md) after choosing a vault.
 
 ## Before you start
 
@@ -84,10 +86,10 @@ rustup target add wasm32-unknown-unknown
 
 The packaged CLI runs the embedded WebAssembly module with Node. Users of the built package do not need Cargo.
 
-Build the beta.7 release tag below. For other installation routes, see the [ClawHub steps](clawhub.md) or [Linux guide](linux.md).
+Build the beta.8 release tag below. For other installation routes, see the [ClawHub steps](clawhub.md) or [Linux guide](linux.md).
 
 ```sh
-git clone --branch v0.1.0-beta.7 https://github.com/TheAngryPit/TheHiveComb.git &&
+git clone --branch v0.1.0-beta.8 https://github.com/TheAngryPit/TheHiveComb.git &&
 cd TheHiveComb &&
 npm ci --ignore-scripts && npm run build
 ```
@@ -358,7 +360,7 @@ The local history distinguishes automatic preload, explicit OpenClaw shortcut de
 
 Reinstall the Claude Code hook (`install --target claude --apply`) before turning preload on: a hook from an older build sends no session id, so the same skill would be preloaded on every turn. `preload --action set` warns when it finds one.
 
-For a beta.6 to beta.7 trial, keep the previous gateway and matching plugin available. [Update or roll back](upgrade.md) with the same vault, enrollments and usage history.
+For a beta.7 to beta.8 trial, keep the previous gateway and matching plugin available. [Update or roll back](upgrade.md) with the same vault, enrollments and usage history.
 
 ## Send feedback
 

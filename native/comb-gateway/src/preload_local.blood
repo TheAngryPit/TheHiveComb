@@ -1,0 +1,54 @@
+namespace comb
+priv fn advisory_rows(snap:Snapshot,menu:Vec<Offer>) -> Vec<comb.rank.SelectiveRow> needs {comb.rank.Unicode} {
+    let rows:Vec<comb.rank.SelectiveRow>=[]
+    if !snap.data.complete {return []}
+    for v in menu {
+        let s=snap.data.skills[v.index]
+        let description=comb.rank.transform(s.description,1) catch {std.Malformed {..} => return []}
+        rows.push(comb.rank.SelectiveRow {folder:s.folder.clone(),name:s.name.clone(),description:.Some(description),hash:s.hash.clone(),aliases:snap.extra[v.index].aliases.clone()})
+    }
+    rows
+}
+priv fn approval_text(root:str) -> str needs {Local} {
+    private_text(root,"","rosetta-advisory.json",200000)
+}
+priv fn approved_vote(root:str,snap:Snapshot,mut job:Ticket) -> Option<Vote> needs {Local,comb.rank.Unicode,comb.rank.AdvicePrimitives,comb.vault.Os,std.tasks.Tasks} {
+    if !job.fast || job.ranked.len()==0 {return .None}
+    let approval=approval_text(root)
+    if approval=="" || approval=="!" {return .None}
+    let ranks:Vec<comb.rank.AdviceRank>=[]
+    let skills:Vec<comb.rank.EligibilityRow>=[]
+    for row in job.ranked {
+        let s=snap.data.skills[row.index]
+        ranks.push(comb.rank.AdviceRank {folder:s.folder.clone(),score:row.score,strong:row.strong,corroborated:row.corroborated,hits:row.hits,rare_hits:row.rare_hits})
+    }
+    for v in job.menu {skills.push(comb.rank.EligibilityRow {folder:v.folder.clone(),name:v.name.clone(),description:v.description.clone()})}
+    let consent:Option<str> = .None
+    if job.selective && snap.data.complete {
+        let rows=advisory_rows(snap,job.menu)
+        if rows.len()==job.menu.len() && ((comb.rank.selective_advice(job.input.message,ranks,rows) ?? false) || job.local_preroll && ((comb.rank.selective_preroll(job.input.message,ranks,rows) ?? false) || (comb.rank.quantitative_preroll(job.input.message,ranks,rows) ?? false))) {
+            let hash=comb.rank.selective_index_digest(rows) ?? ""
+            if hash!="" && comb.rank.selective_index_content_allowed(approval,hash) {consent=.Some(hash)}
+        }
+    }
+    if !(comb.rank.advisory_eligible(job.input.message,ranks,skills,consent.is_some()) ?? false) {return .None}
+    let skill=snap.data.skills[job.ranked[0].index]
+    let evidence=comb.vault.revision_evidence(skill)
+    let .Some(revision)=evidence.revision else {return .None}
+    if evidence.status!="complete" || !comb.rank.advisory_content_allowed(approval,revision,consent) {return .None}
+    job.index_digest=consent ?? ""
+    job.advisory_revision=revision.clone()
+    .Some(Vote {name:skill.name.clone(),local:true,why:"preload"})
+}
+priv fn still_approved(root:str,snap:Snapshot,job:Ticket,evidence:comb.vault.Revision) -> bool needs {Local,comb.rank.Unicode,comb.rank.AdvicePrimitives} {
+    if evidence.status!="complete" || job.advisory_revision=="" || (evidence.revision ?? "")!=job.advisory_revision {return false}
+    let hash:Option<str> = .None
+    if job.index_digest!="" {
+        let ids=visible_for_hint(snap,job.r,job.r.h.host=="hermes" && job.input.mode=="only")
+        let current=offers(snap,ids,true)
+        let rows=advisory_rows(snap,current)
+        if !snap.data.complete || current.len()==0 || current.len()!=rows.len() || (comb.rank.selective_index_digest(rows) ?? "")!=job.index_digest {return false}
+        hash=.Some(job.index_digest.clone())
+    }
+    comb.rank.advisory_content_allowed(approval_text(root),job.advisory_revision,hash)
+}

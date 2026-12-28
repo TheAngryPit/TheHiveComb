@@ -1,0 +1,116 @@
+namespace comb
+
+priv struct RankJob {
+    path:str
+    harness:str
+    now:i64
+    wide:Option<comb.db.WideRank>
+}
+priv struct RankResult {
+    rank:Option<comb.db.Rank>
+    wide:Option<comb.db.WideRank>
+}
+priv fn rank_worker(jobs:std.sync.Channel<RankJob>,results:std.sync.Channel<RankResult>) needs {std.tasks.Tasks,comb.db.Sqlite,comb.db.Collation} {
+    while true {
+        let job=jobs.recv() catch {std.sync.ChannelClosed {..} => break}
+        let cache=comb.db.RankCache {wide:job.wide.clone()}
+        let rank:Option<comb.db.Rank>=try {
+            let db=comb.db.open_readonly(job.path)?
+            let attempt=try comb.db.rank_cached(mut db,mut cache,job.harness,job.now,true)
+            comb.db.close(mut db)?
+            match attempt {.Ok(value) => .Some(value), .Err(_) => .None}
+        } catch {std.Malformed {..} => .None}
+        let _=results.send(RankResult {rank,wide:cache.wide.clone()})
+    }
+}
+
+priv struct RankWait {r:Request,group:u64,generation:u64}
+priv struct RankPending {active:u64=0,serial:u64=0,waiting:Vec<RankWait>=[]}
+
+priv fn enqueue_rank(mut state:State,r:Request) -> bool needs {Local,comb.db.Sqlite} {
+    let renew=r.method=="initialize"
+    if !renew && r.method!="skills/list" && !(r.method=="tools/call" && get(r.params,"name")=="search") {return false}
+    if !ready(mut state.journal) {return false}
+    let generation=state.journal.generation
+    let group=0u64
+    // An initialize request starts its own snapshot, even behind an older pending read.
+    if !renew {
+        for item in state.rank_jobs.waiting {
+            if item.generation==generation && item.r.h.id==r.h.id {group=item.group}
+        }
+        if group==0 {
+            let now=Local.now()
+            for entry in state.journal.ranks.held {
+                if entry.harness==r.h.id && now-entry.rank.at<3600000 {return false}
+            }
+        }
+    }
+    if group==0 {
+        if state.rank_jobs.active==0 && !(comb.db.large_history(mut state.journal.db) ?? false) {return false}
+        state.rank_jobs.serial+=1
+        group=state.rank_jobs.serial
+    }
+    state.rank_jobs.waiting.push(RankWait {r:r.clone(),group,generation})
+    true
+}
+priv fn schedule_rank(mut state:State,jobs:std.sync.Channel<RankJob>) needs {Local,comb.db.Sqlite} {
+    if state.rank_jobs.active!=0 || state.rank_jobs.waiting.len()==0 {return}
+    let first=state.rank_jobs.waiting[0]
+    let job=RankJob {path:state.journal.path.clone(),harness:first.r.h.id.clone(),now:Local.now(),wide:state.journal.ranks.wide.clone()}
+    comb.db.Sqlite.rank_cancel(0)
+    if jobs.try_send(move job).is_ok() {state.rank_jobs.active=first.group}
+}
+priv fn cancel_rank(mut state:State,slot:i32) needs {comb.db.Sqlite} {
+    let keep=false
+    for i in 0..state.rank_jobs.waiting.len() {
+        if state.rank_jobs.waiting[i].r.slot==slot {
+            let _=try state.rank_jobs.waiting.remove(i)
+            break
+        }
+    }
+    if state.rank_jobs.active==0 {return}
+    for item in state.rank_jobs.waiting {if item.group==state.rank_jobs.active {keep=true;break}}
+    if !keep {comb.db.Sqlite.rank_cancel(1)}
+}
+
+priv fn resume_rank(mut state:State,root:str,r:Request,rank:comb.db.Rank) -> Reply needs {Local,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.rank.Unicode,comb.manifest.Yaml,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    let h=enrollment(root,r.h.hash)
+    if h.unreadable {return unavailable()}
+    if !unchanged(r.h,h) {return deny(401,"token_required")}
+    let access=permission(scope_text(root,h.id),r.meta,state.rules,true)
+    let current=Request {h,access,..r.clone()}
+    let n=slot(mut state,current.h.vault)
+    refresh(mut state.snapshots[n],root,state.config,state.rules,false,false)
+    if current.method=="initialize" {return hello(state.snapshots[n],current,state.rules)}
+    if current.method=="skills/list" {return serve_manifest(mut state.journal,state.snapshots[n],root,current,rank)}
+    search(mut state.snapshots[n],current,js(current.params,"arguments"),rank,state.config.rosetta)
+}
+priv fn finish_rank(mut state:State,root:str,results:std.sync.Channel<RankResult>) needs {Local,Http,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.rank.Unicode,comb.manifest.Yaml,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    if state.rank_jobs.active==0 {return}
+    let .Ok(result)=results.try_recv() else {return}
+    let group=state.rank_jobs.active
+    state.rank_jobs.active=0
+    comb.db.Sqlite.rank_cancel(0)
+    let remembered=false
+    let i=0u64
+    while i<state.rank_jobs.waiting.len() {
+        if state.rank_jobs.waiting[i].group!=group {i+=1;continue}
+        let item=state.rank_jobs.waiting.remove(i) catch {std.NotFound {..} => break}
+        let valid=state.journal.generation==item.generation
+        if valid && result.rank is .Some(rank) {
+            let reply=resume_rank(mut state,root,item.r,rank)
+            if !remembered && reply.code==200 {
+                state.journal.ranks.wide=result.wide.clone()
+                comb.db.remember(mut state.journal.ranks,item.r.h.id,rank)
+                remembered=true
+            }
+            send(item.r.slot,reply)
+        } else {
+            if valid {
+                comb.db.forget(mut state.journal.ranks,item.r.h.id)
+                state.journal.ranks.wide=.None
+            }
+            send(item.r.slot,resume_rank(mut state,root,item.r,comb.db.no_rank()))
+        }
+    }
+}

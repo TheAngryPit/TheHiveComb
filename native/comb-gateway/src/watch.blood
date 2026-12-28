@@ -1,0 +1,37 @@
+namespace comb
+
+priv fn bind_roots(mut monitors:Vec<watch.Watch>,mut roots:Vec<str>,snaps:Vec<Snapshot>) needs {std.sys.Fs} {
+    if snaps.is_empty() {return}
+    let changed=roots.len()!=snaps.len()
+    if !changed {
+        for i in 0..roots.len() {if roots[i]!=snaps[i].root {changed=true;break}}
+    }
+    if changed {
+        if (try monitors.pop_linear()) is .Ok(old) {watch.Watch.close(move old)}
+        roots.clear()
+        for snap in snaps {roots.push(snap.root.clone())}
+        let handle=watch.Watch.open(watch.Config {ignore:[],coalesce_ms:0,gitignore:false}) catch {std.sys.IoError {..} => {return}}
+        for root in roots {let _=handle.attach(root)}
+        monitors.push_linear(move handle)
+    }
+}
+
+priv fn observe_changes(mut monitors:Vec<watch.Watch>,mut roots:Vec<str>,mut snaps:Vec<Snapshot>) needs {std.sys.Fs,std.sys.Clock,std.os.Libc} {
+    let .Ok(handle)=(try monitors.pop_linear()) else {return}
+    let events:Vec<watch.Event>=[]
+    let dropped:Vec<watch.Overflow>=[]
+    let failed=(try handle.next_batch(mut events,0)).is_err()
+    let overflow=handle.take_overflow(mut dropped)>0
+    for snap in mut snaps {
+        if failed || overflow {snap.scanned=0;continue}
+        for event in events {
+            if event.path==snap.root || event.path.starts_with("${snap.root}/") {snap.scanned=0;break}
+        }
+    }
+    if failed || overflow {
+        watch.Watch.close(move handle)
+        if overflow {roots.clear()}
+    } else {
+        monitors.push_linear(move handle)
+    }
+}

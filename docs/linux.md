@@ -6,7 +6,7 @@ Try the sample vault without building from source. The Linux x86_64 archive incl
 
 The initial test used Ubuntu 24.04 on x86_64 and OpenClaw 2026.12.12. Use Node 26.15.1 or a newer 26.x patch. Run the Comb CLI, Comb gateway and test OpenClaw gateway as the **same unprivileged Linux user**. That account must own the disposable profile and linked plugin copy and have access to the chosen model login. If the login belongs to another account, sign in separately for the test user. Do not copy credentials, transfer ownership back and forth or disable OpenClaw’s ownership checks. Keep your production gateway and its configuration separate. This preview does not install a system service.
 
-Upgrading to beta.7 from beta.6? Use the [upgrade and recovery steps](upgrade.md) on an isolated test installation. If you already extracted the verified archive, check its README.txt and continue at [Start the sample gateway](#start-the-sample-gateway).
+Upgrading to beta.8 from beta.7? Use the [upgrade and recovery steps](upgrade.md) on an isolated test installation. If you already extracted the verified archive, check its README.txt and continue at [Start the sample gateway](#start-the-sample-gateway).
 
 ## Verify the download
 

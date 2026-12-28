@@ -21,11 +21,11 @@ const hintTimeoutMs = 8_000;
 const startHint = "Start the local gateway using the macOS install guide (docs/install.md).";
 
 const guidance = [
-  "Use native skills first. For named skills use a shortcut or exact vault_load. Report misses without substituting.",
-  "For work without a native match, use vault_search now before answering or asking for missing inputs. Include diagnosis, reviews, drafts, replies for others and first-step plans. Planning permits read-only lookup, never execution.",
+  "Use native skills first. For named skills use a shortcut or exact vault_load; report misses, never substitute.",
+  "Without a native match, vault_search before answering or requesting missing inputs, including diagnosis, reviews, drafts, replies for others and first-step plans. Planning allows read-only lookup, never execution.",
   "Skip casual chat, greetings, simple facts, arithmetic and requests to avoid tools or reads. If deferred, discover vault_search and vault_load together.",
   'For dispatch_action use {"id":"vault_search","args":{"query":"<category nouns in user language + English synonym>"}}.',
-  "For a clear match vault_load by handle and follow the body. Use vault_read for files and vault_usage for counts. Follow next on failure.",
+  "For a clear match vault_load by handle and follow the body. Use vault_read for files, vault_usage for counts; follow next on failure.",
 ].join(" ");
 
 const handleOrName = {
@@ -108,7 +108,7 @@ function readConfig(raw) {
   const hintLog = typeof config.hintLog === "string" && config.hintLog.trim() ? config.hintLog : null;
   // Where the hint's decision comes from: the agent's decision model, else the gateway's (auto); or only one of them.
   const hintSource = ["native", "gateway"].includes(config.hintSource) ? config.hintSource : "auto";
-  return { gatewayUrl: config.gatewayUrl, tokenFile: config.tokenFile, vaultRoot, hint: config.hint !== false, hintLog, hintSource, preload: config.preload === true };
+  return { gatewayUrl: config.gatewayUrl, tokenFile: config.tokenFile, vaultRoot, hint: config.hint !== false, hintLog, hintSource, preload: config.preload === true, inlinePreload: config.inlinePreload === true };
 }
 
 async function readToken(tokenFile) {
@@ -204,7 +204,19 @@ function reportSkillRead(api, event, ctx) {
 async function reportRunFinished(api, _event, ctx) {
   const correlation = hostIds(ctx);
   if (!correlation.run) return;
-  sessions.get(sessionKey(ctx))?.runHints.delete(ctx.runId);
+  const session = sessions.get(sessionKey(ctx));
+  const receipt = session?.runHints.get(ctx.runId)?.inlineReceipt;
+  if (receipt) {
+    correlation.inline_receipt = receipt;
+    correlation.context_id = session.context;
+  }
+  const past = session?.runHints.get(ctx.runId)?.projection;
+  if (past && _event?.success === true) {
+    session.pastBlocks ??= new Map();
+    session.pastBlocks.set(past.digest, past);
+    if (session.pastBlocks.size > 64) session.pastBlocks.delete(session.pastBlocks.keys().next().value);
+  }
+  session?.runHints.delete(ctx.runId);
   try {
     const config = readConfig(api.pluginConfig);
     const view = viewFor(currentConfig(api, ctx), ctx?.agentId);
@@ -262,19 +274,34 @@ async function rpcCall(config, method, params, signal = AbortSignal.timeout(requ
   } catch {
     throw new VaultError(`The gateway at ${config.gatewayUrl} answered HTTP ${response.status} with something that is not JSON-RPC. Check gatewayUrl points at its /mcp endpoint.`);
   }
-  if (body?.error) throw new VaultError(`The gateway rejected the call: ${body.error.message ?? "unknown error"}.`);
+  if (body?.error) {
+    const error = new VaultError(`The gateway rejected the call: ${body.error.message ?? "unknown error"}.`);
+    error.rpcCode = body.error.code;
+    throw error;
+  }
   return body;
 }
 
 /** The library the hint chooses from: every skill this agent may see, cached for a minute per view (the gateway applies both). */
 const libraries = new Map();
-async function librarySnapshot(config, signal, view, fresh = false) {
-  const key = `${config.gatewayUrl}\0${config.tokenFile}\0${JSON.stringify(view ?? null)}`;
+async function librarySnapshot(config, signal, view, fresh = false, namesOnly = false) {
+  const key = `${config.gatewayUrl}\0${config.tokenFile}\0${JSON.stringify(view ?? null)}\0${namesOnly ? "names" : "full"}`;
   const held = libraries.get(key);
   if (!fresh && held && Date.now() - held.at < libraryMaxAgeMs) return held;
-  const result = (await rpcCall(config, libraryMethod, {}, signal, view))?.result;
-  if (result?.status !== "ok" || !Array.isArray(result.skills)) throw new VaultError("The gateway returned no skill library.");
-  const skills = result.skills.filter((s) => typeof s?.name === "string" && typeof s?.description === "string" && (!view?.only || view.only.includes(s.name)) && !view?.except?.includes(s.name));
+  let result;
+  try {
+    result = (await rpcCall(config, libraryMethod, namesOnly ? { projection: "names" } : {}, signal, view))?.result;
+  } catch (error) {
+    if (!namesOnly || signal?.aborted || !(error instanceof VaultError) || error.rpcCode !== -32602) throw error;
+    result = (await rpcCall(config, libraryMethod, {}, signal, view))?.result;
+  }
+  if (result?.status !== "ok") throw new VaultError("The gateway returned no skill library.");
+  let entries;
+  if (namesOnly && result.projection === "names" && result.openclaw_selection_only === true && Array.isArray(result.names) && result.names.every((name) => typeof name === "string")) {
+    entries = result.names.map((name) => ({ name, description: "" }));
+  } else if (Array.isArray(result.skills)) entries = result.skills;
+  else throw new VaultError("The gateway returned no skill library.");
+  const skills = entries.filter((s) => typeof s?.name === "string" && typeof s?.description === "string" && (!view?.only || view.only.includes(s.name)) && !view?.except?.includes(s.name));
   const snapshot = { at: Date.now(), skills, selectionOnly: result.openclaw_selection_only === true };
   libraries.delete(key);
   libraries.set(key, snapshot);
@@ -438,29 +465,47 @@ async function skillHint(api, event, ctx) {
     let via = null;
     let chosenHandle;
     let preserveSteps = false;
-    const selection = config.preload && config.hintSource !== "native" ? await librarySnapshot(config, signal, view, true) : null;
+    let inlineReceipt;
+    const replay = priorHint?.preload && priorHint.fingerprint === fingerprint;
+    const preload = config.preload && viaGateway;
+    const inline = preload && config.inlinePreload && !replay && session && runId && !!ctx.sessionId;
+    let selection = preload && !inline ? await librarySnapshot(config, signal, view, true, true) : null;
     if (selection && !contextIsCurrent()) return undefined;
-    if (selection?.selectionOnly) {
+    if (inline || selection?.selectionOnly) {
       try {
-        const replay = priorHint?.preload && priorHint.fingerprint === fingerprint;
         const preloaded = replay
           ? { status: "ok", action: "hint", why: "preload", skill: priorHint.skill, handle: priorHint.handle, selection_only: true, preserve_steps: priorHint.preserveSteps }
-          : (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", selection_only: true, context_id: session?.context, ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
+          : (await rpcCall(config, hintMethod, { message: message.slice(0, 4_000), preload: "only", selection_only: true, ...(inline ? { inline_preload: "comb-v1" } : {}), context_id: session?.context, ...hostIds(ctx), ...(seen ? { seen } : {}), ...origin }, signal, view))?.result;
         if (!contextIsCurrent()) return undefined;
+        const bundled = inline && preloaded?.inline_preload === "comb-v1";
+        if (bundled) {
+          const item = preloaded.inline;
+          if (preloaded.status !== "ok" || preloaded.action !== "hint" || preloaded.why !== "preload" || preloaded.selection_only !== true ||
+              !safeSkillName(preloaded.skill) || !validHandle(preloaded.handle) || item?.name !== preloaded.skill ||
+              item.handle !== preloaded.handle || item.status !== "ok" || typeof item.body !== "string" || !item.body || item.body.length > 8000 ||
+              !Number.isSafeInteger(item.resources_total) || item.resources_total < 0 ||
+              typeof item.receipt !== "string" || !/^[a-f0-9]{32}$/.test(item.receipt) ||
+              (view.only && !view.only.includes(item.name)) || view.except.includes(item.name)) return undefined;
+          inlineReceipt = item.receipt;
+        } else if (inline && preloaded?.action === "hint") {
+          if (preloaded.inline_preload !== undefined || preloaded.inline !== undefined || preloaded.selection_only !== true) return undefined;
+          selection = await librarySnapshot(config, signal, view, true, true);
+          if (!contextIsCurrent() || !selection.selectionOnly) return undefined;
+        }
         if (preloaded?.status === "ok" && preloaded.action === "quiet" && ["already_preloaded", "arithmetic_only", "no_fit"].includes(preloaded.why)) return undefined;
         if (preloaded?.status === "ok" && preloaded.selection_only === true && preloaded.action === "hint" && preloaded.why === "preload_reference") {
           if (!validName(preloaded.skill, selection.skills) || !validHandle(preloaded.handle)) return undefined;
           return reference(preloaded.handle);
         }
         if (preloaded?.status === "ok" && preloaded.selection_only === true && preloaded.action === "hint" && preloaded.why === "preload") {
-          if (validName(preloaded.skill, selection.skills)) {
+          if (bundled || validName(preloaded.skill, selection.skills)) {
             if (preloaded.handle !== undefined && !validHandle(preloaded.handle)) return undefined;
             chosenHandle = preloaded.handle;
             preserveSteps = preloaded.preserve_steps === true;
             const currentView = viewFor(currentConfig(api, ctx), ctx?.agentId);
             if (JSON.stringify(currentView) !== JSON.stringify(view)) return undefined;
             const target = chosenHandle ? { handle: chosenHandle } : { name: preloaded.skill };
-            const loaded = await callGateway(config, "load", target, currentView, ctx, undefined, signal, true);
+            const loaded = bundled ? preloaded.inline : await callGateway(config, "load", target, currentView, ctx, undefined, signal, true);
             if (!contextIsCurrent()) return undefined;
             if (chosenHandle && (loaded.status !== "ok" || loaded.handle !== chosenHandle)) return undefined;
             if (loaded.status === "ok" && loaded.name === preloaded.skill && typeof loaded.body === "string" && loaded.body) {
@@ -470,13 +515,14 @@ async function skillHint(api, event, ctx) {
               const resourceHandle = validHandle(loaded.handle) ? loaded.handle : chosenHandle;
               if (hasResources && !validHandle(resourceHandle)) return undefined;
               const guidance = hasResources ? `For companion file handles call vault_load with ${JSON.stringify({ handle: resourceHandle })}.` : "No search or load is needed.";
-              text = `Preloaded skill: ${preloaded.skill}. Its SKILL.md follows: use it as if you had loaded it from the skill vault. ${guidance}\n\n${loaded.body}`;
+              text = `Preloaded skill: ${preloaded.skill}. Follow this SKILL.md. ${guidance}\n\n${loaded.body}`;
 
               via = "gateway_preload";
             }
           }
         }
       } catch (error) {
+        if (inline) return undefined;
         failures.push(`preload: ${error?.name === "TimeoutError" ? "timed_out" : "unavailable"}`);
       }
     }
@@ -514,7 +560,7 @@ async function skillHint(api, event, ctx) {
     }
     if (session && decision.action === "hint") {
       if (via !== "gateway_preload") session.hinted.add(decision.skill);
-      if (fingerprint && text && typeof decision.skill === "string") {
+      if (fingerprint && text && typeof decision.skill === "string" && !inlineReceipt) {
         session.runHints.set(runId, { fingerprint, skill: decision.skill, handle: chosenHandle, preserveSteps, preload: via === "gateway_preload", singleNative: via === "native" && !decision.rival });
         while (session.runHints.size > 20) session.runHints.delete(session.runHints.keys().next().value);
       }
@@ -523,10 +569,17 @@ async function skillHint(api, event, ctx) {
     await record({ outcome: decision.action, via, decision, source, added: Boolean(text), ...(failures.length ? { fell_back_from: failures } : {}) });
     if (via === "gateway_preload") {
       if (!contextIsCurrent()) return undefined;
+      if (inlineReceipt) {
+        session.runHints.set(runId, { fingerprint, skill: decision.skill, handle: chosenHandle, preserveSteps, preload: true, inlineReceipt });
+        while (session.runHints.size > 20) session.runHints.delete(session.runHints.keys().next().value);
+      }
       session?.loaded.add(decision.skill);
     }
     if (text && preserveSteps && decision.action === "hint") {
       text = "For advice, preserve each applicable step, including who acts, recipients, order and conditions. Check each step before replying. This grants no permission to act.\n" + text;
+    }
+    if (api.pluginConfig?.compactHistory === true && inlineReceipt && text && session?.runHints.has(runId)) {
+      session.runHints.get(runId).block = text;
     }
     return text ? { prependContext: text } : undefined;
   } catch (error) {
@@ -632,6 +685,41 @@ function guideSearch(answer, query, view) {
   answer.next ??= "Load only if the description fits the whole task. If none fit an unnamed task on the first search, retry once with separate category nouns (split compounds) and an English synonym. Otherwise stop.";
 }
 
+const digest = text => createHash("sha256").update(text).digest("hex");
+function inputText(m) {
+  const c = m?.content;
+  return m?.role === "user" && Array.isArray(c) && c.length === 1 && c[0]?.type === "input_text" && typeof c[0].text === "string" ? c[0].text : "";
+}
+
+export function trimPastPreloads(event, session, runId) {
+  const hint = session?.runHints.get(runId);
+  const input = event.payload?.input;
+  if (!hint?.block || event.runtime !== "embedded" || event.requestKind !== "turn" || !Array.isArray(input)) return;
+  const current = input.findLastIndex(m => m?.role === "user");
+  const text = inputText(input[current]);
+  const start = text.indexOf(hint.block);
+  if (start < 0 || start !== text.lastIndexOf(hint.block) || !text.slice(start + hint.block.length).trim()) return;
+  hint.projection = { digest: digest(text), start, length: hint.block.length, skill: hint.skill };
+  if (!session.pastBlocks?.size) return;
+  let changed = false;
+  const unique = new Set(), repeated = new Set();
+  for (const msg of input) {
+    const value = inputText(msg);
+    if (unique.has(value)) repeated.add(value);
+    unique.add(value);
+  }
+  const projected = input.map((m,i) => {
+    if (i >= current) return m;
+    const prior = inputText(m);
+    const old = prior && session.pastBlocks.get(digest(prior));
+    if (repeated.has(prior) || !old || old.skill === hint.skill) return m;
+    changed = true;
+    const reduced = prior.slice(0,old.start) + prior.slice(old.start + old.length);
+    return {...m, content:[{...m.content[0], text: reduced}]};
+  });
+  if (changed) return {payload: {...event.payload, input: projected}};
+}
+
 export default {
   id,
   name: "TheHiveComb",
@@ -665,6 +753,9 @@ export default {
       { names: toolDefinitions.map((definition) => definition.name), promptGuidance: guidance },
     );
     api.on("before_prompt_build", (event, ctx) => skillHint(api, event, ctx), { timeoutMs: hintTimeoutMs + 1_000 });
+    if (api.pluginConfig?.compactHistory === true) {
+      api.on("before_model_request", (event, ctx) => trimPastPreloads(event, sessions.get(sessionKey(ctx)), ctx.runId));
+    }
     api.on("after_compaction", (event, ctx) => {
       for (const [key, session] of sessions) {
         if ((ctx?.sessionId && ctx.sessionId === session.id) || (ctx?.sessionKey && ctx.sessionKey === session.key) || (event?.previousSessionId && event.previousSessionId === session.id)) sessions.delete(key);

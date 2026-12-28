@@ -1,0 +1,79 @@
+namespace comb
+priv fn path_parts(path:str) -> Vec<str> {
+    let parts:Vec<str>=[]
+    for part in std.text.split(path,"/") {
+        if part=="" || part=="." {continue}
+        if part==".." {
+            if parts.len()>0 {let _=parts.remove(parts.len()-1) ?? ""}
+        } else {parts.push(part.clone())}
+    }
+    parts
+}
+priv fn pin_link(dir:Vec<str>,vault:Vec<str>,name:str,row:std.json.Value) -> bool {
+    if name=="" || name.byte(0)==46 {return false}
+    let length=0u64
+    for cp in name.chars() {if cp<32 || cp==92 || cp==47 {return false};length+=1}
+    let link=get(row,"link")
+    if length>200 || link=="" || utf16_len(link)>1024 {return false}
+    let target=vault.clone()
+    target.push(name.clone())
+    if link=="/${std.text.join(target,"/")}" {return true}
+    let parts:Vec<str>=[]
+    let i=0u64
+    while i<dir.len() && i<target.len() && dir[i]==target[i] {i+=1}
+    for k in i..dir.len() {parts.push("..")}
+    for k in i..target.len() {parts.push(target[k].clone())}
+    link==std.text.join(parts,"/")
+}
+priv fn usable_journal(journal:std.json.Value,dir:Vec<str>,vault:Vec<str>) -> bool {
+    if !journal.is_array() || journal.len()>50 {return false}
+    for i in 0..journal.len() {
+        let v=journal.at(i) ?? std.json.Value.Null
+        if !js(v,"id").is_str() || utf16_len(get(v,"id"))>100 || !js(v,"at").is_number() {return false}
+        if has(v,"target") && (!js(v,"target").is_str() || utf16_len(get(v,"target"))>100) {return false}
+        if !contains(["pin","unpin","adopt","undo"],get(v,"action")) || !contains(["applying","done","undone"],get(v,"state")) {return false}
+        let changes=js(v,"changes")
+        if !changes.is_array() || changes.len()>2000 {return false}
+        for j in 0..changes.len() {
+            let item=changes.at(j) ?? std.json.Value.Null
+            if !contains(["create","remove","adopt","forget"],get(item,"op")) || has(item,"adopted") && !js(item,"adopted").is_bool() || !pin_link(dir,vault,get(item,"name"),item) {return false}
+        }
+    }
+    true
+}
+priv fn pins(root:str,host:str) -> Vec<str> needs {Local} {
+    let out:Vec<str>=[]
+    if host=="" || host.len()>32 || host.byte(0)<97 || host.byte(0)>122 {return out}
+    for i in 0..host.len() {if !name_char(host.byte(i)) && host.byte(i)!=45 {return []}}
+    let data=decode(private_text(root,"pins","$host.json",1048576))
+    if get(data,"schema_version")!="theangryskills.pins.v1" || get(data,"harness")!=host {return []}
+    let source=get(data,"skills_dir")
+    let target=get(data,"vault_root")
+    if !std.text.starts_with(source,"/") || !std.text.starts_with(target,"/") {return []}
+    let dir=path_parts(source)
+    let vault=path_parts(target)
+    let links=js(data,"links")
+    if !links.is_object() || links.len()>2000 || !usable_journal(js(data,"journal"),dir,vault) {return []}
+    if links is .Object {keys,values} {
+        for k in 0..links.len() {
+            let row=values.get(k)
+            let name=keys.get(k)
+            if !js(row,"adopted").is_bool() || !js(row,"at").is_number() || !pin_link(dir,vault,name,row) {return []}
+            out.push(name.clone())
+        }
+    }
+    out.sort_by(|a:str,b:str| comb.vault.compare_utf16(a,b))
+    out
+}
+priv fn serve_manifest(mut j:Journal,snap:Snapshot,dir:str,r:Request,rank:comb.db.Rank) -> Reply needs {Local,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.manifest.Yaml,std.tasks.Tasks} {
+    let hot:Vec<str>=[]
+    let fresh:Vec<str>=[]
+    if r.method=="skills/list" {
+        hot=pins(dir,r.h.host)
+        for i in 0..std.num.min<u64>(100,rank.order.len()) {if !hot.contains(rank.order[i]) {hot.push(rank.order[i].clone())}}
+        fresh=rank.fresh.clone()
+    }
+    let response=comb.manifest.answer(snap.root,snap.data,visible(snap,r.access),hot,fresh,r.method,get(r.params,"uri"))
+    let reply=if response.error!="" {err(r.id,-32602,response.error)} else {complete(r,response.fields)}
+    post_read(mut j,snap,dir,r,Delivery {reply,op:response.op,index:response.index})
+}

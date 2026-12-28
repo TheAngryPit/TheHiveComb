@@ -1,0 +1,77 @@
+namespace comb.vault
+
+@budget(max_heap_allocs: 0)
+priv fn compare_without_allocating(a:str,b:str) -> std.Ordering {
+    compare_utf16(a,b)
+}
+
+test "borrowed names preserve UTF-16 order across BMP, surrogate pairs, prefixes and embedded NUL" {
+    let ordered = [
+        "", "\u{0}", "A", "AA", "B", "a", "a\u{0}", "ab", "e\u{301}", "o", "z",
+        "\u{7f}", "\u{80}", "\u{e1}", "\u{e9}", "\u{7ff}", "\u{800}", "\u{2713}", "\u{d7ff}",
+        "\u{10000}", "\u{10001}", "\u{103ff}", "\u{10400}", "\u{1f418}", "\u{1f418}A",
+        "\u{3ffff}", "\u{40000}", "\u{fffff}", "\u{10ffff}", "\u{e000}", "\u{ef00}", "\u{feff}", "\u{ffff}"
+    ]
+    for prefix in ["","código-","shared-prefix-longer-than-inline-string-\u{1f415}"] {
+        for i in 0..ordered.len() {
+            let a=prefix.clone()
+            a.push(ordered[i])
+            for j in 0..ordered.len() {
+                let b=prefix.clone()
+                b.push(ordered[j])
+                assert compare_without_allocating(a,b)==i.cmp(j)
+            }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 1)
+priv fn ascii_digest(bytes:[u8]) -> str needs {Os} {
+    content_digest(bytes)
+}
+
+test "ASCII content uses only the hex result and high bytes keep the Latin-1 conversion" {
+    provide {Os} {
+        let ascii = [0u8, 1u8, 10u8, 65u8, 126u8, 127u8]
+        assert ascii_digest(ascii)==digest(ascii)
+        let long = Vec.filled<u8>(1048576, 127u8)
+        assert ascii_digest(long.view_of())==digest(long.view_of())
+        let raw = [0u8, 127u8, 128u8, 195u8, 169u8, 255u8]
+        let utf8 = [0u8, 127u8, 194u8, 128u8, 195u8, 131u8, 194u8, 169u8, 195u8, 191u8]
+        let expected = digest(utf8)
+        assert !expected.is_empty()
+        assert content_digest(raw)==expected
+        assert content_digest(raw)!=digest(raw)
+    }
+}
+
+test "incremental scan reuses unchanged metadata and reparses changed files" {
+    provide {Os, std.sys.Host, std.tasks.PoolTasks} {
+        let tmp=std.r#test.TempDir.with_prefix("comb-incremental")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root=tmp.path()
+        let dir=std.path.join(root,"alpha")
+        std.sys.Fs.make_dir_all(dir)?
+        let target=std.path.join(dir,"SKILL.md")
+        std.sys.write_text(target,"---\nname: alpha\ndescription: First\n---\nFirst body\n")?
+        let first=scan(root)
+        assert first.complete && first.skills.len()==1 && first.skills[0].name=="alpha"
+        let cached=first.clone()
+        cached.skills[0].name="reused"
+        let unchanged=scan_incremental(root,cached)
+        assert unchanged.complete && unchanged.skills[0].name=="reused"
+        assert unchanged.skills[0].resources.len()==0
+        std.sys.write_text(std.path.join(dir,"resource.txt"),"new")?
+        let resources=scan_incremental(root,cached)
+        assert resources.complete && resources.skills[0].name=="reused"
+        assert resources.skills[0].resources.len()==1 && resources.skills[0].resources[0].path=="resource.txt"
+        std.sys.write_text(target,"---\nname: alpha\ndescription: Later\n---\nLater body\n")?
+        let changed=scan_incremental(root,cached)
+        assert changed.complete && changed.skills[0].name=="alpha" && changed.skills[0].description=="Later"
+        assert !std.bytes.eq(changed.skills[0].body.view_of(),first.skills[0].body.view_of())
+        let incomplete=cached.clone()
+        incomplete.complete=false
+        let rescanned=scan_incremental(root,incomplete)
+        assert rescanned.complete && rescanned.skills[0].name=="alpha"
+    }
+}

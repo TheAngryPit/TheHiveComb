@@ -1,0 +1,83 @@
+namespace comb.vault
+
+@derive(std.Json)
+pub struct Metadata {
+    name: Option<str>, description: Option<str>, kind: Option<str>,
+    model_invocable: bool, user_invocable: bool
+}
+
+priv fn key_char(c:u8, first:bool) -> bool {
+    (c>=65 && c<=90) || (c>=97 && c<=122) || c==95 || (!first && ((c>=48 && c<=57) || c==45))
+}
+priv fn space(c:u32) -> bool {
+    (c>=9 && c<=13) || c==32 || c==160 || c==5760 || (c>=8192 && c<=8202) || c==8232 || c==8233 || c==8239 || c==8287 || c==12288 || c==65279
+}
+priv fn trim_js(s:str) -> str {
+    let offset=0u64
+    let start=0u64
+    let end=0u64
+    let found=false
+    for c in s.chars() {
+        let size=if c<128 {1u64} else if c<2048 {2u64} else if c<65536 {3u64} else {4u64}
+        if !space(c) {
+            if !found {start=offset;found=true}
+            end=offset+size
+        }
+        offset+=size
+    }
+    if !found {return ""}
+    s[start..end].clone()
+}
+priv fn unquote(value:str) -> str {
+    let t=trim_js(value)
+    if t.len()>=2 && ((t.byte(0)==34 && t.byte(t.len()-1)==34) || (t.byte(0)==39 && t.byte(t.len()-1)==39)) {return t[1..t.len()-1].clone()}
+    t
+}
+priv fn indent(line:str) -> bool {
+    if line.len()==0 {return false}
+    let trimmed=trim_js(line)
+    !trimmed.is_empty() && !line.starts_with(trimmed)
+}
+
+pub fn parse_frontmatter(text:str) -> Metadata {
+    let result=Metadata {name:.None,description:.None,kind:.None,model_invocable:true,user_invocable:true}
+    let source=if text.starts_with("\u{feff}") {text[3..].clone()} else {text.clone()}
+    let lines=source.replace("\r\n", "\n").split("\n")
+    if lines.len()==0 || trim_js(lines[0])!="---" {return result}
+    let end=1u64
+    while end<lines.len() && trim_js(lines[end])!="---" {end+=1}
+    if end==lines.len() {return result}
+    let block=""
+    let i=1u64
+    while i<end {
+        let line=lines[i]
+        let j=0u64
+        while j<line.len() && key_char(line.byte(j),j==0) {j+=1}
+        if j>0 && j<line.len() && line.byte(j)==58 && !trim_js(line[j+1..]).contains("\u{2028}") && !trim_js(line[j+1..]).contains("\u{2029}") && !trim_js(line[j+1..]).contains("\r") {
+            block=line[..j].clone()
+            let value=trim_js(line[j+1..])
+            if block=="name" || block=="description" {
+                if value=="" || value==">" || value=="|" || value==">+" || value==">-" || value=="|+" || value=="|-" {
+                    value=""
+                    while i+1<end && indent(lines[i+1]) {
+                        i+=1
+                        if !value.is_empty() {value.push(" ")}
+                        value.push(trim_js(lines[i]))
+                    }
+                }
+                let cleaned=unquote(value)
+                if block=="name" {result.name=.Some(cleaned)} else {result.description=.Some(cleaned)}
+            }
+            if block=="user-invocable" && trim_js(unquote(value))=="false" {result.user_invocable=false}
+            if block=="disable-model-invocation" && trim_js(unquote(value))=="true" {result.model_invocable=false}
+        } else if block=="metadata" && indent(line) {
+            let trimmed=trim_js(line)
+            if trimmed.starts_with("type:") && !trimmed[5..].contains("\u{2028}") && !trimmed[5..].contains("\u{2029}") && !trimmed[5..].contains("\r") {
+                let value=trim_js(trimmed[5..])
+                if !value.is_empty() || !line.ends_with("type:") {result.kind=.Some(unquote(value))}
+            }
+        }
+        i+=1
+    }
+    result
+}

@@ -1,0 +1,62 @@
+namespace comb
+priv fn hint_folder(menu:Vec<Offer>,name:str) -> Option<str> {
+    let found:Option<str> = .None
+    if name!="" {for row in menu {if row.name==name {found=.Some(row.folder.clone())}}}
+    found
+}
+priv fn outcome_names(result:std.json.Value) -> Vec<str> {
+    let names:Vec<str>=[]
+    for field in ["skill","rival"] {
+        let v=get(result,field)
+        if v!="" {names.push(v)}
+    }
+    for n in seen_names(js(result,"leads")) {names.push(n.clone())}
+    let about=js(result,"about")
+    if about is .Object {keys,values} {
+        for i in 0..about.len() {names.push(keys.get(i).clone())}
+    }
+    names
+}
+priv fn record_result(mut j:Journal,job:Ticket,result:std.json.Value,c:Correlation,revision:Option<str>) needs {Local,comb.db.Sqlite} {
+    let leads:Vec<str>=[]
+    for name in seen_names(js(result,"leads")) {
+        if hint_folder(job.menu,name) is .Some(folder) {leads.push(folder.clone())}
+    }
+    if hint_folder(job.menu,get(result,"rival")) is .Some(folder) {leads.push(folder.clone())}
+    let r=job.r
+    let hint=comb.db.Hint {host:r.h.host.clone(),harness:.Some(r.h.id.clone()),agent:optional(r.access.agent),
+        rubric:js(result,"rubric_version").as_str(),model:js(result,"model").as_str(),
+        predict_model:js(result,"predict_model").as_str(),action:get(result,"action"),
+        folder:hint_folder(job.menu,get(result,"skill")),leads,why:js(result,"why").as_str(),signals:if has(result,"signals") {.Some(js(result,"signals"))} else {.None},
+        calls:js(result,"calls").as_f64(),ms:.Some((Local.mono()-job.started).to_f64()),trigger:trigger_of(r.params),
+        session:c.session.clone(),revision:revision.clone(),recipient:c.recipient.clone()}
+    record(mut j,.Hint {item:hint})
+}
+priv fn hint_finished(mut state:State,root:str,job:Ticket,raw:str) -> Reply needs {Local,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let r=job.r
+    let result=decode(raw)
+    let ok=get(result,"status")=="ok"
+    let action=get(result,"action")
+    let outcome=if !ok {"unavailable"} else if action=="hint" {"selected"} else {action.clone()}
+    measured(mut state.journal,r,"hint",outcome,job.meter,number_or_unknown(js(result,"calls")),0,-1,false,false)
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    let c=correlation(r,r.params)
+    let revision:Option<str> = .None
+    if ok {
+        let n=ensure_snapshot(mut state,root,job,r.access.identities.len()>0)
+        for name in outcome_names(result) {
+            let .Some(idx)=selected_index(state.snapshots[n],job,name) else {return not_available(r,"skill_changed")}
+            if c.context!="" && c.session.is_some() && r.access.agent!="" && action=="hint" && get(result,"skill")==name {
+                let ev=comb.vault.revision_evidence(state.snapshots[n].data.skills[idx])
+                if ev.status=="complete" {revision=ev.revision}
+            }
+        }
+        if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+        record_result(mut state.journal,job,result,c,revision)
+    }
+    if !result.is_object() {return not_available(r,"hint_failed")}
+    let data=if ok && job.selective && job.scan_complete && r.h.host=="openclaw" && action=="hint" {
+        "${raw[..raw.len()-1].clone()},\"preserve_steps\":true}"
+    } else {raw.clone()}
+    Reply {text:"{\"jsonrpc\":\"2.0\",\"id\":${r.id},\"result\":$data}"}
+}

@@ -1,0 +1,261 @@
+namespace comb.rank
+
+priv fn take_chars(s: str, limit: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in s.chars() {
+        if n >= limit { break }
+        out.push(std.text.from_scalar(c))
+        n = n + 1
+    }
+    out
+}
+priv fn ascii_lower(s: str) -> str {
+    let out = ""
+    for c in s.chars() { out.push(std.text.from_scalar(if c >= 65 && c <= 90 { c + 32 } else { c })) }
+    out
+}
+priv fn lower(s: str) -> str needs { Unicode } fails { std.Malformed } {
+    let out = ""
+    for c in s.chars() {
+        let i: u32 = 0
+        while i < 4 {
+            let x = Unicode.lower_at(c, i)
+            if x == 4294967295u32 {fail std.Malformed {at:0}}
+            if x == 0 { break }
+            out.push(std.text.from_scalar(x))
+            i = i + 1
+        }
+    }
+    out
+}
+priv fn fold(c: u32) -> u32 {
+    match c {
+        225 | 224 | 226 | 227 | 228 | 229 => 97,
+        231 => 99,
+        233 | 232 | 234 | 235 => 101,
+        237 | 236 | 238 | 239 => 105,
+        241 => 110,
+        243 | 242 | 244 | 245 | 246 => 111,
+        250 | 249 | 251 | 252 => 117,
+        253 | 255 => 121,
+        223 => 115,
+        _ => c,
+    }
+}
+priv fn positive(s: str) -> str {
+    let bounded = take_chars(s, 8192)
+    let low = ascii_lower(bounded)
+    let cut = s.len()
+    for needle in ["do not use", "don't use", "never use", "not for", "avoid using", "não usar", "nao usar", "nunca usar", "nicht verwenden", "nicht benutzen", ", without ", ", sem ", ", ohne "] {
+        let found = try { low.find(needle)? } catch { std.NotFound {..} => s.len() }
+        if found < cut { cut = found }
+    }
+    std.text.from_utf8_lossy(s[..cut])
+}
+priv fn add_word(mut out: Vec<str>, mut word: str) needs { Unicode } {
+    let count: u64 = 0
+    let numeric = true
+    for c in word.chars() { count = count + 1; if Unicode.numeric(c) == 0 { numeric = false } }
+    if count >= 3 && !numeric && !stop(word) && out.len() < 256 {
+        let token = canonical(word)
+        if !out.contains(token) { out.push(move token) }
+    }
+    word = ""
+}
+pub fn rosetta_words(text: str, limit: u64) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let out: Vec<str> = []
+    let word = ""
+    let prev_lower = false
+    let n: u64 = 0
+    for c in text.chars() {
+        if n >= limit { break }
+        n = n + 1
+        if Unicode.alnum(c) != 0 {
+            if Unicode.upper(c) != 0 && prev_lower { add_word(mut out, mut word) }
+            let i: u32 = 0
+            while i < 4 {
+                let low = Unicode.lower_at(c, i)
+                if low == 4294967295u32 {fail std.Malformed {at:0}}
+                if low == 0 { break }
+                word.push(std.text.from_scalar(fold(low)))
+                i = i + 1
+            }
+            prev_lower = Unicode.lower(c) != 0
+        } else {
+            add_word(mut out, mut word)
+            prev_lower = false
+        }
+    }
+    add_word(mut out, mut word)
+    out.sort()
+    out
+}
+
+test "rosetta word boundaries and folding" {
+    provide { Unicode } {
+        let w = rosetta_words("Rever ficheiros Segurança camelCase 123 e reuniões", 4000)?
+        assert w.contains("review")
+        assert w.contains("file")
+        assert w.contains("security")
+        assert w.contains("camel")
+        assert w.contains("case")
+        assert w.contains("meeting")
+        assert !w.contains("123")
+    }
+}
+
+pub struct RosettaRow { name: str, description: str, body: str, aliases: str }
+pub struct Posting { index: u64, weight: u64, corroborates: bool }
+pub struct RosettaIndex { count: u64, postings: Map<str, Vec<Posting>> }
+pub struct Discovery { index: u64, score: f64, strong: bool, hits: u64, corroborated: bool, rare_hits: u64 }
+priv struct RosettaMatch { index: u64, score: f64, hits: u64, corroborated: bool, rare_hits: u64, fuzzy: bool }
+
+priv fn extend_words(mut target: Vec<str>, source: Vec<str>) {
+    for word in source { if !target.contains(word) { target.push(word.clone()) } }
+}
+priv fn compile_row(row: RosettaRow) -> Vec<PostingTerm> needs { Unicode } fails { std.Malformed } {
+    let title = rosetta_words(row.name, 8192)?
+    let description = rosetta_words(positive(row.description), 8192)?
+    let evidence: Vec<str> = []
+    extend_words(mut evidence, description)
+    let body = take_chars(row.body, 32768)
+    let front = body.starts_with("---\n") || body.starts_with("---\r\n")
+    let fence = ""
+    let use_when = false
+    let line_no: u64 = 0
+    for line in body.lines() {
+        if line_no >= 2048 { break }
+        let t = line.trim()
+        if front {
+            if line_no > 0 && t == "---" { front = false }
+            line_no = line_no + 1
+            continue
+        }
+        line_no = line_no + 1
+        if t.starts_with("```") || t.starts_with("~~~") {
+            let marker = if t.starts_with("```") { "`" } else { "~" }
+            if fence == marker { fence = "" } else if fence == "" { fence = marker }
+            continue
+        }
+        if fence != "" { continue }
+        if t.starts_with("#") {
+            let pos: u64 = 0
+            while pos < t.len() && t.byte(pos) == 35 { pos = pos + 1 }
+            let heading = std.text.from_utf8_lossy(t[pos..t.len()]).trim()
+            let heading_lower = lower(heading)?
+            use_when = heading_lower == "use when" || heading_lower == "quando usar" || heading_lower == "wann verwenden"
+            let chars: u64 = 0
+            for _c in heading.chars() { chars = chars + 1 }
+            if chars <= 96 && !ascii_lower(heading).contains("negative") {
+                extend_words(mut evidence, rosetta_words(positive(heading), 96)?)
+            }
+        } else if use_when && !t.is_empty() {
+            extend_words(mut evidence, rosetta_words(positive(t), 512)?)
+        }
+        if evidence.len() >= 256 { break }
+    }
+    let terms: Map<str, u64> = Map.new()
+    for word in rosetta_words(row.aliases, 8192)? { terms.insert(word.clone(), 1) }
+    for word in evidence { terms.insert(word.clone(), 1) }
+    for word in description { terms.insert(word.clone(), 2) }
+    for word in title { terms.insert(word.clone(), 3) }
+    let out: Vec<PostingTerm> = []
+    for term in terms.keys_view() {
+        let weight = terms.lookup(term) ?? 0
+        out.push(PostingTerm { term: term.clone(), weight: weight, corroborates: evidence.contains(term) && !title.contains(term) })
+    }
+    out
+}
+priv struct PostingTerm { term: str, weight: u64, corroborates: bool }
+
+pub fn build_rosetta(rows: Vec<RosettaRow>) -> RosettaIndex needs { Unicode } fails { std.Malformed } {
+    let postings: Map<str, Vec<Posting>> = Map.new()
+    let index: u64 = 0
+    for row in rows {
+        if index >= 4096 { break }
+        for term in compile_row(row)? {
+            postings.push_entry(term.term.clone(), Posting {index, weight:term.weight, corroborates:term.corroborates})
+        }
+        index = index + 1
+    }
+    RosettaIndex { count: index, postings: move postings }
+}
+
+pub fn rank_rosetta(index: RosettaIndex, query: str, visible_rows: Vec<u64>) -> Vec<Discovery> needs { Unicode } fails { std.Malformed } {
+    let visible: Vec<bool> = Vec.filled(index.count, false)
+    let visible_count: u64 = 0
+    for i in visible_rows {
+        if i < index.count && !visible[i] { visible[i] = true; visible_count = visible_count + 1 }
+    }
+    let matches: Vec<RosettaMatch> = []
+    let used: Vec<bool> = Vec.filled(index.count, false)
+    let i: u64 = 0
+    while i < index.count {
+        matches.push(RosettaMatch { index: i, score: 0.0, hits: 0, corroborated: false, rare_hits: 0, fuzzy: false })
+        i = i + 1
+    }
+    for term in rosetta_words(positive(query), 4000)? {
+        let candidates: Vec<str> = []
+        let direct = false
+        if index.postings.get_view_str(term) is .Some(exact) {
+            for p in exact.view_of() { if visible[p.index] { direct = true; break } }
+        }
+        if direct { candidates.push(term.clone()) } else {
+            let forms: Vec<str> = [term.clone()]
+            if term.len() >= 7 && term.ends_with("t") { forms.push(std.text.from_utf8_lossy(term[..term.len()-1])) }
+            if term.len() >= 7 && term.ends_with("e") { let x = term.clone(); x.push("n"); forms.push(move x) }
+            for form in forms {
+                if index.postings.contains(form) && !candidates.contains(form) { candidates.push(form.clone()) }
+                let offset: u64 = 0
+                let n: u64 = 0
+                let count: u64 = 0
+                for _c in form.chars() { count = count + 1 }
+                for c in form.chars() {
+                    if n >= 3 && count - n >= 6 {
+                        let suffix = std.text.from_utf8_lossy(form[offset..form.len()])
+                        if index.postings.contains(suffix) && !candidates.contains(suffix) { candidates.push(move suffix) }
+                    }
+                    n = n + 1
+                    offset = offset + std.text.from_scalar(c).len()
+                }
+            }
+        }
+        candidates.sort()
+        for candidate in candidates {
+            let .Some(bucket) = index.postings.get_view_str(candidate) else {continue}
+            let frequency: u64 = 0
+            for p in bucket.view_of() { if visible[p.index] { frequency = frequency + 1 } }
+            let idf = 1.0 + ((visible_count.to_f64() + 1.0) / (frequency.to_f64() + 1.0)).ln()
+            let rarity = if visible_count / 20 > 2 { visible_count / 20 } else { 2 }
+            for p in bucket.view_of() {
+                if visible[p.index] {
+                    used[p.index] = true
+                    matches[p.index].score = matches[p.index].score + p.weight.to_f64() * idf * if direct { 1.0 } else { 0.5 }
+                    if !direct { matches[p.index].fuzzy = true } else {
+                        matches[p.index].hits = matches[p.index].hits + 1
+                        if frequency <= rarity { matches[p.index].rare_hits = matches[p.index].rare_hits + 1 }
+                        if p.corroborates { matches[p.index].corroborated = true }
+                    }
+                }
+            }
+        }
+    }
+    let sorted: Vec<u64> = []
+    let position:u64=0
+    while position<index.count {if used[position] {sorted.push(position)};position=position+1}
+    sorted.sort_by(|a:u64,b:u64| {
+        if matches[a].score>matches[b].score {std.Ordering.Less}
+        else if matches[a].score<matches[b].score {std.Ordering.Greater}
+        else if a<b {std.Ordering.Less} else if a>b {std.Ordering.Greater} else {std.Ordering.Equal}
+    })
+    let decisive = sorted.len() < 2 || matches[sorted[1]].score < matches[sorted[0]].score * 0.72
+    let out: Vec<Discovery> = []
+    let n: u64 = 0
+    for pos in sorted {
+        let m = matches[pos]
+        out.push(Discovery { index: pos, score: m.score, strong: n == 0 && decisive && m.hits >= 2 && m.corroborated && !m.fuzzy, hits: m.hits, corroborated: m.corroborated, rare_hits: m.rare_hits })
+        n = n + 1
+    }
+    out
+}

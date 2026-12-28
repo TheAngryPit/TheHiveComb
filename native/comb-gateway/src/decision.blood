@@ -1,0 +1,109 @@
+namespace comb
+priv struct Vote {
+    name:str=""
+    why:str=""
+    fit:Option<f64> = .None
+    pick:Option<f64> = .None
+    rejected:bool=false
+    model:str=""
+    cached:bool=false
+    local:bool=false
+}
+priv struct DecisionCache {
+    id:str
+    until:i64
+    vote:Vote
+}
+priv fn cached(entries:Vec<DecisionCache>,id:str) -> Option<Vote> needs {Local} {
+    if id=="" {return .None}
+    let now=Local.mono()
+    for entry in entries {
+        if entry.until>now && entry.id==id {
+            let vote=entry.vote.clone()
+            vote.cached=true
+            return .Some(vote)
+        }
+    }
+    .None
+}
+priv fn remember(mut entries:Vec<DecisionCache>,id:str,vote:Vote,long:bool) needs {Local} {
+    if id=="" || vote.cached || vote.local {return}
+    let now=Local.mono()
+    let fresh:Vec<DecisionCache>=[]
+    for row in entries {if row.id!=id && row.until>now {fresh.push(row.clone())}}
+    if fresh.len()==128 {let _=fresh.remove(0) ?? DecisionCache {id:"",until:0,vote:Vote {}}}
+    let ttl=if long {600000i64} else {60000i64}
+    fresh.push(DecisionCache {id:id.clone(),until:now+ttl,vote:vote.clone()})
+    entries=fresh
+}
+priv fn valid_probability(n:f64) -> bool {n>=0.0 && n<=1.0 && std.f64.is_finite(n)}
+priv fn rounded(value:f64) -> f64 {(value*1000.0+0.5).floor()/1000.0}
+priv fn probability(v:std.json.Value,k:str) -> f64 {js(v,k).as_f64() ?? 0.0}
+priv fn pin(model:str) -> bool {
+    let v=std.text.strip_prefix(model,"jev-") ?? ""
+    let parts=std.text.split(v,".")
+    if parts.len()!=3 {return false}
+    for s in parts {
+        if s=="" {return false}
+        for c in s.chars() {if c<48 || c>57 {return false}}
+    }
+    true
+}
+priv fn decide(answers:std.json.Value,allowed_names:Vec<str>) -> Vote {
+    let invalid=Vote {why:"incomplete_answer",pick:.Some(0.0)}
+    let fit=js(js(answers,"any_fits"),"probabilityTrue").as_f64()
+    if fit is .Some(n) && !valid_probability(n) {return invalid}
+    let a=js(js(answers,"pick_a"),"probabilities")
+    let b=js(js(answers,"pick_b"),"probabilities")
+    let outside=0.0
+    for table in [a.clone(),b.clone()] {
+        if table is .Object {keys,values} {
+            for i in 0..table.len() {
+                let v=values.get(i)
+                if !valid_probability(v.as_f64() ?? -1.0) {return invalid}
+                let name=keys.get(i)
+                if !allowed_names.contains(name) {
+                    let score=(probability(a,name)+probability(b,name))/2.0
+                    if score>outside {outside=score}
+                }
+            }
+        }
+    }
+    let complete=a.len()==allowed_names.len() && b.len()==allowed_names.len()
+    let name=""
+    let best=0.0
+    for s in allowed_names {
+        let x=has(a,s)
+        let y=has(b,s)
+        if !x || !y {complete=false}
+        if !x && !y {continue}
+        let p=(probability(a,s)+probability(b,s))/2.0
+        if name=="" || p>best {best=p;name=s.clone()}
+    }
+    let certainty=fit ?? -1.0
+    let level:Option<f64>=if fit.is_some() {.Some(rounded(certainty))} else {Option<f64>.None}
+    if outside>best {return Vote {why:"incomplete_answer",fit:level,pick:.Some(rounded(outside))}}
+    let why=if name=="" || fit.is_none() {"incomplete_answer"} else if certainty<0.3 {"no_fit"} else if certainty<0.7 {"undecided_fit"} else if best<0.7 {"undecided_pick"} else {"preload"}
+    if why!="preload" {name=""}
+    Vote {name,why:why.clone(),fit:level,pick:.Some(rounded(best)),rejected:complete && why=="no_fit"}
+}
+priv fn probability_string(v:Option<f64>) -> str {
+    let .Some(n)=v else {return "null"}
+    if n==0.0 {return "0"}
+    if n==1.0 {return "1"}
+    std.json.encode(n)
+}
+priv fn timestamp() -> str needs {Local} {
+    let out=[0u8;25]
+    if Local.iso(mut out)!=0 {return ""}
+    std.bytes.to_str(out[..24]) ?? ""
+}
+priv fn ledger(root:str,harness:str,message:str,start:i64,vote:Vote,error:str) needs {Local} {
+    let action=if error!="" {"error"} else if vote.why=="preload" {"preload"} else {"no"}
+    let name=if action=="preload" {q(vote.name)} else {"null"}
+    let why=if error!="" {"null"} else {q(vote.why)}
+    let reason=if error=="" {"null"} else {q(error)}
+    let extra=if vote.cached {"\"cached\":true,"} else if vote.local || vote.why=="arithmetic_only" {"\"provider\":\"none\",\"calls\":0,"} else {""}
+    let line="{$extra\"at\":${q(timestamp())},\"harness\":${q(harness)},\"ms\":${Local.mono()-start},\"prompt_sha256\":${q(digest(message))},\"decision\":${q(action)},\"skill\":$name,\"p_fit\":${probability_string(vote.fit)},\"p_pick\":${probability_string(vote.pick)},\"why\":$why,\"reason\":$reason}\n"
+    let _=Local.append(root,"preload.jsonl",line)
+}

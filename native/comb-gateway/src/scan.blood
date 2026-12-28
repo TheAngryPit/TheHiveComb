@@ -1,0 +1,334 @@
+namespace comb.vault
+
+@derive(std.Json)
+pub struct Resource { handle:str, path:str, size:u64 }
+@derive(std.Json)
+pub struct Skill {
+    handle:str, folder:str, aliases:Vec<str>, dir:str, hash:str, name:str, description:str, kind:Option<str>,
+    model_invocable:bool, user_invocable:bool, stamp:Vec<u64>, body:Vec<u8>, resources:Vec<Resource>, resources_complete:bool
+}
+@derive(std.Json)
+pub struct Scan { skills:Vec<Skill>, complete:bool }
+@derive(std.Json)
+pub struct Revision { revision:Option<str>, status:str }
+@derive(std.Json)
+pub struct File { path:str, bytes:Vec<u8> }
+priv struct Listing { names:Vec<str>, complete:bool }
+priv struct Resources { items:Vec<Resource>, complete:bool }
+
+priv fn join(a:str,b:str) -> str { let s=a.clone(); if !s.ends_with("/") {s.push("/")}; s.push(b); s }
+priv fn digest(bytes:[u8]) -> str needs {Os} {
+    let out=[0u8;32]
+    if Os.sha256(bytes,mut out)!=0 {return ""}
+    std.enc.hex_32(out)
+}
+priv fn content_digest(bytes:[u8]) -> str needs {Os} {
+    // Match digestOf(body.toString("latin1")). ASCII already has its UTF-8 bytes.
+    if std.bytes.is_ascii(bytes) {return digest(bytes)}
+    let utf8=std.bytes.Bytes.new()
+    for c in bytes {
+        if c<128 {utf8.push_byte(c)} else {
+            utf8.push_byte((192u64+(c.to_u64()/64)).to_u8())
+            utf8.push_byte((128u64+(c.to_u64()%64)).to_u8())
+        }
+    }
+    digest(utf8.view_of())
+}
+priv fn hashed_pair(a:str,b:str) -> str needs {Os} {
+    let data=std.bytes.Bytes.new(); data.push_str(a); data.push_byte(0); data.push_str(b); digest(data.view_of())
+}
+// For valid UTF-8 the first different byte gives the UTF-16 order except
+// that supplementary scalars sort before U+E000..U+FFFF (surrogate pairs).
+pub fn compare_utf16(a:str,b:str) -> std.Ordering {
+    for i in 0..std.num.min<u64>(a.len(),b.len()) {
+        let x=a.byte(i)
+        let y=b.byte(i)
+        if x==y {continue}
+        if x>=0xf0 && (y==0xee || y==0xef) {return std.Ordering.Less}
+        if y>=0xf0 && (x==0xee || x==0xef) {return std.Ordering.Greater}
+        return x.cmp(y)
+    }
+    a.len().cmp(b.len())
+}
+pub fn compare_locale(a:str,b:str) -> std.Ordering needs {Os} {
+    let n=Os.collate(a,b)
+    if n<0 {std.Ordering.Less} else if n>0 {std.Ordering.Greater} else {std.Ordering.Equal}
+}
+priv fn list(dir:str,localized:bool) -> Listing needs {Os} {
+    let out=Listing {names:[],complete:true}
+    let d=Os.opendir(dir)
+    if d==0 {out.complete=false;return out}
+    let buffer=[0u8;4096]
+    while true {
+        let n=Os.readdir(d,mut buffer)
+        if n==0 {break}
+        if n<0 {out.complete=false;break}
+        let name=try std.bytes.to_str(buffer[..n.to_u64()])
+        match name {
+            .Ok(s) => {if s!="." && s!=".." && !s.starts_with(".") {out.names.push(s)}},
+            .Err(_) => {out.complete=false}
+        }
+    }
+    if Os.closedir(d)!=0 {out.complete=false}
+    if localized {out.names.sort_by(|a:str,b:str| compare_locale(a,b))} else {out.names.sort_by(|a:str,b:str| compare_utf16(a,b))}
+    out
+}
+priv fn resolve(path:str) -> Option<str> needs {Os} {
+    let buf=[0u8;4096]
+    let n=Os.realpath(path,mut buf)
+    if n<=0 {return .None}
+    let text=try std.bytes.to_str(buf[..n.to_u64()])
+    match text { .Ok(s) => .Some(s), .Err(_) => .None }
+}
+pub fn name_limit(s:str,max:u64) -> str {
+    let units=0u64; let bytes=0u64
+    for c in s.chars() {
+        let u=if c>65535 {2u64} else {1u64}
+        if units+u>max {break}
+        units+=u
+        bytes+=if c<128 {1u64} else if c<2048 {2u64} else if c<65536 {3u64} else {4u64}
+    }
+    s[..bytes].clone()
+}
+priv fn walk(root:str,dir:str,relative:str,prefix:str,depth:u64,mut out:Resources) -> bool needs {Os} {
+    if depth>4 {out.complete=false;return false}
+    let entries=list(dir,true)
+    if !entries.complete {out.complete=false}
+    for name in entries.names {
+        let full=join(dir,name)
+        let rel=if relative.is_empty() {name.clone()} else {join(relative,name)}
+        let st=[0u64;8]
+        if Os.lstat(full,mut st)!=0 {out.complete=false;continue}
+        let mode=st[3] & 61440
+        if mode==16384 {if walk(root,full,rel,prefix,depth+1,mut out) {return true};continue}
+        if mode!=32768 || rel=="SKILL.md" {continue}
+        if out.items.len()>=200 {out.complete=false;return true}
+        let h=hashed_pair(prefix,rel)
+        if h.is_empty() {out.complete=false;return true}
+        out.items.push(Resource {handle:std.text.join(["r:",h[..24].clone()],""),path:rel,size:st[2]})
+    }
+    false
+}
+priv fn list_resources(dir:str,prefix:str) -> Resources needs {Os} {
+    let out=Resources {items:[],complete:true}
+    let _=walk(dir,dir,"",prefix,0,mut out)
+    out
+}
+
+pub fn scan(root:str) -> Scan needs {Os,std.tasks.Tasks} {
+    scan_incremental(root,Scan {skills:[],complete:false})
+}
+
+priv struct Batch { names:Vec<str>, prior:Scan }
+
+priv fn partition(names:Vec<str>,previous:Scan,index:u64) -> Batch {
+    let width=(names.len()+7)/8
+    let start=index*width
+    let end=std.num.min<u64>(start+width,names.len())
+    let prior=Scan {skills:[],complete:previous.complete}
+    if previous.complete {prior.skills=previous.skills.slice(start,end)}
+    Batch {names:names.slice(start,end),prior}
+}
+
+priv fn serial(root:str,previous:Scan,entries:Listing) -> Scan needs {Os} {
+    let result=scan_slice(root,previous,entries.names,0,20000)
+    if !entries.complete || entries.names.len()>20000 {result.complete=false}
+    result
+}
+
+pub fn scan_incremental(root:str,previous:Scan) -> Scan needs {Os,std.tasks.Tasks} {
+    let entries=list(root,false)
+    if !entries.complete || entries.names.len()<64 || entries.names.len()>2000 {
+        return serial(root,previous,entries)
+    }
+    // Only partition cached rows when they match directory order exactly.
+    // Limit extra copies for large procedures and attachment lists.
+    if previous.complete {
+        if previous.skills.len()!=entries.names.len() {return serial(root,previous,entries)}
+        let bytes=0u64
+        let resources=0u64
+        for i in 0..previous.skills.len() {
+            let row=previous.skills[i]
+            bytes+=row.body.len()
+            resources+=row.resources.len()
+            if row.folder!=entries.names[i] || row.aliases.len()!=1 || bytes>8388608 || resources>4096 {
+                return serial(root,previous,entries)
+            }
+        }
+    }
+    let b0=partition(entries.names,previous,0)
+    let b1=partition(entries.names,previous,1)
+    let b2=partition(entries.names,previous,2)
+    let b3=partition(entries.names,previous,3)
+    let b4=partition(entries.names,previous,4)
+    let b5=partition(entries.names,previous,5)
+    let b6=partition(entries.names,previous,6)
+    let b7=partition(entries.names,previous,7)
+    scope {
+        let t0=fork {scan_slice(root,b0.prior,b0.names,0,b0.names.len())}
+        let t1=fork {scan_slice(root,b1.prior,b1.names,0,b1.names.len())}
+        let t2=fork {scan_slice(root,b2.prior,b2.names,0,b2.names.len())}
+        let t3=fork {scan_slice(root,b3.prior,b3.names,0,b3.names.len())}
+        let t4=fork {scan_slice(root,b4.prior,b4.names,0,b4.names.len())}
+        let t5=fork {scan_slice(root,b5.prior,b5.names,0,b5.names.len())}
+        let t6=fork {scan_slice(root,b6.prior,b6.names,0,b6.names.len())}
+        let t7=fork {scan_slice(root,b7.prior,b7.names,0,b7.names.len())}
+        let parts=[
+            std.tasks.Task.join_ok(move t0),
+            std.tasks.Task.join_ok(move t1),
+            std.tasks.Task.join_ok(move t2),
+            std.tasks.Task.join_ok(move t3),
+            std.tasks.Task.join_ok(move t4),
+            std.tasks.Task.join_ok(move t5),
+            std.tasks.Task.join_ok(move t6),
+            std.tasks.Task.join_ok(move t7)
+        ]
+        let result=Scan {skills:[],complete:true}
+        let seen:Map<str,u64>=Map.new()
+        for part in parts {
+            if !part.complete {return serial(root,previous,entries)}
+            for skill in part.skills {
+                if skill.aliases.len()!=1 || seen.get_cloned_str(skill.handle).is_some() {
+                    return serial(root,previous,entries)
+                }
+                seen.insert(skill.handle.clone(),result.skills.len())
+                result.skills.push(skill.clone())
+            }
+        }
+        result
+    }
+}
+priv fn scan_slice(root:str,previous:Scan,names:Vec<str>,begin:u64,end:u64) -> Scan needs {Os} {
+    let result=Scan {skills:[],complete:true}
+    let previous_dirs:Map<str,u64>=Map.new()
+    if previous.complete {for i in 0..previous.skills.len() {previous_dirs.insert(previous.skills[i].dir.clone(),i)}}
+    let handles:Map<str,u64>=Map.new()
+    let i=begin
+    while i<names.len() && i<end {
+        if result.skills.len()>=2000 {result.complete=false;break}
+        let folder=names[i];i+=1
+        let .Some(dir)=resolve(join(root,folder)) else {result.complete=false;continue}
+        let info=[0u64;8]
+        if Os.lstat(dir,mut info)!=0 {result.complete=false;continue}
+        if (info[3] & 61440)!=16384 {continue}
+        let target=join(dir,"SKILL.md")
+        let stamp=[0u64;8]
+        let s=Os.lstat(target,mut stamp)
+        if s == -2 {continue}
+        if s!=0 || (stamp[3] & 61440)!=32768 {result.complete=false;continue}
+        let prior:Option<u64> = .None
+        if previous_dirs.get_cloned_str(dir) is .Some(index) {
+            let old=previous.skills[index]
+            let expected:Vec<u64>=[stamp[0],stamp[1],stamp[2],stamp[4],stamp[5],stamp[6],stamp[7]]
+            if old.stamp==expected && old.folder==folder {
+                let fd=Os.open(target)
+                if fd>=0 {
+                    let current=[0u64;8]
+                    let opened=Os.fstat(fd,mut current)==0 && current==stamp
+                    let closed=Os.close(fd)==0
+                    if opened && closed {prior=.Some(index)}
+                }
+            }
+        }
+        let skill=match prior {
+            .Some(index) => {
+                let cached=previous.skills[index].clone()
+                let res=list_resources(dir,cached.handle)
+                cached.folder=folder.clone()
+                cached.aliases=[folder.clone()]
+                cached.resources=res.items
+                cached.resources_complete=res.complete
+                cached
+            },
+            .None => {
+                let .Some(body)=read_inside(dir,target,1048576) else {result.complete=false;continue}
+                let text=std.text.from_utf8_lossy(body)
+                let meta=parse_frontmatter(text)
+                let name=match meta.name { .Some(n) => if n.is_empty() {name_limit(folder,200)} else {name_limit(n,200)}, .None => name_limit(folder,200) }
+                let description=match meta.description { .Some(d) => name_limit(d,1024), .None => "" }
+                let hash=content_digest(body)
+                if hash.is_empty() {result.complete=false;continue}
+                let full_handle=hashed_pair(dir,hash)
+                if full_handle.is_empty() {result.complete=false;continue}
+                let handle=std.text.join(["v:",full_handle[..24].clone()],"")
+                let res=list_resources(dir,handle)
+                Skill {handle,folder:folder.clone(),aliases:[folder.clone()],dir:dir.clone(),hash:hash[..32].clone(),name,description,kind:meta.kind,model_invocable:meta.model_invocable,user_invocable:meta.user_invocable,stamp:[stamp[0],stamp[1],stamp[2],stamp[4],stamp[5],stamp[6],stamp[7]],body,resources:res.items,resources_complete:res.complete}
+            }
+        }
+        let .Some(existing)=handles.get_cloned_str(skill.handle) else {
+            handles.insert(skill.handle.clone(),result.skills.len())
+            result.skills.push(move skill)
+            continue
+        }
+        let basename=dir.split("/");let last=if basename.len()>0 {basename[basename.len()-1].clone()} else {""}
+        if skill.folder==last && result.skills[existing].folder!=last {
+            let aliases=result.skills[existing].aliases.clone()
+            aliases.push(folder.clone())
+            skill.aliases=aliases
+            result.skills[existing]=move skill
+        } else { result.skills[existing].aliases.push(folder.clone()) }
+    }
+    result
+}
+
+pub fn still_current(root:str,skill:Skill) -> bool needs {Os} {
+    let .Some(dir)=resolve(join(root,skill.folder)) else {return false}
+    if dir!=skill.dir {return false}
+    let .Some(body)=read_inside(dir,join(dir,"SKILL.md"),1048576) else {return false}
+    body==skill.body
+}
+pub fn read_resource(skill:Skill,resource:Resource,limit:u64) -> Option<Vec<u8>> needs {Os} {
+    read_inside(skill.dir,join(skill.dir,resource.path),limit)
+}
+priv fn same_resources(a:Resources, skill:Skill) -> bool {
+    if !a.complete || a.items.len()!=skill.resources.len() {return false}
+    let i=0u64
+    while i<a.items.len() {
+        if a.items[i].path!=skill.resources[i].path || a.items[i].size!=skill.resources[i].size {return false}
+        i+=1
+    }
+    true
+}
+priv fn revision_lines(skill:Skill,fallback:bool) -> Option<Vec<str>> needs {Os} {
+    let lines:Vec<str>=[]
+    let start=std.bytes.Bytes.new();start.push_str("SKILL.md");start.push_byte(0);start.push_str(digest(skill.body));start.push_str("\n")
+    let .Ok(first)=try start.to_str() else {return .None}
+    lines.push(first)
+    for r in skill.resources {
+        let line=std.bytes.Bytes.new();line.push_str(r.path);line.push_byte(0)
+        match read_resource(skill,r,1048576) {
+            .Some(body) => {let d=digest(body);if d.is_empty() {return .None};line.push_str(d)},
+            .None => {if !fallback {return .None};line.push_str("size:");line.push_u64(r.size)}
+        }
+        line.push_str("\n")
+        let .Ok(text)=try line.to_str() else {return .None}
+        lines.push(text)
+    }
+    .Some(lines)
+}
+priv fn revision_of(mut lines:Vec<str>) -> Option<str> needs {Os} {
+    lines.sort_by(|a:str,b:str| compare_utf16(a,b))
+    let content=std.text.join(lines,"")
+    let d=digest(content)
+    if d.is_empty() {return .None}
+    .Some(std.text.join(["sha256:",d],""))
+}
+pub fn revision_evidence(skill:Skill) -> Revision needs {Os} {
+    let before=list_resources(skill.dir,skill.handle)
+    let lines=revision_lines(skill,false)
+    let after=list_resources(skill.dir,skill.handle)
+    let complete=lines.is_some() && skill.resources_complete && same_resources(before,skill) && same_resources(after,skill)
+    let value:Option<str>=match lines {
+        .Some(l) => revision_of(mut l),
+        .None => match revision_lines(skill,true) {.Some(f) => revision_of(mut f), .None => Option<str>.None}
+    }
+    if value.is_none() {return Revision {revision:.None,status:"unknown"}}
+    Revision {revision:value,status:if complete {"complete"} else {"partial"}}
+}
+
+// Metadata used by refreshForDecision; missing and inaccessible both require a rescan.
+pub fn file_stamp(root:str,folder:str) -> Option<Vec<u64>> needs {Os} {
+    let st=[0u64;8]
+    if Os.lstat(join(join(root,folder),"SKILL.md"),mut st)!=0 || (st[3] & 61440)!=32768 {return .None}
+    .Some([st[0],st[1],st[2],st[4],st[5],st[6],st[7]])
+}

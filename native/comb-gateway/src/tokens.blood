@@ -1,0 +1,204 @@
+namespace comb.rank
+
+pub fn transform(s: str, mode: i32) -> str needs { Unicode } fails { std.Malformed } {
+    if mode<0 || mode>3 {fail std.Malformed {at:0}}
+    let input = std.bytes.of_str(s)
+    let empty: Vec<u8> = []
+    let length = Unicode.transform(input.view_of(), mut empty.items.slice_mut(0,0), mode)
+    if length < 0 { fail std.Malformed { at: 0 } }
+    let out: Vec<u8> = Vec.filled(length.to_u64()+1, 0u8)
+    let written = Unicode.transform(input.view_of(), mut out.items.slice_mut(0,out.len()), mode)
+    if written < 0 { fail std.Malformed { at: 0 } }
+    std.bytes.to_str(out.view_of()[..written.to_u64()])?
+}
+priv fn js_stop(w: str) -> bool {
+    let stop: Vec<str> = ["a", "an", "the", "to", "of", "and", "or", "for", "in", "on", "with", "is", "are", "be", "it", "this", "that", "i", "you", "my", "your", "from", "by", "as", "at", "use", "used", "using", "when", "user", "users", "skill", "skills", "want", "wants", "do", "does", "can", "will", "should", "how", "what", "me", "we", "not", "any", "all", "also", "into", "if", "so"]
+    stop.contains(w)
+}
+priv fn noise(w: str) -> bool {
+    let list: Vec<str> = ["das", "der", "die", "den", "dem", "des", "ein", "eine", "einen", "einer", "für", "und", "mit", "von", "ist", "wie", "was", "wir", "du", "como", "para", "uma", "por", "com", "dos", "que", "qual", "quero", "fazer"]
+    list.contains(w)
+}
+priv fn add_js_word(mut words: Vec<str>, mut word: str) {
+    if word != "" && !js_stop(word) { words.push(word.clone()) }
+    word = ""
+}
+pub fn js_words(text: str) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let normalized = transform(transform(text, 0)?, 1)?
+    let result: Vec<str> = []
+    let word = ""
+    for c in normalized.chars() {
+        if Unicode.letter_number(c) != 0 { word.push(std.text.from_scalar(c)) } else { add_js_word(mut result, mut word) }
+    }
+    add_js_word(mut result, mut word)
+    result
+}
+priv fn acronyms(text: str) -> Vec<str> needs { Unicode } {
+    let out: Vec<str> = []
+    let word = ""
+    let ascii_upper = true
+    for c in text.chars() {
+        if Unicode.letter_number(c) != 0 {
+            if c < 65 || c > 90 { ascii_upper = false }
+            word.push(std.text.from_scalar(c))
+        } else {
+            if ascii_upper && word.len() >= 2 { out.push(ascii_lower(word)) }
+            word = ""
+            ascii_upper = true
+        }
+    }
+    if ascii_upper && word.len() >= 2 { out.push(ascii_lower(word)) }
+    out
+}
+pub fn search_words(query: str) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let all = js_words(query)?
+    let tokens = all.slice(0, if all.len() < 16 { all.len() } else { 16 })
+    if tokens.len() < 2 { return tokens }
+    let upper = acronyms(query)
+    let ambiguous: Vec<str> = []
+    for token in tokens { if noise(token) && !upper.contains(token) && !ambiguous.contains(token) { ambiguous.push(token.clone()) } }
+    let marker = if ambiguous.len() == 1 { "~" } else { "@" }
+    let out: Vec<str> = []
+    let i: u64 = 0
+    for token in tokens {
+        if ambiguous.contains(token) {
+            let prefix = if i > 0 && i + 1 < tokens.len() && tokens[i-1] == tokens[i+1] { "@" } else { marker }
+            let value = prefix.clone(); value.push(token); out.push(move value)
+        } else { out.push(token.clone()) }
+        i = i + 1
+    }
+    out
+}
+
+pub struct RawRow { name: str, folder: str, description: str, aliases: str, body: Vec<u8>, model_invocable: bool }
+pub struct Snapshot { rows: Vec<RawRow>, search_index: SearchIndex, rosetta_index: Option<RosettaIndex>, sort_keys: Vec<Vec<u8>> }
+priv fn put_weight(mut tokens: Map<str, f64>, word: str, weight: f64) {
+    tokens.insert(word.clone(), weight)
+}
+priv fn joined_name(name: str) -> str needs { Unicode } fails { std.Malformed } {
+    let normalized = transform(transform(name, 0)?, 1)?
+    let halves = normalized.split("-")
+    if halves.len() != 2 { return "" }
+    for half in halves {
+        let count: u64 = 0
+        for c in half.chars() { if Unicode.letter(c) == 0 { return "" }; count = count + 1 }
+        if count < 5 { return "" }
+    }
+    let out = halves[0].clone(); out.push(halves[1]); out
+}
+priv fn make_tokens(row: RawRow) -> Vec<WeightedToken> needs { Unicode } fails { std.Malformed } {
+    let tokens: Map<str, f64> = Map.new()
+    let texts: Vec<str> = [row.name.clone(), row.folder.clone(), row.description.clone(), row.aliases.clone()]
+    let weights: Vec<f64> = [4.0, 2.0, 1.0, 1.0]
+    let k: u64 = 0
+    for text in texts {
+        let seen: Vec<str> = []
+        for word in js_words(text)? {
+            if !seen.contains(word) {
+                let prev = tokens.lookup(word) ?? 0.0
+                put_weight(mut tokens, word, prev + weights[k])
+                seen.push(word.clone())
+            }
+        }
+        k = k + 1
+    }
+    let original: Vec<str> = []
+    for key in tokens.keys_view() { original.push(key.clone()) }
+    let combined = row.name.clone(); combined.push(" "); combined.push(row.description)
+    for term in acronyms(combined) {
+        if noise(term) { let marked = "@"; marked.push(term); put_weight(mut tokens, marked, 0.1) }
+    }
+    let name_folder = row.name.clone(); name_folder.push(" "); name_folder.push(row.folder)
+    for term in js_words(name_folder)? {
+        if noise(term) { let marked = "@"; marked.push(term); put_weight(mut tokens, marked, 0.2) }
+    }
+    for word in original {
+        if noise(word) {
+            let alternate = "@"; alternate.push(word)
+            let marked = "~"; marked.push(word)
+            put_weight(mut tokens, marked, tokens.lookup(alternate) ?? 0.05)
+        }
+        if utf16_len(word) < 5 { continue }
+        let is_latin = true
+        let non_ascii = false
+        for c in word.chars() {
+            if Unicode.latin(c) == 0 { is_latin = false }
+            if c < 97 || c > 122 { non_ascii = true }
+        }
+        if !is_latin || !non_ascii { continue }
+        let decomposed = transform(word, 3)?
+        let folded = ""
+        for c in decomposed.chars() { if Unicode.mark(c) == 0 { folded.push(std.text.from_scalar(c)) } }
+        if word != folded && !tokens.contains(folded) { put_weight(mut tokens, folded, 0.25) }
+    }
+    let out: Vec<WeightedToken> = []
+    for word in tokens.keys_view() { out.push(WeightedToken {word: word.clone(), weight: tokens.lookup(word) ?? 0.0}) }
+    out
+}
+priv fn key_compare(a: Vec<u8>, b: Vec<u8>) -> std.Ordering {
+    let i:u64=0
+    while i<a.len() && i<b.len() {
+        if a[i]<b[i] {return std.Ordering.Less}
+        if a[i]>b[i] {return std.Ordering.Greater}
+        i=i+1
+    }
+    if a.len()<b.len() {std.Ordering.Less} else if a.len()>b.len() {std.Ordering.Greater} else {std.Ordering.Equal}
+}
+priv fn sort_key(collator: u64, text: str) -> Vec<u8> needs { Unicode } fails { std.Malformed } {
+    let input=std.bytes.of_str(text);let empty:Vec<u8>=[]
+    let n=Unicode.sort_key(collator,input.view_of(),mut empty.items.slice_mut(0,0))
+    if n<=0 {fail std.Malformed {at:0}}
+    let out:Vec<u8>=Vec.filled(n.to_u64(),0u8)
+    let written=Unicode.sort_key(collator,input.view_of(),mut out.items.slice_mut(0,out.len()))
+    if written!=n {fail std.Malformed {at:0}}
+    out
+}
+priv fn create_snapshot(move rows: Vec<RawRow>, multilingual: bool) -> Snapshot needs { Unicode } fails { std.Malformed } {
+    let collator=Unicode.collator_open()
+    if collator==0 {fail std.Malformed {at:0}}
+    defer Unicode.collator_close(collator)
+    let sort_keys:Vec<Vec<u8>>=[]
+    let order:Vec<u64>=[]
+    let i:u64=0
+    for row in rows {sort_keys.push(sort_key(collator,row.name)?);order.push(i);i=i+1}
+    order.sort_by(|a:u64,b:u64| {
+        let c=key_compare(sort_keys[a],sort_keys[b])
+        if c==std.Ordering.Equal {a.cmp(b)} else {c}
+    })
+    let ties:Vec<u64>=Vec.filled(rows.len(),0)
+    let rank:u64=0
+    for position in order {ties[position]=rank;rank=rank+1}
+    let search_entries: Vec<SearchEntry> = []
+    let rosetta_entries: Vec<RosettaRow> = []
+    i=0
+    for row in rows {
+        search_entries.push(SearchEntry {tokens: make_tokens(row)?, tie: ties[i], joined: joined_name(row.name)?})
+        if multilingual {
+            if row.model_invocable {
+                let bytes = row.body
+                let len = if bytes.len() < 8192 { bytes.len() } else { 8192 }
+                let body = std.text.from_utf8_lossy(bytes.view_of()[..len])
+                rosetta_entries.push(RosettaRow {name: row.name.clone(), description: transform(row.description, 1)?, aliases: row.aliases.clone(), body: transform(body, 1)?})
+            } else {
+                rosetta_entries.push(RosettaRow {name: "", description: "", aliases: "", body: ""})
+            }
+        }
+        i=i+1
+    }
+    let ros: Option<RosettaIndex> = if multilingual {.Some(build_rosetta(rosetta_entries)?)} else {.None}
+    Snapshot {rows: move rows, search_index: build_search(move search_entries), rosetta_index: move ros, sort_keys:move sort_keys}
+}
+pub fn build_snapshot(move rows: Vec<RawRow>) -> Snapshot needs { Unicode } fails { std.Malformed } {create_snapshot(move rows,true)?}
+pub fn build_search_only(move rows: Vec<RawRow>) -> Snapshot needs { Unicode } fails { std.Malformed } {create_snapshot(move rows,false)?}
+
+test "standard snapshot does not contain multilingual index" {
+    provide { Unicode } {
+        let rows: Vec<RawRow> = [RawRow {name:"file",folder:"file",description:"Find a file",aliases:"",body:[],model_invocable:true}]
+        let snapshot=build_search_only(move rows)?
+        let visible:Vec<Visible>=[Visible {index:0,usage:0.0}]
+        let found=rank_search(snapshot,"file",visible,false,true)?
+        assert found.len()==1 && found[0].index==0
+        let requested=try discover(snapshot,"file",visible,true)
+        assert requested.is_err()
+    }
+}
