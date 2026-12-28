@@ -1,0 +1,104 @@
+namespace comb
+priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 needs {std.sys.Fs,std.sys.Clock,std.os.Libc,Local,Http,std.sys.Stdio,std.tasks.Tasks,comb.db.Sqlite,comb.db.Collation,comb.rank.Unicode,comb.vault.Os,comb.manifest.Yaml,comb.rank.AdvicePrimitives} fails {std.sys.IoError} {
+    if owner {
+        if Local.owner(root)!=1 {return invalid_flag("private_registry_required")?}
+    } else if !test_root(root) {return 3}
+    let state=State {routing:Routing {waiting:Map.new()},journal:journal(root,config.observe),config:config.clone(),rules:rules()}
+    let assigned=Http.start(port)
+    if assigned<1 {
+        std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"unavailable\",\"reason\":\"gateway_operation_failed\",\"cause\":\"unexpected_error\"}\n")?
+        return 1
+    }
+    std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"listening\",\"reason\":\"gateway_started\",\"url\":\"http://127.0.0.1:$assigned/mcp\",\"port\":$assigned}\n")?
+    let exit=0u8
+    scope {
+    let jobs:std.sync.Channel<RankJob>=std.sync.Channel.new(1)
+    let results:std.sync.Channel<RankResult>=std.sync.Channel.new(1)
+    let worker=fork {rank_worker(jobs,results)}
+    let monitors=Vec.new_linear<watch.Watch>()
+    let roots:Vec<str>=[]
+    let pending:Vec<Enrollment>=[]
+    for j in 0..128 {pending.push(Enrollment {})}
+    while true {
+        let next=state.journal.maintenance
+        let base_wait=if next==0 {250} else {journal_wait(next,Local.mono())}
+        let wait=if state.rank_jobs.active!=0 {std.num.min<i32>(base_wait,5)} else {base_wait}
+        let event=Http.event(wait)
+        if event<0 {if event == -2 {exit=5}; break}
+        maintain_journal(mut state.journal)
+        if event==0 {finish_rank(mut state,root,results);schedule_rank(mut state,jobs);continue}
+        if watching && (event%256==2 || event%256==9) {observe_changes(mut monitors,mut roots,mut state.snapshots)}
+        let i=(event/256)%128
+        let k=i.to_u64()
+        match event%256 {
+            1 => {pending[k]=admission(i,root)},
+            2 => {send(i,dispatch(i,root,pending[k],mut state))},
+            9 => {send(i,resume_request(mut state,root,i,event/65536))},
+            3 | 4 => {cancel_rank(mut state,i);let _=state.routing.waiting.remove(k);finish(mut state.journal,k,event%256==3);pending[k]=Enrollment {}; Http.release(i)},
+            5 => send(i,deny(413,"body_too_large")),
+            _ => send(i,deny(400,"invalid_request")),
+        }
+        if watching && event%256==2 {bind_roots(mut monitors,mut roots,state.snapshots)}
+        finish_rank(mut state,root,results)
+        schedule_rank(mut state,jobs)
+    }
+    Vec.drain_with(move monitors,{move handle => watch.Watch.close(move handle)})
+    comb.db.Sqlite.rank_cancel(1)
+    std.sync.Channel.close(jobs)
+    std.tasks.Task.join_ok(move worker)
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move results)
+    }
+    Http.stop()
+    for i in 0..128 {finish(mut state.journal,i,false)}
+    drain_open(mut state.journal)
+    if state.journal.db.is_open() {comb.db.close(mut state.journal.db) catch {std.Malformed {..} => {exit=6}}}
+    exit
+}
+priv fn arg(i:u64) -> str needs {std.sys.Env} {std.sys.Env.arg(i) ?? ""}
+priv fn invalid_flag(why:str) -> u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
+    std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"invalid_request\",\"reason\":${q(why)}}\n")?
+    1
+}
+priv fn listen_port(raw:str) -> i32 {
+    let v=std.text.ascii_lower_str(std.text.trim(raw))
+    if v=="" {return 0}
+    let base:i32=if v.starts_with("0x") {16} else if v.starts_with("0o") {8} else if v.starts_with("0b") {2} else {10}
+    if base==10 {
+        let n=std.num.parse_f64(v) ?? -1.0
+        if !std.f64.is_finite(n) || n<0.0 || n>65535.0 || n!=n.floor() {return -1}
+        return n.to_i64().to_i32()
+    }
+    if v.len()==2 {return -1}
+    let port=0i32
+    for i in 2..v.len() {
+        let c=v.byte(i).to_i32()
+        let digit=if c>=48 && c<=57 {c-48} else if c>=97 && c<=102 {c-87} else {return -1}
+        if digit>=base {return -1}
+        port=port*base+digit
+        if port>65535 {return -1}
+    }
+    port
+}
+pub fn main() -> u8 needs {std.sys.Env,std.sys.Stdio} fails {std.sys.IoError} {
+    if arg(0)!="v2" || arg(1)!="gateway" || arg(2)!="serve" {return 2}
+    let dir=""
+    let port=0i32
+    let flags:Vec<str>=[]
+    let i=3u64
+    while std.sys.Env.arg(i) is .Some(k) {
+        if flags.contains(k) {return invalid_flag("duplicate_flag")?}
+        flags.push(k.clone())
+        i+=1
+        if k=="--json" || k=="--owner-vault" {continue}
+        if k=="--apply" {return invalid_flag("invalid_arguments")?}
+        if k!="--gateway-dir" && k!="--port" {return invalid_flag("unsupported_flag")?}
+        let value=arg(i)
+        if value=="" || value.starts_with("--") {return invalid_flag("missing_value")?}
+        if k=="--gateway-dir" {dir=value} else {port=listen_port(value)}
+        i+=1
+    }
+    if !flags.contains("--json") || dir=="" {return invalid_flag("gateway_dir_and_json_required")?}
+    if port<0 {return invalid_flag("invalid_port")?}
+    provide {std.sys.Host,std.os.Libc,std.tasks.PoolTasks,Local,Http,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.rank.Unicode,comb.manifest.Yaml,comb.rank.AdvicePrimitives} {run(dir,port,settings(),env("THEHIVECOMB_WATCH")!="0",flags.contains("--owner-vault"))?}
+}

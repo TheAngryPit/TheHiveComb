@@ -1,0 +1,35 @@
+namespace comb
+priv struct Meter {
+    attempts:i64=0
+    failed:i64=0
+    input:i64=0
+    output:i64=0
+    input_responses:i64=0
+    output_responses:i64=0
+}
+priv fn count_answer(mut meter:Meter,ans:ProviderAnswer) {
+    meter.attempts+=1
+    if !ans.successful {meter.failed+=1}
+    let input=number_or_unknown(js(ans.usage,"input_tokens"))
+    let output=number_or_unknown(js(ans.usage,"output_tokens"))
+    if input>=0 && meter.input+input<=9007199254740991 {meter.input+=input;meter.input_responses+=1}
+    if output>=0 && meter.output+output<=9007199254740991 {meter.output+=output;meter.output_responses+=1}
+}
+priv fn bit(v:bool) -> i64 {if v {1} else {0}}
+priv fn number_or_unknown(v:std.json.Value) -> i64 {
+    let n=v.as_f64() ?? -1.0
+    if n<0.0 || n>9007199254740991.0 || n.floor()!=n {return -1}
+    n.to_i64()
+}
+priv fn measured(mut j:Journal,r:Request,stage:str,outcome:str,m:Meter,logical:i64,cache:i64,suppressed:i64,scored:bool,timeout:bool) needs {Local,comb.db.Sqlite} {
+    if !j.observe {return}
+    let host=match r.h.host {"claude" | "codex" | "openclaw" => r.h.host.clone(),_ => "other"}
+    let native=stage=="native"
+    let calls=if logical<0 && !native {m.attempts} else {logical}
+    let counters:Vec<i64>=[calls,if native {-1i64} else {m.attempts},if native {-1i64} else {m.failed},
+        if native || m.input_responses!=m.attempts {-1i64} else {m.input},
+        if native || m.output_responses!=m.attempts {-1i64} else {m.output},
+        cache,suppressed,bit(scored),bit(timeout),m.input,m.input_responses,m.output,m.output_responses]
+    let event=comb.db.Measurement {host,stage:stage.clone(),outcome:outcome.clone(),counters}
+    record(mut j,.Measurement {item:event})
+}

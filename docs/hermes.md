@@ -2,14 +2,14 @@
 
 Keep your Hermes skills and shortcuts. Give Hermes access to one more procedure through a local vault. The first test uses a new profile, one sample skill and a temporary gateway. It leaves your usual profile alone. You can check the connection without a model login or a Jev key.
 
-Already connected? [Update in place](upgrade.md). For an existing vault, use the [regular Hermes installer](https://github.com/TheAngryPit/TheHiveComb/blob/v0.1.0-beta.7/docs/install.md#hermes-vault-only) instead of creating a second enrollment.
+Already connected? [Update in place](upgrade.md). For an existing vault, use the [regular Hermes installer](https://github.com/TheAngryPit/TheHiveComb/blob/v0.1.0-beta.8/docs/install.md#hermes-vault-only) instead of creating a second enrollment.
 
 ## 1. Check your tools
 
 Install the Hermes CLI separately. Use an ordinary account on macOS Apple silicon or Linux x86_64. Choose one Comb installation.
 
 - **Homebrew**. Run `brew install theangrypit/tap/thehivecomb`. Set `COMB=thehivecomb` and `BUNDLE="$(brew --prefix theangrypit/tap/thehivecomb)/libexec"`.
-- **[Signed release](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.7)**. [Verify the archive](upgrade.md#verify-a-signed-archive), extract it and enter its `thehivecomb` directory. Set `BUNDLE="$PWD"` and `COMB="$BUNDLE/bin/thehivecomb"`. A [built source checkout](https://github.com/TheAngryPit/TheHiveComb/blob/v0.1.0-beta.7/docs/install.md#1-get-the-code-and-build) works the same way.
+- **[Signed release](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.8)**. [Verify the archive](upgrade.md#verify-a-signed-archive), extract it and enter its `thehivecomb` directory. Set `BUNDLE="$PWD"` and `COMB="$BUNDLE/bin/thehivecomb"`. A [built source checkout](https://github.com/TheAngryPit/TheHiveComb/blob/v0.1.0-beta.8/docs/install.md#1-get-the-code-and-build) works the same way.
 
 Use a fresh terminal. Keep it open for the entire test. Run these checks first.
 
@@ -19,7 +19,7 @@ HERMES_BIN=$(command -v hermes)
 "$COMB" --version
 ```
 
-Check that `HERMES_BIN` is an absolute path and Comb prints `0.1.0-beta.7`. The archive and source routes need Node.js 26.15.1 or a newer 26.x patch. If a channel still offers the previous version, use the matching signed archive or wait.
+Check that `HERMES_BIN` is an absolute path and Comb prints `0.1.0-beta.8`. The archive and source routes need Node.js 26.15.1 or a newer 26.x patch. If a channel still offers the previous version, use the matching signed archive or wait.
 
 ## 2. Start a private trial
 

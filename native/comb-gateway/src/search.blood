@@ -1,0 +1,184 @@
+namespace comb.rank
+
+pub struct WeightedToken { word: str, weight: f64 }
+pub struct SearchEntry { tokens: Vec<WeightedToken>, tie: u64, joined: str }
+pub struct SearchIndex { entries: Vec<SearchEntry>, documents: Map<str, f64>, total: f64 }
+pub struct Visible { index: u64, usage: f64 }
+pub struct Scored { index: u64, score: f64 }
+priv struct PreparedWord { word: str, idf: f64, prefix: bool, parts: Vec<str> }
+
+pub fn build_search(move entries: Vec<SearchEntry>) -> SearchIndex {
+    let documents: Map<str, f64> = Map.new()
+    for entry in entries {
+        for token in entry.tokens {
+            let count = documents.lookup(token.word) ?? 0.0
+            documents.insert(token.word.clone(), count + 1.0)
+        }
+    }
+    let total = if entries.len() > 0 { entries.len().to_f64() } else { 1.0 }
+    SearchIndex { entries: move entries, documents: move documents, total: total }
+}
+
+priv fn utf16_len(word: str) -> u64 {
+    let n: u64 = 0
+    for c in word.chars() { n = n + if c > 65535 { 2 } else { 1 } }
+    n
+}
+priv fn is_action(word: str) -> bool { word == "diagnose" || word == "analyse" || word == "behebung" }
+priv fn software(word: str) -> bool {
+    word == "bug" || word == "bugs" || word == "app" || word == "software" || word == "debugging" || word == "troubleshooting"
+}
+priv fn parts(word: str, documents: Map<str, f64>) -> Vec<str> needs { Unicode } {
+    let out: Vec<str> = []
+    if word.len() < 8 || word.len() > 96 { return out }
+    let count: u64 = 0
+    for c in word.chars() {
+        if Unicode.alpha(c) == 0 { return out }
+        count = count + 1
+    }
+    if word.ends_with("ung") {
+        let prefix = std.text.from_utf8_lossy(word[..word.len()-3])
+        prefix.push("en")
+        if !is_action(prefix) && documents.contains(prefix) { out.push(move prefix) }
+    }
+    let offset: u64 = 0
+    let n: u64 = 0
+    for c in word.chars() {
+        if n >= 5 && count - n >= 5 {
+            if n >= 7 {
+                let left = std.text.from_utf8_lossy(word[..offset])
+                if !is_action(left) && documents.contains(left) { out.push(move left) }
+            }
+            if count - n >= 7 {
+                let right = std.text.from_utf8_lossy(word[offset..word.len()])
+                if !is_action(right) && documents.contains(right) { out.push(move right) }
+            }
+        }
+        offset = offset + std.text.from_scalar(c).len()
+        n = n + 1
+    }
+    out
+}
+priv fn stem_for_action(word: str) -> str needs { Unicode } {
+    for suffix in ["diagnose", "analyse", "behebung"] {
+        if word.ends_with(suffix) {
+            let root = std.text.from_utf8_lossy(word[..word.len()-suffix.len()])
+            let n: u64 = 0
+            for c in root.chars() {
+                if Unicode.alpha(c) == 0 { return "" }
+                n = n + 1
+            }
+            if n == 6 { return root }
+        }
+    }
+    ""
+}
+priv fn supports(entry: SearchEntry, words: Vec<str>) -> bool needs { Unicode } {
+    let allowed = words.len() == 1
+    if !allowed {
+        for token in entry.tokens {
+            if token.weight != 0.0 && software(token.word) { allowed = true }
+        }
+    }
+    if !allowed { return false }
+    for word in words {
+        let stem = stem_for_action(word)
+        if stem == "" { continue }
+        let exact = false
+        let extended = false
+        for token in entry.tokens {
+            if token.weight != 0.0 {
+                if token.word == stem { exact = true }
+                if token.word != word && token.word.len() > stem.len() && token.word.starts_with(stem) { extended = true }
+            }
+        }
+        if exact && extended { return true }
+    }
+    false
+}
+
+pub fn search(index: SearchIndex, words: Vec<str>, visible: Vec<Visible>, scope_statistics: bool) -> Vec<Scored> needs { Unicode } {
+    let scoped: Map<str, f64> = Map.new()
+    let use_scope = scope_statistics && visible.len() != index.entries.len()
+    if use_scope {
+        for row in visible {
+            let entry = index.entries[row.index]
+            for token in entry.tokens {
+                let count = scoped.lookup(token.word) ?? 0.0
+                scoped.insert(token.word.clone(), count + 1.0)
+            }
+        }
+    }
+    let total = if use_scope { visible.len().to_f64() } else { index.total }
+    let prepared:Vec<PreparedWord>=[]
+    for word in words {
+        let df = if use_scope { scoped.lookup(word) ?? 0.0 } else { index.documents.lookup(word) ?? 0.0 }
+        let forms = if use_scope { parts(word,scoped) } else { parts(word,index.documents) }
+        prepared.push(PreparedWord {word:word.clone(),idf:(1.0+total/(1.0+df)).ln(),prefix:utf16_len(word)>=3,parts:move forms})
+    }
+    let scored: Vec<Scored> = []
+    let direct = false
+    let partial = false
+    for row in visible {
+        let entry = index.entries[row.index]
+        let score = 0.0
+        for query in prepared {
+            let word=query.word
+            let idf=query.idf
+            let exact = false
+            for token in entry.tokens {
+                if token.word == word && token.weight != 0.0 {
+                    score = score + token.weight * idf
+                    if !token.word.starts_with("~") && !token.word.starts_with("@") { direct = true }
+                    exact = true
+                    break
+                }
+            }
+            if exact { continue }
+            let prefixed = false
+            if query.prefix {
+                for token in entry.tokens {
+                    if token.word.starts_with(word) {
+                        score = score + token.weight * idf * 0.4
+                        if token.weight != 0.0 && !token.word.starts_with("~") && !token.word.starts_with("@") { direct = true }
+                        prefixed = true
+                        break
+                    }
+                }
+            }
+            if prefixed { continue }
+            let found = false
+            for token in entry.tokens { if query.parts.contains(token.word) { found = true; break } }
+            if found { score = score + idf * 0.25; partial = true }
+        }
+        if score > 0.0 {
+            if row.usage > 0.0 { score = score * (1.0 + 0.15 * (row.usage / (row.usage + 3.0))) }
+            scored.push(Scored { index: row.index, score: score })
+        }
+    }
+    let recovered: Vec<Scored> = []
+    if !direct {
+        for row in visible {
+            let entry = index.entries[row.index]
+            if entry.joined != "" && words.contains(entry.joined) { recovered.push(Scored { index: row.index, score: 0.25 }) }
+        }
+    }
+    if !direct && !partial && recovered.is_empty() {
+        let allowed = words.len() == 1
+        if !allowed { for word in words { if software(word) { allowed = true } } }
+        if allowed {
+            for row in visible {
+                if supports(index.entries[row.index], words) { recovered.push(Scored { index: row.index, score: 0.25 }) }
+            }
+        }
+    }
+    if !recovered.is_empty() { scored = move recovered }
+    for item in scored { if std.f64.is_nan(item.score) { return scored } }
+    scored.sort_by(|a:Scored,b:Scored| {
+        if a.score>b.score {std.Ordering.Less} else if a.score<b.score {std.Ordering.Greater}
+        else if index.entries[a.index].tie<index.entries[b.index].tie {std.Ordering.Less}
+        else if index.entries[a.index].tie>index.entries[b.index].tie {std.Ordering.Greater}
+        else {std.Ordering.Equal}
+    })
+    scored
+}

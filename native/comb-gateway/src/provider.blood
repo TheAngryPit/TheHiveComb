@@ -1,0 +1,152 @@
+namespace comb
+priv struct Provider {
+    model:str=""
+    url:str=""
+    key_file:str=""
+    enabled:bool=false
+    error:str=""
+    fingerprint:str=""
+    compact:bool=false
+    progressive:bool=false
+    portuguese:bool=false
+    shortlist:bool=false
+    reuse:bool=false
+    codex:bool=false
+    predict_model:str=""
+    predict_url:str=""
+    predict_key_file:str=""
+}
+priv fn provider_endpoint(text:str,predict:bool) -> str {
+    let v=text.clone()
+    while v.ends_with("/") {v=v[..v.len()-1].clone()}
+    let local=std.text.strip_prefix(v,"http://127.0.0.1:") ?? (std.text.strip_prefix(v,"http://localhost:") ?? "")
+    let port=before(local,"/")
+    if port=="" || port.len()>5 {return ""}
+    for b in port.chars() {if b<48 || b>57 {return ""}}
+    let n=std.num.parse_i32(port) ?? 0
+    if n<=0 || n>65535 || !predict && local!=port {return ""}
+    for c in local.chars() {if c<33 || c>126 || c==92 || c==35 || c==63 {return ""}}
+    "http://127.0.0.1:$local"
+}
+priv fn model_id(name:str,predict:bool) -> bool {
+    if name.len()==0 || name.len()>200 || !predict && name.len()>100 {return false}
+    for i in 0..name.len() {
+        let c=name.byte(i)
+        if !(name_char(c) || c>=65 && c<=90 || c==45 || c==46 || c==95 || predict && (c==58 || c==47 || c==64)) {return false}
+    }
+    true
+}
+priv fn provider(dir:str,stage:str) -> Provider needs {Local} {
+    let raw=private_text(dir,"","$stage.json",65536)
+    if raw=="" {return Provider {}}
+    if raw=="!" {return Provider {error:"${stage}_config_unreadable"}}
+    let data=decode(raw)
+    let invalid=Provider {error:"${stage}_config_invalid"}
+    if !data.is_object() || (js(data,"provider").as_str() ?? "typesafe")!="typesafe" {return invalid}
+    let base=if !has(data,"base_url") {"https://api.typesafe.ai"} else {get(data,"base_url")}
+    let url=if Local.hosted()==1 && (base=="https://api.typesafe.ai" || base=="https://api.typesafe.ai/") {"https://api.typesafe.ai"} else {provider_endpoint(base,false)}
+    let file=get(data,"key_file")
+    if !std.text.starts_with(file,"/") || url=="" {return invalid}
+    let model=get(data,"model")
+    if !model_id(model,false) {model="jev-latest"}
+    let config=Provider {model,url:"$url/v1/systemone",key_file:file,enabled:true,fingerprint:digest(raw)}
+    if stage=="preload" {
+        for key in ["compact","codex","reuse","progressive","portuguese","shortlist"] {
+            if has(data,key) && !flag(data,key) {return invalid}
+        }
+        config.codex=flag(data,"codex")
+        config.compact=flag(data,"compact")
+        config.progressive=flag(data,"progressive")
+        config.portuguese=flag(data,"portuguese")
+        config.shortlist=flag(data,"shortlist")
+        config.reuse=flag(data,"reuse")
+    } else if has(data,"predict") {
+        let p=js(data,"predict")
+        let endpoint=provider_endpoint(get(p,"base_url"),true)
+        let key=get(p,"key_file")
+        let tag=get(p,"model")
+        if endpoint=="" || !model_id(tag,true) || has(p,"key_file") && !std.text.starts_with(key,"/") {return invalid}
+        config.predict_model=tag
+        config.predict_url="$endpoint/chat/completions"
+        config.predict_key_file=key
+    }
+    config
+}
+priv fn read_key(dir:str,path:str) -> (str,str) needs {Local} {
+    let failure=("","hint_key_unreadable")
+    let name=std.text.strip_prefix(path,"$dir/") ?? ""
+    if name=="" || name.contains("/") {return failure}
+    let buf=[0u8;4096]
+    let n=Local.read(dir,"",name,mut buf)
+    if n == -4 {return ("","hint_key_not_private")}
+    if n<=0 {return failure}
+    let key=std.text.trim(std.bytes.to_str(buf[..n.to_u64()]) ?? "")
+    if key=="" {return failure}
+    for c in key.chars() {if c<=32 || c>126 {return failure}}
+    (key,"")
+}
+priv struct ProviderAnswer {
+    error:str=""
+    response:bool=false
+    successful:bool=false
+    model:str=""
+    answers:std.json.Value=std.json.Value.Null
+    usage:std.json.Value=std.json.Value.Null
+    prediction:std.json.Value=std.json.Value.Null
+}
+priv fn answer_data(i:i32) -> std.json.Value needs {Http} {
+    let tmp=[0u8;1]
+    let n=Http.response(i,mut tmp[..0])
+    if n<=0 || n>1048576 {return std.json.Value.Null}
+    let len=n.to_u64()
+    let bytes=std.bytes.Bytes.with_capacity(len)
+    bytes.resize(len,0)
+    if Http.response(i,mut bytes.slice_mut(0,len))!=n {return std.json.Value.Null}
+    decode(std.bytes.Bytes.into_str_lossy(bytes))
+}
+priv fn response_from(i:i32,predict:bool) -> ProviderAnswer needs {Http} {
+    let status=Http.status(i)
+    let result=ProviderAnswer {response:status>=100}
+    if status<200 || status>299 {
+        result.error=match status {
+            -2 => "timed_out",
+            401 | 403 => "credentials_refused",
+            _ if status<0 || status>=300 && status<400 => "unreachable",
+            _ => "http_$status"
+        }
+        return result
+    }
+    let data=answer_data(i)
+    if predict {
+        let first=js(data,"choices").at(0) ?? std.json.Value.Null
+        let text=get(js(first,"message"),"content")
+        let start=0u64
+        let end=text.len()
+        while start<end && text.byte(start)!=123 {start+=1}
+        while end>start && text.byte(end-1)!=125 {end-=1}
+        result.prediction=decode(byte_text(text,start,end))
+        return result
+    }
+    let raw=js(data,"answers")
+    result.model=get(data,"model")
+    result.usage=js(data,"usage")
+    if !raw.is_object() {result.error="invalid_response";return result}
+    result.successful=true
+    let entries:Vec<str>=[]
+    if raw is .Object {keys,values} {
+        for k in 0..raw.len() {
+            let item=values.get(k)
+            let tag=get(item,"type")
+            let name=q(keys.get(k))
+            if tag=="noul" && js(item,"noul").is_number() {
+                entries.push("$name:{\"type\":\"boolean\",\"probabilityTrue\":${js(item,"noul").encode()}}")
+            } else if tag=="choice" && js(item,"choice").is_str() {
+                let p=js(item,"probabilities")
+                let probs=if p.is_object() {p.encode()} else {"{}"}
+                entries.push("$name:{\"type\":\"choice\",\"choice\":${q(get(item,"choice"))},\"probabilities\":$probs}")
+            }
+        }
+    }
+    result.answers=decode("{${std.text.join(entries,",")}}")
+    result
+}

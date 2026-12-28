@@ -96,7 +96,7 @@ test('the plugin registers exactly the tools its manifest declares, with guidanc
     assert.match(registration.promptGuidance, /vault_read/);
     assert.match(registration.promptGuidance, /next/);
     // not required by the schema: OpenClaw validates the whole object on each 'config set', so required keys could never be set one by one
-    assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['gatewayUrl', 'hint', 'hintLog', 'hintSource', 'preload', 'tokenFile', 'vaultRoot']);
+    assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['compactHistory', 'gatewayUrl', 'hint', 'hintLog', 'hintSource', 'inlinePreload', 'preload', 'tokenFile', 'vaultRoot']);
     assert.equal(manifest.configSchema.required, undefined);
   });
 });

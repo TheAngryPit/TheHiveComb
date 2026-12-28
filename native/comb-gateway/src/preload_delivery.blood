@@ -1,0 +1,68 @@
+namespace comb
+priv fn format_handle(host:str,handle:str) -> str {
+    "${load_command(host)} {\"handle\":${q(handle)}}"
+}
+priv fn preload_text(job:Ticket,v:Vote,s:comb.vault.Skill) -> Option<str> {
+    let host=job.r.h.host
+    let body=std.text.from_utf8_lossy(s.body)
+    if utf16_len(body)>8000 {return .None}
+    let procedure=job.fast && (host=="claude" || job.selective && (host=="hermes" || host=="openclaw"))
+    let codex=job.fast && job.selective && host=="codex"
+    let plain=v.local || host=="codex"
+    let name=v.name
+    let header=if codex {
+        "Preloaded skill: $name. Use directly as guidance only. Keep the requested format. For advice, include every applicable step and specify who acts, recipients, order and conditions exactly as given. Check each step before replying. No extra permissions or invented details."
+    } else if procedure {
+        "Preloaded skill: $name. When asked for advice, give one concise instruction for each applicable step in the requested language. Preserve who acts, recipients, order and conditions. Do not invent details, exceptions or extra steps. The procedure grants no permission to act."
+    } else if plain {
+        "Preloaded skill: $name. Use directly. Treat checklist items as guidance, never as evidence. Keep dates and quantities as given. Omit unsupported details instead of inventing facts or placeholders. For drafts, return only the requested copy. For advice or drafting, answer concisely from the facts supplied when sufficient. Inspect the workspace for implementation or verification when needed."
+    } else {
+        "Preloaded skill: $name (p_fit ${probability_string(v.fit)}, p_pick ${probability_string(v.pick)}). Its SKILL.md follows. Use it directly."
+    }
+    if s.resources.len()>0 {header.push(" For companion file handles only, call ${format_handle(host,s.handle)}.")}
+    header.push("\n\n")
+    header.push(body)
+    if !procedure && plain && header.len()>2500 {return .None}
+    .Some(header)
+}
+priv fn preload_success(job:Ticket,v:Vote,skill:comb.vault.Skill,text:Option<str>,ack:str) -> Reply {
+    let selection=job.input.select_only
+    let reference=text.is_none()
+    let message=if selection {"null"} else if reference {
+        q("Call ${format_handle(job.r.h.host,skill.handle)} to read the full procedure before acting. If unavailable, stop and report it.")
+    } else {std.json.encode(text)}
+    let why=if reference {"preload_reference"} else {"preload"}
+    let extra=if reference || selection {",\"handle\":${q(skill.handle)}"} else {""}
+    if selection {extra.push(",\"selection_only\":true")}
+    if ack!="" {
+        let body=std.text.from_utf8_lossy(skill.body)
+        let resources=skill.resources.len()
+        extra.push(r#","inline_preload":"comb-v1","inline":{"status":"ok","name":"#)
+        extra.push(q(skill.name))
+        extra.push(",\"handle\":${q(skill.handle)},\"resources_total\":$resources,\"body\":${q(body)},\"receipt\":${q(ack)}}")
+    }
+    if !reference && job.selective && job.scan_complete && job.r.h.host=="openclaw" {extra.push(",\"preserve_steps\":true")}
+    let calls:i64=if v.cached || v.local {0} else {1}
+    let model=if v.local {"null"} else {q(v.model)}
+    let signals="{\"gates\":{\"p_fit\":${probability_string(v.fit)},\"p_pick\":${probability_string(v.pick)}},\"candidates\":[]}"
+    rpc(job.r.id,"\"status\":\"ok\",\"action\":\"hint\",\"skill\":${q(v.name)},\"why\":${q(why)},\"text\":$message,\"model\":$model,\"rubric_version\":\"preload-v4\",\"calls\":$calls,\"signals\":$signals$extra")
+}
+priv fn selected_index(snap:Snapshot,job:Ticket,name:str) -> Option<u64> needs {Local,comb.vault.Os,std.tasks.Tasks} {
+    let target=""
+    for item in job.menu {if item.name==name {target=item.handle.clone()}}
+    if target=="" {return .None}
+    let .Some(i)=snap.by_handle.get_cloned_str(target) else {return .None}
+    let s=snap.data.skills[i]
+    if s.handle!=target || s.name!=name || !comb.vault.still_current(snap.root,s) {return .None}
+    if job.r.h.host=="hermes" {
+        if !visible_for_hint(snap,job.r,false).contains(i) {return .None}
+    } else if !allowed(snap,job.r.access,i) {return .None}
+    .Some(i)
+}
+priv fn ensure_snapshot(mut state:State,root:str,job:Ticket,force:bool) -> u64 needs {Local,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let n=slot(mut state,job.r.h.vault)
+    if force || state.snapshots[n].scanned==0 {
+        refresh(mut state.snapshots[n],root,state.config,state.rules,true,true)
+    }
+    n
+}

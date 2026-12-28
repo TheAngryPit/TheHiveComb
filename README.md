@@ -12,7 +12,7 @@ You have a skill that turns meeting notes into actions. It keeps deadlines and n
 
 A bigger library shouldn’t mean a bigger prompt on every turn. Discovery still costs context, and an agent can skip a search. The beta gives you a way to see what loaded and check whether it helped.
 
-**[Try the Hermes beta](docs/hermes.md)** · [What changed in beta.7](docs/beta-7.md) · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
+**[Try the Hermes beta](docs/hermes.md)** · [The Bloody Beta · optional Blood gateway](docs/blood.md) · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
 
 ## Get started
 
@@ -23,7 +23,7 @@ brew install theangrypit/tap/thehivecomb
 thehivecomb --version
 ```
 
-Look for `0.1.0-beta.7`. You can also [verify a signed download](docs/upgrade.md#verify-a-signed-archive) from [GitHub Releases](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.7) or [build from source](docs/install.md#1-get-the-code-and-build). **Already installed?** [Upgrade or roll back](docs/upgrade.md) with your existing vault and history. Check that the matching plugin is available before updating a ClawHub installation.
+Look for `0.1.0-beta.8`. You can also [verify a signed download](docs/upgrade.md#verify-a-signed-archive) from [GitHub Releases](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.8) or [build from source](docs/install.md#1-get-the-code-and-build). **Already installed?** [Upgrade or roll back](docs/upgrade.md) with your existing vault and history. Check that the matching plugin is available before updating a ClawHub installation.
 
 On macOS, [enter the installed directory](docs/install.md#use-a-prebuilt-gateway) before following commands that start with `./bin/`. Installing the gateway leaves your agents alone. Connect **one host** to a sample vault first. Use trusted skills and non-sensitive data. [Check what can reach a model provider](#privacy-and-optional-costs).
 

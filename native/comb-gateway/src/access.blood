@@ -1,0 +1,230 @@
+namespace comb
+priv struct Enrollment {
+    id:str=""
+    host:str=""
+    vault:str=""
+    hash:str=""
+    unreadable:bool=false
+}
+priv fn name_char(b:u8) -> bool {b>=97 && b<=122 || b>=48 && b<=57}
+priv fn valid_harness(id:str) -> bool {
+    let bytes:[u8]=id
+    let n=bytes.len()
+    if n<18 || n>49 || bytes[0]<97 || bytes[0]>122 || bytes[n-17]!=45 {return false}
+    for i in 0..n-17 {if !name_char(bytes[i]) && bytes[i]!=45 {return false}}
+    hex(bytes[n-16..])
+}
+priv fn test_root(dir:str) -> bool needs {Local} {
+    let buf=[0u8;32]
+    let n=Local.read(dir,"",".comb-native-test",mut buf)
+    n==10 && (std.bytes.to_str(buf[..10]) ?? "")=="synthetic\n"
+}
+priv fn enrollment(dir:str,hash:str) -> Enrollment needs {Local} {
+    if hash.len()!=64 {return Enrollment {}}
+    let buf=[0u8;16384]
+    let n=Local.read(dir,"harnesses","$hash.json",mut buf)
+    if n<=0 {return Enrollment {unreadable:n != -2}}
+    let row=decode(std.bytes.to_str(buf[..n.to_u64()]) ?? "")
+    if get(row,"mode")=="governed" || !has(row,"mode") && has(row,"config_path") {return Enrollment {}}
+    let id=get(row,"id")
+    let host=get(row,"host")
+    let vault=get(row,"vault_root")
+    if get(row,"schema_version")!="theangryskills.gateway-harness.v1" ||
+        get(row,"mode")!="owner_vault" || get(row,"token_sha256")!=hash ||
+        !js(row,"created_at").is_number() || id.len()==0 || host.len()==0 ||
+        Local.sibling(dir,vault)!=1 {return Enrollment {unreadable:true}}
+    Enrollment {id,host,vault,hash:hash.clone()}
+}
+priv fn unchanged(a:Enrollment,b:Enrollment) -> bool {
+    b.id!="" && b.id==a.id && b.host==a.host && b.vault==a.vault && b.hash==a.hash
+}
+priv struct Names {
+    list:Vec<str>=[]
+    positions:Option<Map<str,u64>> = .None
+}
+priv fn index_names(mut names:Names,many:bool) {
+    if !many || names.list.len()<32 {return}
+    let positions:Map<str,u64>=Map.new()
+    for i in 0..names.list.len() {positions.insert(names.list[i].clone(),i)}
+    names.positions=.Some(positions)
+}
+priv fn position(names:Names,key:str) -> Option<u64> {
+    if names.positions is .Some(positions) {return positions.get_cloned_str(key)}
+    for i in 0..names.list.len() {if names.list[i]==key {return .Some(i)}}
+    .None
+}
+priv struct Permission {
+    agent:str=""
+    restricted:bool=false
+    valid:bool=true
+    scope:str=""
+    scoped:bool=false
+    folders:Names=Names {}
+    categories:Vec<str>=[]
+    only:Names=Names {}
+    excluded:Names=Names {}
+    identities:Vec<str>=[]
+    limited:bool=false
+    model:bool=false
+    user:bool=false
+}
+priv struct VisibilityRow {key:str,index:u64}
+priv struct VisibilityIndex {rows:Vec<VisibilityRow>,count:u64}
+priv fn visibility_index(data:comb.vault.Scan) -> VisibilityIndex {
+    let rows:Vec<VisibilityRow>=[]
+    for i in 0..data.skills.len() {
+        let skill=data.skills[i]
+        rows.push(VisibilityRow {key:skill.name.clone(),index:i})
+        if skill.name!=skill.folder {rows.push(VisibilityRow {key:skill.folder.clone(),index:i})}
+    }
+    rows.sort_by(|a:VisibilityRow,b:VisibilityRow| a.key.cmp(b.key))
+    VisibilityIndex {rows,count:data.skills.len()}
+}
+priv fn matching_bits(index:VisibilityIndex,names:Vec<str>) -> Vec<u64> {
+    let words=Vec.filled<u64>((index.count+63)/64,0)
+    for name in names {
+        let low=0u64
+        let high=index.rows.len()
+        while low<high {
+            let mid=low+(high-low)/2
+            if index.rows[mid].key<name {low=mid+1} else {high=mid}
+        }
+        while low<index.rows.len() && index.rows[low].key==name {
+            let i=index.rows[low].index
+            words[i/64]=words[i/64] | (1u64<<(i%64))
+            low+=1
+        }
+    }
+    words
+}
+test "visibility bitmap matches live permission decisions" {
+    let sample=comb.vault.Skill {
+        handle:"h",folder:"folder",aliases:[],dir:"a",hash:"aa",name:"duplicate",description:"Example",
+        kind:.None,model_invocable:true,user_invocable:true,stamp:[],body:[97u8],resources:[],resources_complete:true
+    }
+    let skills:Vec<comb.vault.Skill>=[]
+    let extra:Vec<Entry>=[]
+    for i in 0..130u64 {
+        let skill=sample.clone()
+        skill.folder="folder$i"
+        if i%3!=0 {skill.name="name$i"}
+        if i%5==0 {skill.model_invocable=false}
+        if i%7==0 {skill.user_invocable=false}
+        skills.push(move skill)
+        let cat=if i%2==0 {"even"} else {"odd"}
+        extra.push(Entry {category:Category {name:cat},lower_name:"",lower_folder:"",aliases:[]})
+    }
+    let data=comb.vault.Scan {complete:true,skills}
+    let snap=Snapshot {root:"test",data,extra,by_handle:Map.new(),branches:comb.rank.empty_branches()}
+    let p=Permission {limited:true,restricted:true}
+    p.only.list=["duplicate","folder64","name129","missing"]
+    p.excluded.list=["folder3"]
+    let baseline=visible(snap,p)
+    snap.visibility=.Some(visibility_index(snap.data))
+    assert visible(snap,p)==baseline
+    p.model=true
+    assert visible(snap,p)==visible(Snapshot {visibility:.None,..snap.clone()},p)
+    p.user=true
+    assert visible(snap,p)==visible(Snapshot {visibility:.None,..snap.clone()},p)
+    p.scoped=true
+    p.categories=["even"]
+    assert visible(snap,p)==visible(Snapshot {visibility:.None,..snap.clone()},p)
+    p.folders.list=["folder129"]
+    assert visible(snap,p)==visible(Snapshot {visibility:.None,..snap.clone()},p)
+    p.valid=false
+    assert visible(snap,p).len()==0
+    p.valid=true
+    p.only.list=[]
+    assert visible(snap,p).len()==0
+}
+priv fn private_text(dir:str,sub:str,file:str,limit:u64) -> str needs {Local} {
+    let small=[0u8;4096]
+    let n=Local.read(dir,sub,file,mut small)
+    if n == -2 {return ""}
+    if n>0 && n.to_u64()<=limit {return std.bytes.to_str(small[..n.to_u64()]) ?? "!"}
+    if n != -3 || limit<=4096 {return "!"}
+    let buf=std.bytes.Bytes.with_capacity(limit)
+    buf.resize(limit,0)
+    let target=buf.slice_mut(0,limit)
+    n=Local.read(dir,sub,file,mut target)
+    if n<=0 {return "!"}
+    std.bytes.to_str(buf.view_range(0,n.to_u64())) ?? "!"
+}
+priv fn scope_text(dir:str,id:str) -> str needs {Local} {
+    if !valid_harness(id) {return ""}
+    private_text(dir,"scopes","$id.json",262144)
+}
+priv fn names(v:std.json.Value,mut out:Vec<str>) -> bool {
+    if !v.is_array() || v.len()>4000 {return false}
+    for j in 0..v.len() {
+        let item=v.at(j) ?? std.json.Value.Null
+        if !item.is_str() {return false}
+        out.push(item.as_str() ?? "")
+    }
+    true
+}
+priv fn agent_tag(v:std.json.Value) -> str {
+    let tag=get(v,"agent")
+    if tag.len()>64 {return ""}
+    for i in 0..tag.len() {
+        if !name_char(tag.byte(i)) && tag.byte(i)!=45 && tag.byte(i)!=95 {return ""}
+    }
+    tag
+}
+priv fn permission(scope:str,meta:std.json.Value,catalog:Vec<Rule>,many:bool) -> Permission {
+    let raw=js(meta,"theangryskills/view")
+    let agent=agent_tag(raw)
+    let rejected=Permission {agent:agent.clone(),valid:false,restricted:true,scoped:scope!="",scope:scope.clone()}
+    let p=Permission {agent,restricted:scope!="",scope:scope.clone(),scoped:scope!=""}
+    if p.scoped {
+        let selection=decode(scope)
+        let folders:Vec<str>=[]
+        let categories:Vec<str>=[]
+        if get(selection,"schema_version")!="theangryskills.harness-scope.v1" ||
+            !names(js(selection,"folders"),mut folders) || !names(js(selection,"categories"),mut categories) {return rejected}
+        for folder in folders {if valid_folder(folder) {p.folders.list.push(folder.clone())}}
+        index_names(mut p.folders,many)
+        for category in categories {if known(catalog,category) {p.categories.push(category.clone())}}
+    }
+    if !has(meta,"theangryskills/view") {return p}
+    if !raw.is_object() || has(raw,"user_invocable") && !js(raw,"user_invocable").is_bool() ||
+        has(raw,"model_invocable") && !js(raw,"model_invocable").is_bool() {return rejected}
+    p.restricted=true
+    p.model=flag(raw,"model_invocable")
+    p.user=flag(raw,"user_invocable")
+    if has(raw,"except") && !names(js(raw,"except"),mut p.excluded.list) {return rejected}
+    index_names(mut p.excluded,many)
+    if has(raw,"only") {
+        p.limited=true
+        let only=js(raw,"only")
+        if !only.is_array() || only.len()>4000 {return rejected}
+        if (only.at(0) ?? std.json.Value.Null).is_array() {
+            if !p.model {return rejected}
+            for i in 0..only.len() {
+                let item=only.at(i) ?? std.json.Value.Null
+                if !item.is_array() || item.len()!=2 {return rejected}
+                let name=(item.at(0) ?? std.json.Value.Null).as_str() ?? ""
+                let hash=(item.at(1) ?? std.json.Value.Null).as_str() ?? ""
+                if name=="" || hash.len()!=64 || !hex(hash) || contains(p.only.list,name) || position(p.excluded,name).is_some() {return rejected}
+                p.only.list.push(name)
+                p.identities.push(hash)
+            }
+        } else if !names(only,mut p.only.list) {return rejected}
+        index_names(mut p.only,many)
+    }
+    p
+}
+priv fn permitted(p:Permission,folder:str,name:str,category:str,model:bool,user:bool,identity:str) -> bool {
+    if !p.valid || p.model && !model || p.user && !user {return false}
+    if p.scoped && position(p.folders,folder).is_none() && (category=="unclassified" || !contains(p.categories,category)) {return false}
+    if position(p.excluded,name).is_some() || position(p.excluded,folder).is_some() {return false}
+    if p.identities.len()>0 {
+        if identity=="" {return false}
+        let .Some(i)=position(p.only,name) else {return false}
+        return p.identities[i]==identity
+    }
+    !p.limited || position(p.only,name).is_some() || position(p.only,folder).is_some()
+}
+priv fn authorized(dir:str,original:Enrollment,p:Permission) -> bool needs {Local} {
+    unchanged(original,enrollment(dir,original.hash)) && p.scope==scope_text(dir,original.id) && p.scope!="!"
+}

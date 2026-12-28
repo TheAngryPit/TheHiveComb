@@ -1,0 +1,144 @@
+namespace comb
+priv fn preload_error(mut state:State,root:str,move job:Ticket,error:str) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let r=job.r
+    measured(mut state.journal,r,"preload","unavailable",job.meter,-1,-1,0,false,error=="timed_out")
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    ledger(root,r.h.id,job.input.message,job.started,Vote {},error)
+    if job.disconnected || job.input.mode=="only" {return not_available(r,"no_preload")}
+    job.prior=true
+    fallback(mut state,root,move job)
+}
+priv fn preload_no(mut state:State,root:str,move job:Ticket,move vote:Vote,pinned:bool) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let r=job.r
+    let repeated=vote.why=="already_preloaded"
+    let nofit=vote.why=="no_fit"
+    let suppress=repeated || vote.why=="already_seen"
+    measured(mut state.journal,r,"preload","quiet",job.meter,-1,bit(vote.cached),bit(suppress),vote.fit.is_some(),false)
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    if repeated {vote.cached=false}
+    ledger(root,r.h.id,job.input.message,job.started,vote,"")
+    if repeated && job.input.select_only {return quiet(r,vote.why)}
+    let complete=job.fast && vote.rejected && job.scan_complete && job.candidates.len()==job.menu.len()
+    let codex=r.h.host=="codex"
+    if vote.why=="arithmetic_only" || complete {
+        if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+        if codex && nofit && utf16_len(job.input.message)<4000 {remember(mut state.routing.recent,job.id,vote,pinned)}
+        let calls=bit(vote.why!="arithmetic_only" && !vote.cached)
+        return rpc(r.id,"\"status\":\"ok\",\"action\":\"quiet\",\"why\":${q(vote.why)},\"text\":null,\"model\":null,\"calls\":$calls,\"rubric_version\":\"preload-v4\"")
+    }
+    if codex && (suppress || nofit && !job.fast) {
+        if nofit {
+            if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+            if vote.rejected && utf16_len(job.input.message)<4000 {remember(mut state.routing.recent,job.id,vote,pinned)}
+        }
+        return quiet(r,vote.why)
+    }
+    if job.disconnected || job.input.mode=="only" {return not_available(r,"no_preload")}
+    job.prior=true
+    job.gates_first=vote.why=="no_shortlist_match" || nofit
+    fallback(mut state,root,move job)
+}
+priv fn deliver_vote(mut state:State,root:str,move job:Ticket,move vote:Vote,pinned:bool) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    if vote.why!="preload" {return preload_no(mut state,root,move job,move vote,pinned)}
+    if !job.input.select_only && (job.input.hinted.contains(vote.name) || job.input.loaded.contains(vote.name)) {
+        vote.name=""
+        vote.why="already_seen"
+        vote.local=false
+        return preload_no(mut state,root,move job,move vote,false)
+    }
+    let r=job.r
+    let force=r.access.identities.len()>0 || vote.local && job.index_digest!=""
+    let n=ensure_snapshot(mut state,root,job,force)
+    let .Some(idx)=selected_index(state.snapshots[n],job,vote.name) else {
+        measured(mut state.journal,r,"preload","unavailable",job.meter,-1,bit(vote.cached),-1,false,false)
+        return not_available(r,"skill_changed")
+    }
+    let s=state.snapshots[n].data.skills[idx]
+    let evidence=comb.vault.revision_evidence(s)
+    if !comb.vault.still_current(r.h.vault,s) || vote.local && !still_approved(root,state.snapshots[n],job,evidence) {
+        measured(mut state.journal,r,"preload","unavailable",job.meter,-1,bit(vote.cached),-1,false,false)
+        return not_available(r,"skill_changed")
+    }
+    let c=correlation(r,r.params)
+    let key=delivery_key(r,c,s.folder,evidence.revision)
+    if (!job.input.select_only || job.input.loaded.contains(s.name)) && was_delivered(state.journal,key) {
+        return preload_no(mut state,root,move job,Vote {why:"already_preloaded",fit:vote.fit,pick:vote.pick,cached:vote.cached},false)
+    }
+    measured(mut state.journal,r,"preload","selected",job.meter,-1,bit(vote.cached),0,vote.fit.is_some(),false)
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    let text=preload_text(job,vote,s)
+    if text.is_none() {
+        ledger(root,r.h.id,job.input.message,job.started,Vote {why:"preload_reference",fit:vote.fit,pick:vote.pick},"")
+    } else {
+        ledger(root,r.h.id,job.input.message,job.started,vote,"")
+    }
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    let ack=""
+    if text.is_some() {
+        remember(mut state.routing.recent,job.id,vote,false)
+        if !job.disconnected && job.input.select_only && job.input.mode=="only" &&
+            get(r.params,"inline_preload")=="comb-v1" && r.h.host=="openclaw" &&
+            r.access.valid && r.access.model && !r.access.user && s.model_invocable &&
+            (!r.access.limited || position(r.access.only,s.name).is_some()) &&
+            c.session.is_some() && c.run.is_some() && c.recipient.is_some() && run_id(r.params,"context_id").is_some() {
+            ack=stage_inline(mut state.journal,r,receipt_for(r,s,"preload",c,evidence))
+        } else if !job.disconnected && !job.input.select_only {
+            state.journal.pending[r.slot.to_u64()].push(receipt_for(r,s,"preload",c,evidence))
+        }
+    }
+    preload_success(job,vote,s,text,ack)
+}
+priv fn begin_hint(mut state:State,root:str,r:Request) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    let n=slot(mut state,r.h.vault)
+    refresh(mut state.snapshots[n],root,state.config,state.rules,r.access.identities.len()>0,true)
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    let input=parse_input(r)
+    if input.message=="" {return invalid(r.id,"message_required")}
+    if shortcut_hint(r,state.snapshots[n],input) is .Some(reply) {
+        if get(js(decode(reply.text),"result"),"why")=="shortcut" {
+            measured(mut state.journal,r,"shortcut","selected",Meter {},-1,0,-1,false,false)
+        }
+        return reply
+    }
+    if !take_slot(mut state.routing,r.h.id) {return not_available(r,"hint_busy")}
+    let rosetta=state.config.rosetta
+    let ids=visible_for_hint(state.snapshots[n],r,rosetta && r.h.host=="hermes" && input.mode=="only")
+    let menu=offers(state.snapshots[n],ids,rosetta)
+    let generation=candidates_generation(state.snapshots[n],ids)
+    let ranked:Vec<comb.rank.Discovery>=if rosetta && input.started {native_rank(mut state.snapshots[n],menu,input.message)} else {[]}
+    let start=Local.mono()
+    let config=if preloaded_by(r,input,rosetta) {provider(root,"preload")} else {Provider {}}
+    let fast=rosetta && state.config.fast && config.progressive
+    let selective=rosetta && state.config.fast && state.config.selective
+    let job=Ticket {r:r.clone(),input,started:start,deadline:start+3500,config,menu,ranked,generation,scan_complete:state.snapshots[n].data.complete,fast,selective,local_preroll:state.config.local_preroll && fast && selective}
+    if job.config.error!="" {let why=job.config.error.clone();return preload_error(mut state,root,move job,why)}
+    if !job.config.enabled || r.h.host=="codex" && !job.config.codex {
+        if job.input.mode=="only" {return not_available(r,"preload_not_configured")}
+        return fallback(mut state,root,move job)
+    }
+    let math=job.fast && (comb.rank.arithmetic_only(job.input.message) ?? false)
+    let approval=if math {Option<Vote>.None} else {approved_vote(root,state.snapshots[n],mut job)}
+    let ids_for_model:Vec<u64>=[]
+    if !math && approval.is_none() {
+        let (chosen,why)=menu_indices(mut state.snapshots[n],job)
+        if why!="" {return preload_no(mut state,root,move job,Vote {why},false)}
+        ids_for_model=chosen
+    }
+    let (key,error)=read_key(root,job.config.key_file)
+    if error!="" {return preload_error(mut state,root,move job,error)}
+    if math {return preload_no(mut state,root,move job,Vote {why:"arithmetic_only"},false)}
+    if approval is .Some(local) {return deliver_vote(mut state,root,move job,local.clone(),false)}
+    let payload=preload_payload(mut state.snapshots[n],mut job,ids_for_model)
+    job.id=cache_id(job,payload,key)
+    if cached(state.routing.recent,job.id) is .Some(hit) {return deliver_vote(mut state,root,move job,hit.clone(),false)}
+    if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
+    let left=job.deadline-Local.mono()
+    if left<=0 {return preload_error(mut state,root,move job,"timed_out")}
+    if Http.submit(r.slot,job.config.url,key,payload,left.to_i32())!=0 {
+        count_answer(mut job.meter,ProviderAnswer {})
+        return preload_error(mut state,root,move job,"unreachable")
+    }
+    if job.id!="" {Http.retain(r.slot)}
+    state.routing.waiting.insert(r.slot.to_u64(),job)
+    Reply {code:0,text:""}
+}

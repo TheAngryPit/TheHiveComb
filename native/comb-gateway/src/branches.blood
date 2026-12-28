@@ -1,0 +1,231 @@
+namespace comb.rank
+@derive(std.Default)
+pub struct BranchRow { name: str, title: Vec<str>, term_count: u64, paths: Vec<str> }
+priv struct PreparedBranch { row: BranchRow, terms: Vec<str> }
+pub struct BranchIndex { pub ready: Vec<bool>, rows: Vec<BranchRow>, postings: Map<str, Vec<u64>>, branches: Map<str, Vec<u64>> }
+pub struct BranchScore { path: str, score: f64 }
+pub struct BranchResults { direct: Vec<Scored>, expanded: Vec<Scored>, branches: Vec<BranchScore> }
+pub fn empty_branches() -> BranchIndex {
+    BranchIndex {ready:[],rows:[],postings:Map.new(),branches:Map.new()}
+}
+pub fn extend_branches(mut index:BranchIndex,total:u64,ids:Vec<u64>,sources:Vec<BranchSource>,categories:Vec<BranchCategory>) needs {Unicode} fails {std.Malformed} {
+    if ids.len()!=sources.len() || !index.ready.is_empty() && index.ready.len()!=total {fail std.Malformed {at:0}}
+    let seen:Vec<bool>=Vec.filled(total,false)
+    for i in ids {
+        if i>=total || seen[i] || !index.ready.is_empty() && index.ready[i] {fail std.Malformed {at:i}}
+        seen[i]=true
+    }
+    let prepared=prepare_branches(sources,categories)?
+    if index.ready.is_empty() {
+        index.ready=Vec.filled(total,false)
+        index.rows=Vec.filled(total,BranchRow {name:"",title:[],term_count:0,paths:[]})
+    }
+    for j in 0..ids.len() {
+        let i=ids[j]
+        for token in prepared[j].terms {index.postings.push_entry(token.clone(),i)}
+        for path in prepared[j].row.paths {index.branches.push_entry(path.clone(),i)}
+        index.rows[i]=std.mem.take(mut prepared[j].row)
+        index.ready[i]=true
+    }
+}
+priv fn sorted_scores(index: BranchIndex, scores: Vec<f64>, active: Vec<bool>) -> Vec<Scored> {
+    let out: Vec<Scored>=[];let i:u64=0
+    while i<scores.len() {if active[i] {out.push(Scored {index:i,score:scores[i]})};i=i+1}
+    out.sort_by(|a:Scored,b:Scored| {
+        if a.score>b.score {std.Ordering.Less} else if a.score<b.score {std.Ordering.Greater}
+        else {comb.vault.compare_utf16(index.rows[a.index].name,index.rows[b.index].name)}
+    })
+    out
+}
+pub fn rank_branches(index: BranchIndex, terms: Vec<str>, visible_rows: Vec<u64>, branch_count: i64) -> BranchResults {
+    let visible: Vec<bool> = Vec.filled(index.rows.len(), false)
+    let count: u64 = 0
+    for row in visible_rows {if row<visible.len() && !visible[row] {visible[row]=true; count=count+1}}
+    let scores: Vec<f64> = Vec.filled(index.rows.len(), 0.0)
+    let active: Vec<bool> = Vec.filled(index.rows.len(), false)
+    let order: Vec<u64> = []
+    for term in terms {
+        let .Some(list)=index.postings.get_view_str(term) else {continue}
+        let frequency: u64=0
+        for i in list.view_of() {if visible[i] {frequency=frequency+1}}
+        if frequency==0 {continue}
+        let added:Vec<u64>=[]
+        let weight=((count+1).to_f64()/frequency.to_f64()).ln()
+        for i in list.view_of() {
+            if visible[i] {
+                let title_weight=if index.rows[i].title.contains(term) {2.0} else {1.0}
+                if !active[i] {added.push(i)}
+                scores[i]=scores[i]+weight*title_weight/(10.0+index.rows[i].term_count.to_f64()).sqrt()
+                active[i]=true
+            }
+        }
+        added.sort_by(|a:u64,b:u64| a.cmp(b))
+        for i in added {order.push(i)}
+    }
+    let direct=sorted_scores(index,scores,active)
+    let route_scores: Map<str,f64> = Map.new()
+    for row in order {
+        for path in index.rows[row].paths {
+            let old=route_scores.lookup(path) ?? 0.0
+            route_scores.insert(path.clone(),old+scores[row])
+        }
+    }
+    let route_paths: Vec<str>=[]
+    for path in route_scores.keys_view() {route_paths.push(path.clone())}
+    let ranked: Vec<BranchScore>=[]
+    for path in route_paths {
+        let .Some(list)=index.branches.get_view_str(path) else {continue}
+        let frequency:u64=0
+        for i in list.view_of() {if visible[i] {frequency=frequency+1}}
+        ranked.push(BranchScore {path:path.clone(),score:(route_scores.lookup(path) ?? 0.0)/frequency.to_f64().sqrt()})
+    }
+    ranked.sort_by(|a:BranchScore,b:BranchScore| {
+        if a.score>b.score {std.Ordering.Less} else if a.score<b.score {std.Ordering.Greater}
+        else {comb.vault.compare_utf16(a.path,b.path)}
+    })
+    let wanted = if branch_count < 0 { let x=ranked.len().to_i64()+branch_count; if x<0 {0u64} else {x.to_u64()} } else { if branch_count.to_u64()>ranked.len() {ranked.len()} else {branch_count.to_u64()} }
+    ranked=ranked.slice(0,wanted)
+    let expanded_scores:Vec<f64>=scores.slice(0,scores.len())
+    let expanded_active:Vec<bool>=active.slice(0,active.len())
+    for route in ranked {
+        let .Some(list)=index.branches.get_view_str(route.path) else {continue}
+        for i in list.view_of() {if visible[i] {expanded_scores[i]=expanded_scores[i]+route.score/ranked.len().to_f64();expanded_active[i]=true}}
+    }
+    BranchResults {direct:move direct,expanded:sorted_scores(index,expanded_scores,expanded_active),branches:move ranked}
+}
+
+pub struct BranchSource { name: str, full: str, category: str }
+pub struct BranchCategory { id: str, keywords: Vec<str> }
+priv fn description_marker(text:str,marker:str) -> (str,Option<str>) needs {Unicode} {
+    let rest=text.clone()
+    let head=""
+    while true {
+        let pair=std.text.split_once(rest,marker) catch {std.NotFound {..} => break}
+        head.push(pair.before)
+        let space=false
+        for c in pair.after.chars() {space=Unicode.space(c)!=0;break}
+        if space {return (trim_js(head),.Some(trim_js(pair.after)))}
+        head.push(marker)
+        rest=pair.after
+    }
+    (text.clone(),.None)
+}
+pub fn description_fields(text:str) -> (str,Option<str>,Option<str>) needs {Unicode} {
+    let (head,negative)=description_marker(text,"Not for")
+    let (summary,when)=description_marker(head,"Use when")
+    (trim_js(summary),when,negative)
+}
+test "progressive markers require JS whitespace and split exclusions first" {
+    provide {Unicode} {
+        let (s,w,n)=description_fields("  One Use whenX. Use when\nonly\nat night.\u{feff}Not for \u{00a0}today. Use when late.")
+        assert s=="One Use whenX." && w==.Some("only\nat night.") && n==.Some("today. Use when late.")
+        let (t,k,_)=description_fields("Example Use when ")
+        assert t=="Example" && k==.Some("")
+        let (u,v,_)=description_fields("Example Use when  Not for anyone")
+        assert u=="Example Use when" && v.is_none()
+        let (m,x,_)=description_fields("Example Use when\u{85}closed")
+        assert m=="Example Use when\u{85}closed" && x.is_none()
+    }
+}
+pub fn branch_terms(text: str) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let input=transform(text,2)?
+    let out:Vec<str>=[]
+    for word in js_words(input)? {
+        let token=word.clone()
+        if utf16_len(word)>4 {
+            for suffix in ["ing","ed","es","s"] {
+                if word.ends_with(suffix) {token=std.text.from_utf8_lossy(word[..word.len()-suffix.len()]);break}
+            }
+        }
+        if !out.contains(token) {out.push(move token)}
+    }
+    out
+}
+priv fn prepare_branches(sources: Vec<BranchSource>, categories: Vec<BranchCategory>) -> Vec<PreparedBranch> needs { Unicode } fails { std.Malformed } {
+    let all_keys:Vec<Vec<str>>=[]
+    for category in categories {
+        let joined=std.text.join(category.keywords," ")
+        all_keys.push(branch_terms(joined)?)
+    }
+    let rows:Vec<PreparedBranch>=Vec.with_capacity(sources.len())
+    for source in sources {
+        let title=branch_terms(source.name)?
+        let (does,when,_)=description_fields(source.full)
+        let content=source.name.clone();content.push(" ");content.push(does)
+        if when is .Some(t) {content.push(" ");content.push(t)}
+        let tokens=branch_terms(content)?
+        let paths:Vec<str>=[]
+        if source.category!="" && source.category!="unclassified" {paths.push(source.category.clone())}
+        let i:u64=0
+        for category in categories {
+            for key in all_keys[i] {
+                if tokens.contains(key) {
+                    if !paths.contains(category.id) {paths.push(category.id.clone())}
+                    let specific=category.id.clone();specific.push("/");specific.push(key)
+                    if !paths.contains(specific) {paths.push(move specific)}
+                }
+            }
+            i=i+1
+        }
+        let row=BranchRow {name:source.name.clone(),title:move title,term_count:tokens.len(),paths:move paths}
+        rows.push(PreparedBranch {row:move row,terms:move tokens})
+    }
+    rows
+}
+pub fn rank_branches_checked(index: BranchIndex, prompt: str, visible: Vec<u64>, branch_count: i64) -> BranchResults needs { Unicode } fails { std.Malformed } {
+    let names:Vec<str>=[]
+    for i in visible {
+        if i>=index.rows.len() || !index.ready[i] || names.contains(index.rows[i].name) {fail std.Malformed {at:0}}
+        names.push(index.rows[i].name.clone())
+    }
+    rank_branches(index,branch_terms(prompt)?,visible,branch_count)
+}
+pub fn detail_indices(index: BranchIndex, prompt: str, visible: Vec<u64>, limit: i64) -> Vec<u64> needs { Unicode } fails { std.Malformed } {
+    let ranked=rank_branches_checked(index,prompt,visible,3)?
+    let first=(limit.to_f64()*0.75).ceil().to_i64()
+    let take=if first<0 {let v=ranked.direct.len().to_i64()+first;if v<0 {0u64} else {v.to_u64()}} else if first.to_u64()>ranked.direct.len() {ranked.direct.len()} else {first.to_u64()}
+    let out:Vec<u64>=[];let i:u64=0
+    while i<take {out.push(ranked.direct[i].index);i=i+1}
+    for item in ranked.expanded {
+        if out.len().to_i64()>=limit {break}
+        if !out.contains(item.index) {out.push(item.index)}
+    }
+    out
+}
+test "branch extension has stable order and scores only current rows" {
+    provide {Unicode} {
+        let low=BranchSource {name:"north",full:"Explore the map. Use when hiking.",category:"land"}
+        let high=BranchSource {name:"east",full:"Explore the ridge. Not for maps.",category:"land"}
+        let hidden=BranchSource {name:"secret",full:"Explore the private map.",category:"land"}
+        let part=empty_branches()
+        extend_branches(mut part,3,[2,1],[high.clone(),hidden.clone()],[])?
+        let denied=false
+        extend_branches(mut part,3,[0,3],[low.clone(),high.clone()],[]) catch {std.Malformed {..} => {denied=true}}
+        assert denied && !part.ready[0]
+        denied=false
+        extend_branches(mut part,3,[0,0],[low.clone(),low.clone()],[]) catch {std.Malformed {..} => {denied=true}}
+        assert denied && !part.ready[0]
+        denied=false
+        extend_branches(mut part,3,[1],[low.clone()],[]) catch {std.Malformed {..} => {denied=true}}
+        assert denied
+        denied=false
+        let absent=detail_indices(part,"Explore",[0],20) catch {std.Malformed {..} => {denied=true;let none:Vec<u64>=[];none}}
+        assert denied && absent.is_empty()
+        extend_branches(mut part,3,[0],[low.clone()],[])?
+        let whole=empty_branches()
+        extend_branches(mut whole,3,[0,1,2],[low,hidden,high],[])?
+        let a=rank_branches_checked(part,"Explore map",[0,2],3)?
+        let b=rank_branches_checked(whole,"Explore map",[0,2],3)?
+        assert a.direct.len()==2 && a.expanded.len()==2
+        assert b.direct.len()==2 && b.expanded.len()==2
+        for i in 0..a.direct.len() {
+            assert a.direct[i].index==b.direct[i].index && a.direct[i].score==b.direct[i].score
+            assert a.expanded[i].index==b.expanded[i].index && a.expanded[i].score==b.expanded[i].score
+        }
+        assert a.branches.len()==1 && b.branches.len()==1
+        assert a.branches[0].path==b.branches[0].path && a.branches[0].score==b.branches[0].score
+        let only=detail_indices(part,"Explore",[2],20)?
+        assert only.len()==1 && only[0]==2
+        assert detail_indices(part,"secret",[0,2],20)?.is_empty()
+    }
+}

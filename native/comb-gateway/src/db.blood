@@ -1,0 +1,483 @@
+namespace comb.db
+
+pub shareable extern service Collation {
+    fn compare(a:[u8],b:[u8]) -> i32 = "cv_collate"
+}
+
+priv fn require(ok:bool) fails {std.Malformed} { if !ok { fail std.Malformed { at: 0 } } }
+priv fn execute(mut db:Connection, query:str) needs {Sqlite} fails {std.Malformed} {
+ require(db.prepare(query)==0)?
+ require(db.step()==0)?
+}
+priv fn scalar(mut db:Connection, query:str) -> i64 needs {Sqlite} fails {std.Malformed} {
+ require(db.prepare(query)==0)?
+ require(db.step()==1)?
+ let value=Sqlite.number(db.active,0)
+ require(db.step()==0)?
+ value
+}
+pub struct Use { pub host:str, pub harness:Option<str>, pub agent:Option<str>, pub folder:str, pub hash:str, pub op:str }
+priv fn ascii(s:str, alphabet:str, low:u64, high:u64) -> bool {
+ if s.len()<low || s.len()>high {return false}
+ for c in s.chars() {
+  let found=false
+  for a in alphabet.chars() {if a==c {found=true}}
+  if !found {return false}
+ }
+ true
+}
+priv fn host(s:str) -> bool {
+ s.len()>0 && s.byte(0)>=97 && s.byte(0)<=122 && ascii(s,"abcdefghijklmnopqrstuvwxyz0123456789-",1,32)
+}
+priv fn folder(s:str) -> bool {
+ if s.starts_with(".") {return false}
+ let count:u64=0
+ for c in s.chars() {if c<32 || c==47 || c==92 {return false};count=count+1}
+ count>0 && count<=200
+}
+priv fn harness(s:str) -> bool {
+ if !ascii(s,"abcdefghijklmnopqrstuvwxyz0123456789-",18,49) {return false}
+ let n=s.len()-17
+ host(s[..n]) && s.byte(n)==45 && ascii(s[n+1..],"0123456789abcdef",16,16)
+}
+priv fn agent(s:str) -> bool {ascii(s,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-",1,64)}
+priv fn id(s:str) -> bool {ascii(s,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-",1,128)}
+priv fn revision(s:str) -> bool {s.starts_with("sha256:") && ascii(s[7..],"0123456789abcdef",64,64)}
+priv fn use_valid(u:Use) -> bool {
+ host(u.host) && folder(u.folder) && ascii(u.hash,"0123456789abcdef",32,32) && (u.op=="load" || u.op=="describe" || u.op=="read_resource" || u.op=="native_read")
+}
+priv fn bind_opt(mut db:Connection, index:i32, value:Option<str>) needs {Sqlite} fails {std.Malformed} {
+ match value { .Some(s) => require(db.text(index,s)==0)?, .None => require(db.null(index)==0)? }
+}
+priv fn clean_harness(s:Option<str>) -> Option<str> {match s {.Some(v) => if harness(v) {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn clean_agent(s:Option<str>) -> Option<str> {match s {.Some(v) => if agent(v) {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn clean_id(s:Option<str>) -> Option<str> {match s {.Some(v) => if id(v) {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn clean_revision(s:Option<str>) -> Option<str> {match s {.Some(v) => if revision(v) {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn record_use_inner(mut db:Connection, u:Use, at:i64) needs {Sqlite} fails {std.Malformed} {
+ if !use_valid(u) {return}
+ require(db.prepare("INSERT INTO skill_use (at,host,folder,hash,op,harness,agent) VALUES (?,?,?,?,?,?,?)")==0)?
+ require(db.integer(1,at)==0)?
+ require(db.text(2,u.host)==0)?
+ require(db.text(3,u.folder)==0)?
+ require(db.text(4,u.hash)==0)?
+ require(db.text(5,u.op)==0)?
+ bind_opt(mut db,6,clean_harness(u.harness))?
+ bind_opt(mut db,7,clean_agent(u.agent))?
+ require(db.step()==0)?
+}
+pub struct Finish {pub host:str, pub harness:str, pub agent:Option<str>, pub session:Option<str>, pub run:str}
+priv fn record_finish_inner(mut db:Connection, f:Finish, at:i64) needs {Sqlite} fails {std.Malformed} {
+ if !host(f.host) || !harness(f.harness) || !id(f.run) {return}
+ match f.session {.Some(s) => if !id(s) {return}, .None => {}}
+ require(db.prepare("INSERT INTO run_finished (at,host,harness,agent,session_id,run_id) VALUES (?,?,?,?,?,?) ON CONFLICT DO UPDATE SET at=MAX(run_finished.at,excluded.at)")==0)?
+ require(db.integer(1,at)==0)?
+ require(db.text(2,f.host)==0)?
+ require(db.text(3,f.harness)==0)?
+ bind_opt(mut db,4,clean_agent(f.agent))?
+ bind_opt(mut db,5,f.session)?
+ require(db.text(6,f.run)==0)?
+ require(db.step()==0)?
+}
+pub struct Activation {
+ pub host:str, pub harness:Option<str>, pub agent:Option<str>, pub session:Option<str>, pub run:Option<str>, pub folder:str,
+ pub revision:Option<str>, pub revision_status:str, pub activation:str, pub source:str, pub tool_call:Option<str>, pub delivered:bool, pub recipient:Option<str>
+}
+priv fn uuid(s:str) -> bool {
+ if s.len()!=36 || !ascii(s,"0123456789abcdef-",36,36) {return false}
+ for i in [8u64,13u64,18u64,23u64] {if s.byte(i)!=45 {return false}}
+ let count:u64=0
+ for c in s.chars() {if c==45 {count=count+1}}
+ count==4
+}
+priv fn clean_recipient(s:Option<str>) -> Option<str> {match s {.Some(v) => if ascii(v,"0123456789abcdef",64,64) {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn some(s:Option<str>) -> bool {match s {.Some(_) => true, .None => false}}
+priv fn activation_valid(a:Activation) -> bool {
+ host(a.host) && folder(a.folder) && uuid(a.activation) && (a.source=="preload" || a.source=="shortcut" || a.source=="vault_load" || a.source=="native_read") && (a.revision_status=="complete" || a.revision_status=="partial" || a.revision_status=="unknown") && (a.revision_status!="complete" || some(clean_revision(a.revision)))
+}
+priv fn tool(a:Activation) -> Option<str> {if a.source=="preload" || a.source=="shortcut" {.None} else {clean_id(a.tool_call)}}
+priv fn identity(mut db:Connection,a:Activation) needs {Sqlite} fails {std.Malformed} {
+ require(db.text(1,a.host)==0)?
+ bind_opt(mut db,2,clean_harness(a.harness))?
+ bind_opt(mut db,3,clean_agent(a.agent))?
+ bind_opt(mut db,4,clean_id(a.session))?
+ bind_opt(mut db,5,clean_id(a.run))?
+ require(db.text(6,a.source)==0)?
+ require(db.text(7,a.folder)==0)?
+ bind_opt(mut db,8,clean_revision(a.revision))?
+ bind_opt(mut db,9,tool(a))?
+ bind_opt(mut db,10,clean_recipient(a.recipient))?
+}
+priv fn insert_activation(mut db:Connection,a:Activation,at:i64) needs {Sqlite} fails {std.Malformed} {
+ require(db.prepare("INSERT INTO skill_activation (at,host,harness,agent,session_id,run_id,skill_id,skill_revision,revision_status,activation_id,activation_source,tool_call_id,delivered,recipient_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")==0)?
+ require(db.integer(1,at)==0)?
+ require(db.text(2,a.host)==0)?
+ bind_opt(mut db,3,clean_harness(a.harness))?
+ bind_opt(mut db,4,clean_agent(a.agent))?
+ bind_opt(mut db,5,clean_id(a.session))?
+ bind_opt(mut db,6,clean_id(a.run))?
+ require(db.text(7,a.folder)==0)?
+ bind_opt(mut db,8,clean_revision(a.revision))?
+ require(db.text(9,a.revision_status)==0)?
+ require(db.text(10,a.activation)==0)?
+ require(db.text(11,a.source)==0)?
+ bind_opt(mut db,12,tool(a))?
+ require(db.integer(13,if a.delivered {1} else {0})==0)?
+ bind_opt(mut db,14,clean_recipient(a.recipient))?
+ require(db.step()==0)?
+}
+priv fn settle(mut db:Connection,a:Activation,u:Use,at:i64) needs {Sqlite} fails {std.Malformed} {
+ require(db.prepare("UPDATE hint_decision SET loaded_folder=?1,loaded_at=?2,outcome='followed' WHERE id=(SELECT id FROM hint_decision WHERE host=?3 AND harness=?4 AND at BETWEEN ?5 AND ?2 AND loaded_at IS NULL AND agent=?6 AND session_id=?7 AND recipient_hash IS ?8 AND action='hint' AND folder=?1 AND skill_revision=?9 ORDER BY at DESC,id DESC LIMIT 1)")==0)?
+ require(db.text(1,u.folder)==0)?
+ require(db.integer(2,at)==0)?
+ require(db.text(3,a.host)==0)?
+ bind_opt(mut db,4,clean_harness(a.harness))?
+ require(db.integer(5,at-900000)==0)?
+ bind_opt(mut db,6,clean_agent(a.agent))?
+ bind_opt(mut db,7,clean_id(a.session))?
+ bind_opt(mut db,8,clean_recipient(a.recipient))?
+ bind_opt(mut db,9,clean_revision(a.revision))?
+ require(db.step()==0)?
+}
+priv fn record_activation_inner(mut db:Connection,a:Activation,at:i64,use:Option<Use>) needs {Sqlite} fails {std.Malformed} {
+ if !activation_valid(a) {return}
+ let identifiable=some(clean_harness(a.harness)) && some(clean_id(a.run)) && (some(tool(a)) || a.source=="preload" || a.source=="shortcut")
+   if !identifiable {
+   insert_activation(mut db,a,at)?
+   if a.delivered {match use {.Some(u) => record_use_inner(mut db,u,at)?, .None => {}}}
+  } else {
+   require(db.prepare("SELECT delivered FROM skill_activation WHERE host=?1 AND harness=?2 AND agent IS ?3 AND session_id IS ?4 AND run_id=?5 AND activation_source=?6 AND skill_id=?7 AND skill_revision IS ?8 AND tool_call_id IS ?9 AND recipient_hash IS ?10 LIMIT 1")==0)?
+   identity(mut db,a)?
+   let state=db.step()
+   require(state>=0)?
+   let previous=if state==1 {Sqlite.number(db.active,0)} else {-1}
+   if a.delivered && (state==0 || previous==0) {
+    match use {.Some(u) => {
+     record_use_inner(mut db,u,at)?
+     if a.source=="vault_load" && a.revision_status=="complete" && some(clean_id(a.session)) && some(clean_agent(a.agent)) {settle(mut db,a,u,at)?}
+    }, .None => {}}
+   }
+   if state==1 {
+    require(db.prepare("UPDATE skill_activation SET delivered=MAX(delivered,?11) WHERE host=?1 AND harness=?2 AND agent IS ?3 AND session_id IS ?4 AND run_id=?5 AND activation_source=?6 AND skill_id=?7 AND skill_revision IS ?8 AND tool_call_id IS ?9 AND recipient_hash IS ?10")==0)?
+    identity(mut db,a)?
+    require(db.integer(11,if a.delivered {1} else {0})==0)?
+    require(db.step()==0)?
+   } else {insert_activation(mut db,a,at)?}
+  }
+}
+pub struct Hint {
+ pub host:str, pub harness:Option<str>, pub agent:Option<str>, pub rubric:Option<str>, pub model:Option<str>, pub predict_model:Option<str>,
+ pub action:str, pub folder:Option<str>, pub leads:Vec<str>, pub why:Option<str>, pub signals:Option<std.json.Value>, pub calls:Option<f64>, pub ms:Option<f64>,
+ pub trigger:Option<str>, pub session:Option<str>, pub revision:Option<str>, pub recipient:Option<str>
+}
+priv fn slice16(s:str, limit:u64) -> str {
+ let i:u64=0
+ let units:u64=0
+ while i<s.len() {
+  let b=s.byte(i)
+  let size:u64=if b<128 {1} else if b<224 {2} else if b<240 {3} else {4}
+  let take:u64=if size==4 {2} else {1}
+  if units+take>limit {
+   if take==2 && units<limit {return std.text.join([s[..i].clone(),"�"],"")}
+   return s[..i].clone()
+  }
+  units=units+take
+  i=i+size
+ }
+ s.clone()
+}
+priv fn text_limit(s:Option<str>,limit:u64) -> Option<str> {match s {.Some(v) => .Some(slice16(v,limit)), .None => .None}}
+priv fn clean_folder(s:Option<str>) -> Option<str> {match s {.Some(v) => if folder(v) {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn clean_trigger(s:Option<str>) -> Option<str> {match s {.Some(v) => if v=="user" || v=="cron" || v=="heartbeat" || v=="event" || v=="manual" || v=="memory" || v=="overflow" || v=="agent" || v=="system" {.Some(v.clone())} else {.None}, .None => .None}}
+priv fn bind_number(mut db:Connection,index:i32,n:Option<f64>) needs {Sqlite} fails {std.Malformed} {
+ match n {.Some(v) => {
+  if !std.f64.is_finite(v) {require(db.null(index)==0)?}
+  else {let base=std.f64.floor(v);let rounded=if v-base>=0.5 {base+1.0} else {base};require(db.bind_real(index,rounded)==0)?}
+ }, .None => require(db.null(index)==0)?}
+}
+priv fn record_hint_inner(mut db:Connection,h:Hint,at:i64) needs {Sqlite} fails {std.Malformed} {
+ if !host(h.host) || !(h.action=="hint" || h.action=="search" || h.action=="quiet" || h.action=="skipped") {return}
+ let leads=valid_leads(h)
+ let encoded:Option<str>=if leads.len()>0 {.Some(std.json.encode(leads))} else {.None}
+ let signals:Option<str>=match h.signals {.Some(value) => {let text=js_json(value);if slice16(text,8000)==text {.Some(text)} else {.None}}, .None => .None}
+ let rubric=match h.rubric {.Some(s) => slice16(s,40), .None => "unknown"}
+ require(db.prepare("INSERT INTO hint_decision (at,host,harness,agent,rubric,model,predict_model,action,folder,leads,why,signals,calls,ms,trigger,session_id,skill_revision,recipient_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")==0)?
+ require(db.integer(1,at)==0)?
+ require(db.text(2,h.host)==0)?
+ bind_opt(mut db,3,clean_harness(h.harness))?
+ bind_opt(mut db,4,clean_agent(h.agent))?
+ require(db.text(5,rubric)==0)?
+ bind_opt(mut db,6,text_limit(h.model,100))?
+ bind_opt(mut db,7,text_limit(h.predict_model,200))?
+ require(db.text(8,h.action)==0)?
+ bind_opt(mut db,9,clean_folder(h.folder))?
+ bind_opt(mut db,10,encoded)?
+ bind_opt(mut db,11,text_limit(h.why,60))?
+ bind_opt(mut db,12,signals)?
+ bind_number(mut db,13,h.calls)?
+ bind_number(mut db,14,h.ms)?
+ bind_opt(mut db,15,clean_trigger(h.trigger))?
+ bind_opt(mut db,16,clean_id(h.session))?
+ bind_opt(mut db,17,clean_revision(h.revision))?
+ bind_opt(mut db,18,h.recipient)?
+ require(db.step()==0)?
+}
+pub struct Change {pub host:str, pub harness:Option<str>, pub action:str, pub source:str, pub name:str, pub workspace:Option<str>, pub agents:Vec<str>, pub version:Option<str>, pub content_sha256:Option<str>}
+priv fn record_change_inner(mut db:Connection,c:Change,at:i64) needs {Sqlite} fails {std.Malformed} {
+ if !host(c.host) || !folder(c.name) || !(c.action=="created" || c.action=="updated" || c.action=="removed") || !(c.source=="workshop" || c.source=="clawhub" || c.source=="source-install" || c.source=="upload" || c.source=="plugin") {return}
+ let agents=valid_agents(c)
+ let encoded:Option<str>=if agents.len()>0 {.Some(std.json.encode(agents))} else {.None}
+ let version:Option<str>=match c.version {.Some(v) => if slice16(v,64)==v {.Some(v.clone())} else {.None}, .None => .None}
+ require(db.prepare("INSERT INTO skill_change (at,host,harness,action,source,name,workspace,agents,version,content_sha256) VALUES (?,?,?,?,?,?,?,?,?,?)")==0)?
+ require(db.integer(1,at)==0)?
+ require(db.text(2,c.host)==0)?
+ bind_opt(mut db,3,clean_harness(c.harness))?
+ require(db.text(4,c.action)==0)?
+ require(db.text(5,c.source)==0)?
+ require(db.text(6,c.name)==0)?
+ bind_opt(mut db,7,clean_folder(c.workspace))?
+ bind_opt(mut db,8,encoded)?
+ bind_opt(mut db,9,version)?
+ bind_opt(mut db,10,clean_revision(c.content_sha256))?
+ require(db.step()==0)?
+}
+@derive(std.Json)
+pub struct Score {pub folder:str, pub score:f64}
+@derive(std.Json)
+pub struct Rank {pub at:i64, pub scores:Vec<Score>, pub order:Vec<str>, pub fresh:Vec<str>}
+pub fn no_rank() -> Rank {Rank {at:0,order:[],scores:[],fresh:[]}}
+priv fn coltext(db:Connection,index:i32) -> str needs {Sqlite} fails {std.Malformed} {
+ let b=[0u8;8192]
+ let n=Sqlite.column(db.active,index,mut b)
+ require(n>=0)?
+ std.bytes.to_str(b[..n.to_u64()])?
+}
+priv fn scores(mut db:Connection,h:Option<str>,now:i64) -> Vec<Score> needs {Sqlite} fails {std.Malformed} {
+ let by_folder:Map<str,u64>=Map.new()
+ let out:Vec<Score>=[]
+ let by_host=if h.is_some() {" AND harness=?4"} else {""}
+ let query="WITH counted AS (SELECT folder,at FROM skill_use AS earlier WHERE op IN ('load','native_read') AND at>=?1 AND at<?2$by_host AND NOT (harness IS NOT NULL AND EXISTS (SELECT 1 FROM skill_use AS later WHERE later.op IN ('load','native_read') AND later.harness=earlier.harness AND later.agent IS earlier.agent AND later.folder<>earlier.folder AND later.at BETWEEN earlier.at AND earlier.at+60000 AND (later.at>earlier.at OR later.rowid>earlier.rowid))) UNION ALL SELECT folder,at FROM skill_use WHERE op='read_resource' AND at>=?1 AND at<?2$by_host) SELECT folder,SUM(power(2.0,-MAX(0,?3-at)/1209600000.0)) FROM counted GROUP BY folder"
+ let lo=now-7776000000
+ while true {
+  require(Sqlite.rank_cancelled()==0)?
+  require(db.prepare("SELECT at FROM skill_use WHERE at>=? ORDER BY at LIMIT 1 OFFSET 5000")==0)?
+  require(db.integer(1,lo)==0)?
+  let edge=db.step()
+  require(edge>=0)?
+  let hi=if edge==1 {let next=Sqlite.number(db.active,0); if next>lo {next} else {lo+1}} else {9007199254740991}
+  require(db.prepare(query)==0)?
+  require(db.integer(1,lo)==0)?
+  require(db.integer(2,hi)==0)?
+  require(db.integer(3,now)==0)?
+  if h is .Some(id) {require(db.text(4,id)==0)?}
+  while true {
+   let step=db.step()
+   require(step>=0)?
+   if step==0 {break}
+   let name=coltext(db,0)?
+   let value=Sqlite.real(db.active,1)
+   if by_folder.get_cloned_str(name) is .Some(i) {
+    out[i].score+=value
+   } else {
+    by_folder.insert(name.clone(),out.len())
+    out.push(Score {folder:name,score:value})
+   }
+  }
+  if edge==0 {break}
+  lo=hi
+ }
+ out
+}
+priv fn rank_cmp(values:Vec<Score>,i:u64,j:u64) -> std.Ordering needs {Collation} {
+ if values[i].score>values[j].score {return std.Ordering.Less}
+ if values[i].score<values[j].score {return std.Ordering.Greater}
+ let c=Collation.compare(values[i].folder,values[j].folder)
+ if c<0 {std.Ordering.Less} else if c>0 {std.Ordering.Greater} else {i.cmp(j)}
+}
+priv fn make_rank(mut db:Connection,harness_id:str,now:i64,values:Vec<Score>) -> Rank needs {Sqlite,Collation} fails {std.Malformed} {
+ // Only the top 100 names leave the ranking engine. Keep every score for search.
+ // A max-heap retains precisely the same 100 names and original-index tie break.
+ let positions:Vec<u64>=[]
+ for i in 0..values.len() {
+  if i%256==0 {require(Sqlite.rank_cancelled()==0)?}
+  if positions.len()<100 {
+   positions.push(i)
+   let child=positions.len()-1
+   while child>0 {
+    let parent=(child-1)/2
+    if rank_cmp(values,positions[parent],positions[child])!=std.Ordering.Less {break}
+    let t=positions[parent];positions[parent]=positions[child];positions[child]=t
+    child=parent
+   }
+  } else if rank_cmp(values,i,positions[0])==std.Ordering.Less {
+   positions[0]=i
+   let parent=0u64
+   while true {
+    let left=parent*2+1
+    if left>=positions.len() {break}
+    let right=left+1
+    let child=if right<positions.len() && rank_cmp(values,positions[left],positions[right])==std.Ordering.Less {right} else {left}
+    if rank_cmp(values,positions[parent],positions[child])!=std.Ordering.Less {break}
+    let t=positions[parent];positions[parent]=positions[child];positions[child]=t
+    parent=child
+   }
+  }
+ }
+ positions.sort_by(|i:u64,j:u64| rank_cmp(values,i,j))
+ let order:Vec<str>=[]
+ for i in positions {order.push(values[i].folder.clone())}
+ let fresh:Vec<str>=[]
+ require(db.prepare("SELECT name FROM skill_change WHERE harness=?1 AND action IN ('created','updated') AND at>=?2 GROUP BY name ORDER BY MAX(at) DESC,name LIMIT 200")==0)?
+ require(db.text(1,harness_id)==0)?
+ require(db.integer(2,now-1209600000)==0)?
+ while true {let step=db.step();require(step>=0)?;if step==0 {break};fresh.push(coltext(db,0)?)}
+ Rank {at:now,scores:values.clone(),order,fresh}
+}
+
+pub struct RankEntry {pub harness:str, pub rank:Rank}
+pub struct WideRank {pub at:i64, pub scores:Vec<Score>}
+pub struct RankCache {pub held:Vec<RankEntry> = [], pub wide:Option<WideRank> = .None}
+pub fn rank_cached(mut db:Connection,mut cache:RankCache,harness_id:str,now:i64,renew:bool) -> Rank needs {Sqlite,Collation} fails {std.Malformed} {
+ if !renew {
+  for entry in cache.held {
+   if entry.harness==harness_id && now-entry.rank.at<3600000 {return entry.rank.clone()}
+  }
+ }
+ let own=scores(mut db,.Some(harness_id.clone()),now)?
+ let selected:Vec<Score>=if own.len()>0 {own} else {
+  let cached:Option<Vec<Score>>=match cache.wide {.Some(w) => if now-w.at<3600000 {.Some(w.scores.clone())} else {.None}, .None => .None}
+  match cached {.Some(values) => values.clone(), .None => {let values=scores(mut db,.None,now)?;cache.wide=.Some(WideRank {at:now,scores:values.clone()});values}}
+ }
+ let result=make_rank(mut db,harness_id,now,selected)?
+ remember(mut cache,harness_id,result)
+ result
+}
+
+pub fn large_history(mut db:Connection) -> bool needs {Sqlite} fails {std.Malformed} {
+ scalar(mut db,"SELECT EXISTS(SELECT 1 FROM skill_use LIMIT 1 OFFSET 10000)")?==1
+}
+
+pub fn forget(mut cache:RankCache,harness_id:str) {
+ for i in 0..cache.held.len() {
+  if cache.held[i].harness==harness_id {let _=try cache.held.remove(i);break}
+ }
+}
+pub fn remember(mut cache:RankCache,harness_id:str,result:Rank) {
+ forget(mut cache,harness_id)
+ cache.held.push(RankEntry {harness:harness_id.clone(),rank:result.clone()})
+ if cache.held.len()>64 {let _=try cache.held.remove(0)}
+}
+
+pub enum Write {
+    Use {item:Use}
+    Activation {item:Activation,usage:Option<Use>}
+    Finish {item:Finish}
+    Change {item:Change}
+    Hint {item:Hint}
+    Measurement {item:Measurement}
+}
+
+// False means BEGIN itself was busy. Once admitted, the transaction is never replayed.
+priv fn claim(mut db:Connection) -> bool needs {Sqlite} fails {std.Malformed} {
+    require(db.prepare("BEGIN IMMEDIATE")==0)?
+    if db.step()==0 {return true}
+    require(Sqlite.error_code(db.handle)==5)?
+    false
+}
+
+pub fn record(mut db:Connection,value:Write,at:i64) -> bool needs {Sqlite} fails {std.Malformed} {
+    if !claim(mut db)? {return false}
+    try {
+        verify_current(mut db)?
+        match value {
+            .Use {item} => record_use_inner(mut db,item,at)?,
+            .Activation {item,usage} => record_activation_inner(mut db,item,at,usage)?,
+            .Finish {item} => record_finish_inner(mut db,item,at)?,
+            .Change {item} => record_change_inner(mut db,item,at)?,
+            .Hint {item} => record_hint_inner(mut db,item,at)?,
+            .Measurement {item} => {
+                require(item.counters.len()==13)?
+                insert_measurement(mut db,item,at)?
+            },
+        }
+        execute(mut db,"COMMIT")?
+    } catch {std.Malformed {..} => {
+        execute(mut db,"ROLLBACK")?
+        fail std.Malformed {at:0}
+    }}
+    true
+}
+
+// Maintenance yields to writers. A failed sweep closes the connection in the caller.
+pub fn maintain_idle(mut db:Connection,now:i64,restore:i32) -> bool needs {Sqlite} fails {std.Malformed} {
+ require(Sqlite.busy_timeout(db.handle,0)==0)?
+ let more=maintain(mut db,now)?
+ require(Sqlite.busy_timeout(db.handle,restore)==0)?
+ more
+}
+pub fn maintain(mut db:Connection,now:i64) -> bool needs {Sqlite} fails {std.Malformed} {
+ if !claim(mut db)? {return true}
+ try {
+  verify_current(mut db)?
+  let expired=0i64
+  let cutoff=now-180*24*60*60*1000
+  let batch=2000i64
+  for table in ["skill_use","hint_decision","skill_change","skill_activation","run_finished","decision_measurement"] {
+   if table!="decision_measurement" || scalar(mut db,"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='decision_measurement'")?>0 {
+    let query="DELETE FROM $table WHERE rowid IN (SELECT rowid FROM $table WHERE at < ?1 LIMIT ?2)"
+    require(db.prepare(query)==0)?
+    require(db.integer(1,cutoff)==0)?
+    require(db.integer(2,batch)==0)?
+    require(db.step()==0)?
+    expired+=scalar(mut db,"SELECT changes()")?
+   }
+  }
+  let more=expired>=batch
+  if !more {
+   let over=scalar(mut db,"SELECT COUNT(*) FROM skill_use")?-1000000
+   if over>0 {
+    let n=if over>batch {batch} else {over}
+    require(db.prepare("DELETE FROM skill_use WHERE rowid IN (SELECT rowid FROM skill_use ORDER BY at LIMIT ?)")==0)?
+    require(db.integer(1,n)==0)?
+    require(db.step()==0)?
+    more=over>n
+   }
+  }
+  execute(mut db,"COMMIT")?
+  more
+ } catch {std.Malformed {..} => {execute(mut db,"ROLLBACK")?;fail std.Malformed {at:0}}}
+}
+
+priv fn valid_leads(h:Hint) -> Vec<str> {
+ let leads:Vec<str>=[]
+ for lead in h.leads {if folder(lead) && leads.len()<10 {leads.push(lead.clone())}}
+ leads
+}
+priv fn valid_agents(c:Change) -> Vec<str> {
+ let agents:Vec<str>=[]
+ for name in c.agents {if agent(name) && agents.len()<50 {agents.push(name.clone())}}
+ agents
+}
+
+// Hold only bounded fields, even if a caller supplied a large report during migration.
+pub fn bounded_hint(h:Hint) -> Hint {
+ let item=h.clone()
+ item.leads=valid_leads(h)
+ item.rubric=text_limit(h.rubric,40)
+ item.model=text_limit(h.model,100)
+ item.predict_model=text_limit(h.predict_model,200)
+ item.why=text_limit(h.why,60)
+ if h.signals is .Some(value) {
+  let text=js_json(value)
+  if slice16(text,8000)!=text {item.signals=.None}
+ }
+ item
+}
+pub fn bounded_change(c:Change) -> Change {
+ let item=c.clone()
+ item.agents=valid_agents(c)
+ if !folder(c.name) {item.name=""}
+ item.workspace=clean_folder(c.workspace)
+ item.content_sha256=clean_revision(c.content_sha256)
+ if c.version is .Some(v) && slice16(v,64)!=v {item.version=.None}
+ item
+}

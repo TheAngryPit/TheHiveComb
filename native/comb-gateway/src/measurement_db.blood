@@ -1,0 +1,24 @@
+namespace comb.db
+pub struct Measurement {
+    host:str
+    stage:str
+    outcome:str
+    counters:Vec<i64>
+}
+priv fn insert_measurement(mut db:Connection,item:Measurement,at:i64) needs {Sqlite} fails {std.Malformed} {
+    if scalar(mut db,"SELECT count(*) FROM sqlite_master WHERE type='table' AND name='decision_measurement'")?==0 {
+        execute(mut db,"CREATE TABLE IF NOT EXISTS decision_measurement (at INTEGER NOT NULL, host TEXT NOT NULL, origin TEXT NOT NULL, stage TEXT NOT NULL, outcome TEXT NOT NULL, calls INTEGER, attempts INTEGER, failed INTEGER, input INTEGER, output INTEGER, cached INTEGER, suppressed INTEGER, scored INTEGER, timed_out INTEGER, known_input INTEGER, input_responses INTEGER, known_output INTEGER, output_responses INTEGER)")?
+        execute(mut db,"CREATE INDEX IF NOT EXISTS decision_at ON decision_measurement(at)")?
+    }
+    require(db.prepare("INSERT INTO decision_measurement (at,host,origin,stage,outcome,calls,attempts,failed,input,output,cached,suppressed,scored,timed_out,known_input,input_responses,known_output,output_responses) VALUES (?,?,'unknown',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")==0)?
+    require(db.integer(1,at)==0)?
+    require(db.text(2,item.host)==0)?
+    require(db.text(3,item.stage)==0)?
+    require(db.text(4,item.outcome)==0)?
+    for i in 0..item.counters.len() {
+        let v=item.counters[i]
+        let index=i.to_i32()+5
+        if v<0 {require(db.null(index)==0)?} else {require(db.integer(index,v)==0)?}
+    }
+    require(db.step()==0)?
+}

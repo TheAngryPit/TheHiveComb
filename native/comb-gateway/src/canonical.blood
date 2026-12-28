@@ -1,0 +1,162 @@
+namespace comb.rank
+
+fn minus_suffix(w: str, n: u64) -> str {
+    std.text.from_utf8_lossy(w[..w.len() - n])
+}
+
+pub fn canonical(w: str) -> str {
+    match w.len() {
+        3 => {
+            if w == "ler" {return "read"}
+        },
+        4 => {
+            if w == "fuga" {return "leak"}
+            if w == "leck" {return "leak"}
+            if w == "bild" {return "image"}
+            if w == "erro" {return "error"}
+        },
+        5 => {
+            if w == "datei" {return "file"}
+            if w == "pasta" {return "folder"}
+            if w == "teste" {return "test"}
+            if w == "tests" {return "test"}
+            if w == "criar" {return "create"}
+            if w == "lesen" {return "read"}
+            if w == "suche" {return "search"}
+            if w == "rever" {return "review"}
+            if w == "texto" {return "text"}
+        },
+        6 => {
+            if w == "pastas" {return "folder"}
+            if w == "ordner" {return "folder"}
+            if w == "testar" {return "test"}
+            if w == "testes" {return "test"}
+            if w == "testen" {return "test"}
+            if w == "codigo" {return "code"}
+            if w == "agente" {return "agent"}
+            if w == "suchen" {return "search"}
+            if w == "prufen" {return "review"}
+            if w == "janela" {return "window"}
+            if w == "editar" {return "edit"}
+            if w == "imagem" {return "image"}
+            if w == "bilder" {return "image"}
+            if w == "apagar" {return "delete"}
+            if w == "fehler" {return "error"}
+        },
+        7 => {
+            if w == "arquivo" {return "file"}
+            if w == "dateien" {return "file"}
+            if w == "criacao" {return "create"}
+            if w == "agentes" {return "agent"}
+            if w == "agenten" {return "agent"}
+            if w == "memoria" {return "memory"}
+            if w == "leitura" {return "read"}
+            if w == "revisao" {return "review"}
+            if w == "janelas" {return "window"}
+            if w == "fenster" {return "window"}
+            if w == "meeting" {return "meeting"}
+            if w == "reuniao" {return "meeting"}
+            if w == "imagens" {return "image"}
+            if w == "projeto" {return "project"}
+            if w == "projekt" {return "project"}
+            if w == "analise" {return "analyze"}
+            if w == "loschen" {return "delete"}
+            if w == "beheben" {return "fix"}
+        },
+        8 => {
+            if w == "ficheiro" {return "file"}
+            if w == "arquivos" {return "file"}
+            if w == "leistung" {return "performance"}
+            if w == "speicher" {return "memory"}
+            if w == "pesquisa" {return "search"}
+            if w == "procurar" {return "search"}
+            if w == "traduzir" {return "translate"}
+            if w == "traducao" {return "translate"}
+            if w == "escrever" {return "write"}
+            if w == "kalender" {return "calendar"}
+            if w == "meetings" {return "meeting"}
+            if w == "reunioes" {return "meeting"}
+            if w == "mensagem" {return "message"}
+            if w == "dokument" {return "document"}
+            if w == "projetos" {return "project"}
+            if w == "projekte" {return "project"}
+            if w == "analisar" {return "analyze"}
+            if w == "eliminar" {return "delete"}
+            if w == "instalar" {return "install"}
+            if w == "corrigir" {return "fix"}
+            if w == "benutzer" {return "user"}
+        },
+        9 => {
+            if w == "ficheiros" {return "file"}
+            if w == "seguranca" {return "security"}
+            if w == "erstellen" {return "create"}
+            if w == "quellcode" {return "code"}
+            if w == "vazamento" {return "leak"}
+            if w == "pesquisar" {return "search"}
+            if w == "schreiben" {return "write"}
+            if w == "mensagens" {return "message"}
+            if w == "nachricht" {return "message"}
+            if w == "documento" {return "document"}
+            if w == "dokumente" {return "document"}
+            if w == "verificar" {return "check"}
+            if w == "atualizar" {return "update"}
+            if w == "permissao" {return "permission"}
+        },
+        10 => {
+            if w == "sicherheit" {return "security"}
+            if w == "erstellung" {return "create"}
+            if w == "desempenho" {return "performance"}
+            if w == "uberprufen" {return "review"}
+            if w == "ubersetzen" {return "translate"}
+            if w == "bearbeiten" {return "edit"}
+            if w == "calendario" {return "calendar"}
+            if w == "documentos" {return "document"}
+            if w == "instalacao" {return "install"}
+            if w == "permissoes" {return "permission"}
+            if w == "utilizador" {return "user"}
+        },
+        11 => {
+            if w == "verzeichnis" {return "folder"}
+            if w == "privacidade" {return "privacy"}
+            if w == "datenschutz" {return "privacy"}
+            if w == "ubersetzung" {return "translate"}
+            if w == "sincronizar" {return "sync"}
+            if w == "besprechung" {return "meeting"}
+            if w == "nachrichten" {return "message"}
+            if w == "verificacao" {return "check"}
+            if w == "analysieren" {return "analyze"}
+            if w == "repositorio" {return "repository"}
+        },
+        12 => {
+            if w == "installieren" {return "install"}
+            if w == "configuracao" {return "configuration"}
+        },
+        13 => {
+            if w == "sincronizacao" {return "sync"}
+            if w == "besprechungen" {return "meeting"}
+            if w == "aktualisieren" {return "update"}
+            if w == "konfiguration" {return "configuration"}
+        },
+        15 => {
+            if w == "synchronisieren" {return "sync"}
+        },
+        _ => {},
+    }
+    if w.len() > 5 && w.ends_with("ies") {
+        let out = minus_suffix(w, 3)
+        out.push("y")
+        return out
+    }
+    if w.len() > 6 && w.ends_with("ing") { return minus_suffix(w, 3) }
+    if w.len() > 5 && w.ends_with("ed") { return minus_suffix(w, 2) }
+    if w.len() > 4 && w.ends_with("s") && !w.ends_with("ss") && !w.ends_with("us") && !w.ends_with("is") {
+        return minus_suffix(w, 1)
+    }
+    w.clone()
+}
+
+
+pub fn stop(w: str) -> bool {
+    let words: Vec<str> = ["the", "and", "for", "with", "from", "into", "about", "that", "this", "when", "how", "what", "which", "use", "using", "your", "you", "can", "please", "want", "need", "help", "without", "para", "com", "uma", "que", "como", "quando", "sem", "nao", "por", "dos", "das", "und", "der", "die", "ein", "eine", "mit", "fur", "von", "wie", "was", "ohne", "nicht", "les", "des", "pour", "con", "los", "las"]
+    words.contains(w)
+}

@@ -29,7 +29,7 @@ function out(status: string, reason: string, extra: object = {}): number {
   return status === "ok" || status === "listening" || status === "preview" ? 0 : 1;
 }
 
-const valueFlags = ["--view-json", "--run-id", "--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
+const valueFlags = ["--engine", "--view-json", "--run-id", "--gateway-dir", "--port", "--host", "--harness-id", "--mode", "--vault-root", "--target", "--claude-config-dir", "--label", "--launch-agents-dir", "--provider", "--model", "--batch-size", "--max-calls", "--provider-bin", "--action", "--harness", "--skill", "--skills-dir", "--category", "--days", "--limit", "--codex-home", "--codex-bin", "--claude-bin", "--openclaw-state-dir", "--openclaw-bin", "--hermes-home", "--hermes-bin", "--ssh-target", "--key-file", "--base-url", "--predict-model", "--predict-base-url", "--predict-key-file", "--agent", "--trigger"];
 
 /** What every target's installer may read: each takes the options of its own and ignores the rest. */
 export type TargetOptions = InstallOptions & CodexInstallOptions & OpenclawInstallOptions & HermesInstallOptions;
@@ -50,7 +50,7 @@ const usage = [
   "  thehivecomb v2 gateway plugin-update|plugin-rollback --gateway-dir <dir> --json [--apply]",
   "  thehivecomb v2 gateway index --gateway-dir <dir> --vault-root <dir> --json [--apply | --skill <name> [--harness-id <id> [--view-json <view>]]]",
   "      Preview the index, build it with --apply, or inspect a selective pilot revision with --skill.",
-  "  thehivecomb v2 gateway serve --gateway-dir <dir> --json [--port 4791]",
+  "  thehivecomb v2 gateway serve --gateway-dir <dir> --json [--port 4791] [--engine node|blood]",
   "      Run the gateway in this terminal until you stop it.",
   "  thehivecomb v2 gateway autostart --gateway-dir <dir> --json [--port 4791] [--apply]",
   "      Start it now and at every login (macOS launchd). Without --apply it only previews.",
@@ -98,7 +98,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   const gatewayDir = path.resolve(flags.get("--gateway-dir")!);
   if (flags.has("--mode") && flags.get("--mode") !== "owner-vault") return out("invalid_request", "invalid_arguments");
   const allowed: Record<string, string[]> = {
-    serve: ["--port"],
+    serve: ["--port", "--engine"],
     "plugin-update": ["--apply"],
     "plugin-rollback": ["--apply"],
     enroll: ["--host", "--mode", "--vault-root"],
@@ -395,6 +395,12 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       if (!supportedGatewayNode(process.versions.node)) return out("blocked", "node_26_required", { note: "Install Node.js 26.15.1 or a newer 26.x release, then restart the gateway." });
       const port = flags.has("--port") ? Number(flags.get("--port")) : defaultPort;
       if (!Number.isInteger(port) || port < 0 || port > 65535) return out("invalid_request", "invalid_port");
+      const engine = flags.get("--engine") ?? "node";
+      if (engine === "blood") {
+        const { serveBlood } = await import("./blood.js");
+        return await serveBlood(gatewayDir, port);
+      }
+      if (engine !== "node") return out("invalid_request", "invalid_engine");
       const gateway = await startGateway({ gatewayDir, port, decisionOrigin: process.env.THEHIVECOMB_DECISION_RECEIPTS === "1" ? "unknown" : undefined });
       const { refreshOpenclaw } = await import("./install-openclaw.js");
       const plugin = await refreshOpenclaw(gatewayDir, "auto", true);

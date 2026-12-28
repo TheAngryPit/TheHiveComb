@@ -1,0 +1,236 @@
+namespace comb.db
+
+extern service Probe {
+    fn threadsafe() -> i32 = "sqlite3_threadsafe"
+}
+
+priv fn check_cache(mut db:Connection) needs {Sqlite} fails {std.Malformed} {
+    let query="SELECT ?1, ?2 IS NULL"
+    assert db.prepare(query)==0
+    assert db.text(1,"first")==0
+    assert db.integer(2,7)==0
+    assert db.step()==1
+    assert coltext(db,0)?=="first" && Sqlite.number(db.active,1)==0
+    assert db.prepare(query)==0
+    assert db.text(1,"second")==0
+    assert db.step()==-1
+    assert db.null(2)==0
+    assert db.step()==1
+    assert coltext(db,0)?=="second" && Sqlite.number(db.active,1)==1
+    assert db.step()==0 && db.preparations==1
+    for i in 0..64 {assert scalar(mut db,"SELECT $i")?==i.to_i64()}
+    assert db.slots.len()==64 && db.preparations==65
+    assert scalar(mut db,"SELECT 0")?==0 && db.preparations==65
+    assert scalar(mut db,"SELECT 64")?==64
+    assert scalar(mut db,"SELECT 0")?==0 && db.preparations==66
+    assert scalar(mut db,"SELECT 1")?==1 && db.preparations==67
+    assert db.slots.len()==64
+}
+
+priv fn wal(mut db:Connection) needs {Sqlite} fails {std.Malformed} {
+    assert db.prepare("PRAGMA journal_mode=WAL")==0
+    assert db.step()==1 && coltext(db,0)?=="wal"
+    assert db.step()==0
+}
+
+test "prepared statements reset bindings and evict least recent SQL per connection" {
+    provide {std.sys.Host} {
+        let tmp=std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path=tmp.join("cache.db")?
+        provide {Sqlite} {
+            let db=connect(path,1,1000)
+            assert db.is_open()
+            check_cache(mut db)?
+            assert db.prepare("SELECT ?64")==0
+            assert db.null(0)==-1 && db.null(65)==-1
+            for i in 1..64 {assert db.integer(i.to_i32(),i.to_i64())==0}
+            assert db.step()==-1
+            assert db.bind_real(64,123.5)==0
+            assert db.step()==1 && Sqlite.real(db.active,0)==123.5
+            assert db.prepare("SELECT ?65")==-1
+            assert db.prepare("SELECT 1; SELECT 2")==-1
+            assert db.step()==-1 && db.null(1)==-1
+            assert db.prepare("SELECT 1\0; SELECT 2")==-1
+            assert db.prepare("")==-1
+            assert db.prepare("SELECT ?1, typeof(?1), ?2")==0
+            assert db.text(1,"")==0
+            assert db.text(2,"A\0B")==0 && db.step()==1
+            assert coltext(db,0)?=="" && coltext(db,1)?=="text"
+            assert coltext(db,2)?=="A\0B"
+            assert db.close()==0 && !db.is_open()
+            assert db.prepare("SELECT 1")==-1 && db.step()==-1
+            assert db.close()==-1
+        }
+    }
+}
+
+test "a WAL reader sees a stable snapshot and a competing writer gets SQLITE_BUSY" {
+    provide {std.sys.Host} {
+        let tmp=std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path=tmp.join("snapshot.db")?
+        provide {Sqlite,Probe} {
+            assert Probe.threadsafe()!=0
+            let writer=connect(path,1,5000)
+            wal(mut writer)?
+            let other=connect(path,0,0)
+            let old=connect(path,0,5000)
+            let fresh=connect(path,0,5000)
+            check_cache(mut old)?
+            check_cache(mut fresh)?
+            check_cache(mut other)?
+            wal(mut old)?
+            wal(mut fresh)?
+            wal(mut other)?
+            let count="SELECT COUNT(*) FROM controls"
+            execute(mut writer,"CREATE TABLE controls (entry TEXT)")?
+            execute(mut old,"BEGIN")?
+            assert scalar(mut old,count)?==0
+            execute(mut writer,"BEGIN IMMEDIATE")?
+            execute(mut writer,"INSERT INTO controls VALUES ('first')")?
+            assert scalar(mut writer,count)?==1
+            assert scalar(mut fresh,count)?==0
+            assert other.prepare("BEGIN IMMEDIATE")==0 && other.step()==-1
+            assert Sqlite.error_code(other.handle)==5
+            execute(mut writer,"COMMIT")?
+            assert scalar(mut old,count)?==0 && scalar(mut fresh,count)?==1
+            execute(mut old,"COMMIT")?
+            assert scalar(mut old,count)?==1
+            execute(mut other,"BEGIN IMMEDIATE")?
+            execute(mut other,"INSERT INTO controls VALUES ('private')")?
+            assert scalar(mut other,count)?==2 && scalar(mut fresh,count)?==1
+            execute(mut other,"ROLLBACK")?
+            assert scalar(mut fresh,count)?==1 && scalar(mut other,count)?==1
+            assert writer.close()==0 && other.close()==0 && old.close()==0 && fresh.close()==0
+        }
+    }
+}
+
+priv fn write_rows(file:str, owner:i64, gate:std.sync.Latch) needs {Sqlite} {
+    let db=connect(file,0,5000)
+    assert db.is_open()
+    gate.count_down()
+    assert gate.wait_timeout(std.time.seconds(10))
+    for i in 0..100 {
+        let n=i.to_i64()
+        let label="connection-$owner-$n"
+        assert db.prepare("INSERT INTO sample VALUES(?,?,?)")==0
+        assert db.integer(1,owner)==0
+        assert db.integer(2,n)==0
+        assert db.text(3,label)==0 && db.step()==0
+    }
+    assert db.close()==0
+}
+
+test "four concurrent connections preserve the owner and label of all 400 rows" {
+    provide {std.sys.Host} {
+        let tmp=std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path=tmp.join("writers.db")?
+        provide {Sqlite,std.tasks.PoolTasks} {
+            let db=connect(path,1,5000)
+            wal(mut db)?
+            execute(mut db,"CREATE TABLE sample(owner INTEGER, seq INTEGER, label TEXT, PRIMARY KEY(owner,seq))")?
+            let gate=std.sync.Latch.new(4)
+            all {
+                write_rows(path,0,gate),
+                write_rows(path,1,gate),
+                write_rows(path,2,gate),
+                write_rows(path,3,gate)
+            }
+            assert gate.try_wait()
+            assert db.prepare("SELECT owner, seq, label FROM sample ORDER BY owner, seq")==0
+            for owner in 0..4 {
+                for i in 0..100 {
+                    assert db.step()==1
+                    assert Sqlite.number(db.active,0)==owner.to_i64()
+                    assert Sqlite.number(db.active,1)==i.to_i64()
+                    assert coltext(db,2)?=="connection-$owner-$i"
+                }
+            }
+            assert db.step()==0
+            assert db.prepare("PRAGMA integrity_check")==0
+            assert db.step()==1 && coltext(db,0)?=="ok" && db.step()==0
+            assert db.close()==0
+        }
+    }
+}
+
+test "retention keeps a row at exactly 180 days and drains at most 2000 per table" {
+    provide {std.sys.Host} {
+        let tmp=std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path=tmp.join("retention.db")?
+        provide {Sqlite} {
+            let db=empty()
+            assert open_journal(mut db,path,5000)?
+            let now=1700000000000i64
+            let cutoff=now-180*24*60*60*1000
+            execute(mut db,"WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<2001) INSERT INTO skill_use(at,host,folder,hash,op) SELECT $cutoff-1,'codex','old','abc','load' FROM n")?
+            execute(mut db,"INSERT INTO skill_use(at,host,folder,hash,op) VALUES($cutoff,'codex','edge','def','load'),($cutoff+1,'codex','new','ghi','load')")?
+            assert maintain(mut db,now)?
+            assert scalar(mut db,"SELECT count(*) FROM skill_use")?==3
+            assert !maintain(mut db,now)?
+            assert scalar(mut db,"SELECT count(*) FROM skill_use")?==2
+            assert scalar(mut db,"SELECT min(at) FROM skill_use")?==cutoff
+            assert !maintain(mut db,now+1)?
+            assert scalar(mut db,"SELECT count(*) FROM skill_use")?==1
+            assert scalar(mut db,"SELECT min(at) FROM skill_use")?==cutoff+1
+            assert db.close()==0
+        }
+    }
+}
+
+test "a failed retention batch rolls back all six tables and resumes with the same cutoff" {
+    provide {std.sys.Host} {
+        let tmp=std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path=tmp.join("rollback.db")?
+        provide {Sqlite} {
+            let db=empty()
+            assert open_journal(mut db,path,5000)?
+            let now=1700000000000i64
+            let tables=["skill_use","hint_decision","skill_change","skill_activation","run_finished","decision_measurement"]
+            execute(mut db,"INSERT INTO skill_use(at,host,folder,hash,op) VALUES(1,'codex','foo','a','load')")?
+            execute(mut db,"INSERT INTO hint_decision(at,host,rubric,action) VALUES(1,'codex','one','quiet')")?
+            execute(mut db,"INSERT INTO skill_change(at,host,action,source,name) VALUES(1,'codex','created','plugin','foo')")?
+            execute(mut db,"INSERT INTO skill_activation(at,host,skill_id,activation_id,activation_source,delivered) VALUES(1,'codex','foo','a','shortcut',1)")?
+            execute(mut db,"INSERT INTO run_finished(at,host,harness,run_id) VALUES(1,'codex','test','one')")?
+            let counters:Vec<i64>=[]
+            for _ in 0..13 {counters.push(0)}
+            assert record(mut db,.Measurement {item:Measurement {host:"codex",stage:"native",outcome:"quiet",counters}},1)?
+            execute(mut db,"CREATE TRIGGER stop_sweep BEFORE DELETE ON decision_measurement BEGIN SELECT RAISE(ABORT,'pause'); END")?
+            let failed=try {let _=maintain(mut db,now)?;false} catch {_ => true}
+            assert failed
+            for table in tables {assert scalar(mut db,"SELECT COUNT(*) FROM $table")?==1}
+            execute(mut db,"DROP TRIGGER stop_sweep")?
+            assert !maintain(mut db,now)?
+            for table in tables {assert scalar(mut db,"SELECT COUNT(*) FROM $table")?==0}
+            assert db.close()==0
+        }
+    }
+}
+
+test "a busy migration commit discards uncommitted shape verification" {
+    provide {std.sys.Host} {
+        let tmp=std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path=tmp.join("locked.db")?
+        provide {Sqlite} {
+            let reader=connect(path,1,0)
+            assert reader.is_open()
+            execute(mut reader,"BEGIN")?
+            assert scalar(mut reader,"SELECT count(*) FROM sqlite_schema")?==0
+            let writer=empty()
+            assert !open_journal(mut writer,path,50)?
+            assert writer.is_open() && writer.verified.is_none()
+            assert scalar(mut reader,"PRAGMA user_version")?==0
+            execute(mut reader,"ROLLBACK")?
+            assert reader.close()==0
+            assert open_journal(mut writer,path,50)?
+            assert writer.verified.is_some() && scalar(mut writer,"PRAGMA user_version")?==8
+            assert writer.close()==0
+        }
+    }
+}

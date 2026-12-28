@@ -1,0 +1,41 @@
+namespace comb.vault
+
+pub shareable extern service Os {
+    fn open(path:[u8]) -> i32 = "cv_open"
+    fn fstat(fd:i32, mut out:[u64]) -> i32 = "cv_fstat"
+    fn lstat(path:[u8], mut out:[u64]) -> i32 = "cv_lstat"
+    fn realpath(path:[u8], mut out:[u8]) -> i32 = "cv_realpath"
+    fn read(fd:i32, mut out:[u8]) -> i32 = "cv_read"
+    fn close(fd:i32) -> i32 = "cv_close"
+    fn opendir(path:[u8]) -> u64 = "cv_opendir"
+    fn readdir(dir:u64, mut out:[u8]) -> i32 = "cv_readdir"
+    fn closedir(dir:u64) -> i32 = "cv_closedir"
+    fn sha256(bytes:[u8], mut out:[u8]) -> i32 = "cv_sha256"
+    fn collate(a:[u8], b:[u8]) -> i32 = "cv_collate"
+}
+
+pub fn read_inside(root:str,target:str,limit:u64) -> Option<Vec<u8>> needs {Os} {
+    let fd=Os.open(target)
+    if fd<0 {return .None}
+    let data=verified_read(fd,root,target,limit)
+    if Os.close(fd)!=0 {return .None}
+    data
+}
+priv fn verified_read(fd:i32,root:[u8],target:[u8],limit:u64) -> Option<Vec<u8>> needs {Os} {
+    let before=[0u64;8]
+    if Os.fstat(fd,mut before)!=0 || (before[3] & 61440)!=32768 || before[2]>limit {return .None}
+    let pathbuf=[0u8;4096]
+    let resolved=Os.realpath(target,mut pathbuf)
+    if resolved<=0 || resolved.to_u64()<=root.len() || pathbuf[root.len()]!=47 ||
+        !std.bytes.eq(pathbuf[..root.len()],root) {return .None}
+    let there=[0u64;8]
+    if Os.lstat(pathbuf[..resolved.to_u64()],mut there)!=0 || before[0]!=there[0] || before[1]!=there[1] {return .None}
+    let size=before[2]
+    let output=Vec.filled<u8>(size,0u8)
+    let n=Os.read(fd,mut output.view_of_mut())
+    if n<0 || n.to_u64()!=size {return .None}
+    let after=[0u64;8]
+    if Os.fstat(fd,mut after)!=0 || before[2]!=after[2] || before[4]!=after[4] ||
+        before[5]!=after[5] || before[6]!=after[6] || before[7]!=after[7] {return .None}
+    .Some(move output)
+}

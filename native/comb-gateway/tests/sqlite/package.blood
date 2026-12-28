@@ -1,0 +1,1 @@
+Package { name: "comb", version: "0.1.0", ffi: Ffi { symbols: ["comb_*","cv_*","sqlite3_*"], common: Link { c_sources: ["sqlite.c"], libs: ["sqlite3"] } } }

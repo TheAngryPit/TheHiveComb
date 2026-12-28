@@ -1,0 +1,127 @@
+namespace comb.db
+
+priv fn verify_schema(mut db:Connection) needs {Sqlite} fails {std.Malformed} {
+    for query in [
+        "WITH expected(name,type,nn,dflt,pk,hidden) AS (VALUES ('at','INTEGER',1,NULL,0,0),('host','TEXT',1,NULL,0,0),('folder','TEXT',1,NULL,0,0),('hash','TEXT',1,NULL,0,0),('op','TEXT',1,NULL,0,0),('harness','TEXT',0,NULL,0,0),('agent','TEXT',0,NULL,0,0)) SELECT (SELECT COUNT(*) FROM (SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('skill_use') EXCEPT SELECT * FROM expected))+(SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('skill_use')))",
+        "WITH expected(name,type,nn,dflt,pk,hidden) AS (VALUES ('id','INTEGER',0,NULL,1,0),('at','INTEGER',1,NULL,0,0),('host','TEXT',1,NULL,0,0),('harness','TEXT',0,NULL,0,0),('rubric','TEXT',1,NULL,0,0),('model','TEXT',0,NULL,0,0),('predict_model','TEXT',0,NULL,0,0),('action','TEXT',1,NULL,0,0),('folder','TEXT',0,NULL,0,0),('leads','TEXT',0,NULL,0,0),('why','TEXT',0,NULL,0,0),('signals','TEXT',0,NULL,0,0),('calls','INTEGER',0,NULL,0,0),('ms','INTEGER',0,NULL,0,0),('loaded_folder','TEXT',0,NULL,0,0),('loaded_at','INTEGER',0,NULL,0,0),('outcome','TEXT',0,NULL,0,0),('agent','TEXT',0,NULL,0,0),('trigger','TEXT',0,NULL,0,0),('session_id','TEXT',0,NULL,0,0),('skill_revision','TEXT',0,NULL,0,0),('recipient_hash','TEXT',0,NULL,0,0)) SELECT (SELECT COUNT(*) FROM (SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('hint_decision') EXCEPT SELECT * FROM expected))+(SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('hint_decision')))",
+        "WITH expected(name,type,nn,dflt,pk,hidden) AS (VALUES ('id','INTEGER',0,NULL,1,0),('at','INTEGER',1,NULL,0,0),('host','TEXT',1,NULL,0,0),('harness','TEXT',0,NULL,0,0),('agent','TEXT',0,NULL,0,0),('session_id','TEXT',0,NULL,0,0),('run_id','TEXT',0,NULL,0,0),('recipient_hash','TEXT',0,NULL,0,0),('skill_id','TEXT',1,NULL,0,0),('skill_revision','TEXT',0,NULL,0,0),('revision_status','TEXT',1,'''unknown''',0,0),('activation_id','TEXT',1,NULL,0,0),('activation_source','TEXT',1,NULL,0,0),('tool_call_id','TEXT',0,NULL,0,0),('delivered','INTEGER',1,NULL,0,0)) SELECT (SELECT COUNT(*) FROM (SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('skill_activation') EXCEPT SELECT * FROM expected))+(SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('skill_activation')))",
+        "WITH expected(name,type,nn,dflt,pk,hidden) AS (VALUES ('id','INTEGER',0,NULL,1,0),('at','INTEGER',1,NULL,0,0),('host','TEXT',1,NULL,0,0),('harness','TEXT',1,NULL,0,0),('agent','TEXT',0,NULL,0,0),('session_id','TEXT',0,NULL,0,0),('run_id','TEXT',1,NULL,0,0)) SELECT (SELECT COUNT(*) FROM (SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('run_finished') EXCEPT SELECT * FROM expected))+(SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('run_finished')))",
+        "WITH expected(name,type,nn,dflt,pk,hidden) AS (VALUES ('id','INTEGER',0,NULL,1,0),('at','INTEGER',1,NULL,0,0),('host','TEXT',1,NULL,0,0),('harness','TEXT',0,NULL,0,0),('action','TEXT',1,NULL,0,0),('source','TEXT',1,NULL,0,0),('name','TEXT',1,NULL,0,0),('workspace','TEXT',0,NULL,0,0),('agents','TEXT',0,NULL,0,0),('version','TEXT',0,NULL,0,0),('content_sha256','TEXT',0,NULL,0,0)) SELECT (SELECT COUNT(*) FROM (SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('skill_change') EXCEPT SELECT * FROM expected))+(SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('skill_change')))"
+    ] {require(scalar(mut db,query)?==0)?}
+    if scalar(mut db,"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='decision_measurement'")?>0 {
+        require(scalar(mut db,"WITH expected(name,type,nn,dflt,pk,hidden) AS (VALUES ('at','INTEGER',1,NULL,0,0),('host','TEXT',1,NULL,0,0),('origin','TEXT',1,NULL,0,0),('stage','TEXT',1,NULL,0,0),('outcome','TEXT',1,NULL,0,0),('calls','INTEGER',0,NULL,0,0),('attempts','INTEGER',0,NULL,0,0),('failed','INTEGER',0,NULL,0,0),('input','INTEGER',0,NULL,0,0),('output','INTEGER',0,NULL,0,0),('cached','INTEGER',0,NULL,0,0),('suppressed','INTEGER',0,NULL,0,0),('scored','INTEGER',0,NULL,0,0),('timed_out','INTEGER',0,NULL,0,0),('known_input','INTEGER',0,NULL,0,0),('input_responses','INTEGER',0,NULL,0,0),('known_output','INTEGER',0,NULL,0,0),('output_responses','INTEGER',0,NULL,0,0)) SELECT (SELECT COUNT(*) FROM (SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('decision_measurement') EXCEPT SELECT * FROM expected))+(SELECT COUNT(*) FROM (SELECT * FROM expected EXCEPT SELECT name,type,\"notnull\",dflt_value,pk,hidden FROM pragma_table_xinfo('decision_measurement')))")?==0)?
+    }
+    require(scalar(mut db,"SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='run_finished_identity' AND sql = 'CREATE UNIQUE INDEX run_finished_identity ON run_finished (host, harness, COALESCE(agent, ''''), COALESCE(session_id, ''''), run_id)'")?==1)?
+}
+
+priv fn verify_current(mut db:Connection) needs {Sqlite} fails {std.Malformed} {
+    let version=scalar(mut db,"PRAGMA user_version")?
+    require(version==8 || version==9)?
+    let generation=scalar(mut db,"PRAGMA schema_version")?
+    if db.verified!=.Some(generation) {verify_schema(mut db)?;db.verified=.Some(generation)}
+}
+
+pub fn close(mut db:Connection) needs {Sqlite} fails {std.Malformed} {require(db.close()==0)?}
+priv fn has_column(mut db:Connection,table:str,column:str) -> bool needs {Sqlite} fails {std.Malformed} {
+    let query="SELECT COUNT(*) FROM pragma_table_xinfo('$table') WHERE name='$column'"
+    scalar(mut db,query)?>0
+}
+
+priv fn attribution(mut db:Connection) -> bool needs {Sqlite} fails {std.Malformed} {
+    scalar(mut db,"SELECT (SELECT COUNT(*) FROM pragma_table_xinfo('hint_decision') WHERE name IN ('session_id','skill_revision','recipient_hash'))+(SELECT COUNT(*) FROM pragma_table_xinfo('skill_activation') WHERE name='recipient_hash')")?==4
+}
+
+priv fn prepare_legacy(mut db:Connection,version:i64) needs {Sqlite} fails {std.Malformed} {
+    if version==0 {require(scalar(mut db,"SELECT COUNT(*) FROM sqlite_schema")?==0)?}
+    if version>0 && version<=6 {
+        if !has_column(mut db,"skill_use","harness")? {execute(mut db,"ALTER TABLE skill_use ADD COLUMN harness TEXT")?}
+        if !has_column(mut db,"skill_use","agent")? {execute(mut db,"ALTER TABLE skill_use ADD COLUMN agent TEXT")?}
+    }
+    if version==7 {
+        if !has_column(mut db,"skill_activation","session_id")? {execute(mut db,"ALTER TABLE skill_activation ADD COLUMN session_id TEXT")?}
+        if !has_column(mut db,"skill_activation","revision_status")? {execute(mut db,"ALTER TABLE skill_activation ADD COLUMN revision_status TEXT NOT NULL DEFAULT 'unknown'")?}
+    }
+    for sql in [
+        "CREATE TABLE IF NOT EXISTS skill_use (at INTEGER NOT NULL, host TEXT NOT NULL, folder TEXT NOT NULL, hash TEXT NOT NULL, op TEXT NOT NULL, harness TEXT, agent TEXT)",
+        "CREATE INDEX IF NOT EXISTS skill_use_at ON skill_use (at)",
+        "CREATE INDEX IF NOT EXISTS skill_use_folder ON skill_use (folder, at)",
+        "CREATE INDEX IF NOT EXISTS skill_use_harness ON skill_use (harness, at)",
+        "CREATE TABLE IF NOT EXISTS hint_decision (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, rubric TEXT NOT NULL, model TEXT, predict_model TEXT, action TEXT NOT NULL, folder TEXT, leads TEXT, why TEXT, signals TEXT, calls INTEGER, ms INTEGER, loaded_folder TEXT, loaded_at INTEGER, outcome TEXT, agent TEXT, trigger TEXT, session_id TEXT, skill_revision TEXT, recipient_hash TEXT)",
+        "CREATE INDEX IF NOT EXISTS hint_decision_harness ON hint_decision (harness, at)",
+        "CREATE INDEX IF NOT EXISTS hint_decision_at ON hint_decision (at)",
+        "CREATE TABLE IF NOT EXISTS skill_change (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, action TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, workspace TEXT, agents TEXT, version TEXT, content_sha256 TEXT)",
+        "CREATE INDEX IF NOT EXISTS skill_change_host ON skill_change (host, at)",
+        "CREATE TABLE IF NOT EXISTS skill_activation (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT, agent TEXT, session_id TEXT, run_id TEXT, recipient_hash TEXT, skill_id TEXT NOT NULL, skill_revision TEXT, revision_status TEXT NOT NULL DEFAULT 'unknown', activation_id TEXT NOT NULL, activation_source TEXT NOT NULL, tool_call_id TEXT, delivered INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS skill_activation_at ON skill_activation (at)",
+        "CREATE INDEX IF NOT EXISTS skill_activation_skill ON skill_activation (skill_id, at)",
+        "CREATE INDEX IF NOT EXISTS skill_activation_receipt ON skill_activation (harness, run_id, host, agent, session_id, activation_source, skill_id, skill_revision, tool_call_id)",
+        "CREATE TABLE IF NOT EXISTS run_finished (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, host TEXT NOT NULL, harness TEXT NOT NULL, agent TEXT, session_id TEXT, run_id TEXT NOT NULL)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS run_finished_identity ON run_finished (host, harness, COALESCE(agent, ''), COALESCE(session_id, ''), run_id)"
+    ] {execute(mut db,sql)?}
+}
+
+priv fn add_attribution(mut db:Connection) needs {Sqlite} fails {std.Malformed} {
+    if !has_column(mut db,"hint_decision","agent")? {execute(mut db,"ALTER TABLE hint_decision ADD COLUMN agent TEXT")?}
+    if !has_column(mut db,"hint_decision","trigger")? {execute(mut db,"ALTER TABLE hint_decision ADD COLUMN trigger TEXT")?}
+    if !has_column(mut db,"hint_decision","session_id")? {execute(mut db,"ALTER TABLE hint_decision ADD COLUMN session_id TEXT")?}
+    if !has_column(mut db,"hint_decision","skill_revision")? {execute(mut db,"ALTER TABLE hint_decision ADD COLUMN skill_revision TEXT")?}
+    if !has_column(mut db,"hint_decision","recipient_hash")? {execute(mut db,"ALTER TABLE hint_decision ADD COLUMN recipient_hash TEXT")?}
+    if !has_column(mut db,"skill_activation","recipient_hash")? {execute(mut db,"ALTER TABLE skill_activation ADD COLUMN recipient_hash TEXT")?}
+}
+
+priv fn migrate(mut db:Connection) -> bool needs {Sqlite} fails {std.Malformed} {
+    let observed=scalar(mut db,"PRAGMA user_version")?
+    require(observed>=0 && observed<=9)?
+    if observed==9 || (observed==8 && attribution(mut db)?) {return true}
+    execute(mut db,"BEGIN IMMEDIATE")?
+    try {
+        let version=scalar(mut db,"PRAGMA user_version")?
+        require(version>=0 && version<=9)?
+        if version<8 {prepare_legacy(mut db,version)?}
+        if version<8 || (version==8 && !attribution(mut db)?) {add_attribution(mut db)?}
+        if version<8 {execute(mut db,"PRAGMA user_version=8")?}
+        verify_current(mut db)?
+        execute(mut db,"COMMIT")?
+    } catch {std.Malformed {..} => {
+        let busy=Sqlite.error_code(db.handle)==5
+        execute(mut db,"ROLLBACK")?
+        db.verified=.None
+        if busy {return false}
+        fail std.Malformed {at:0}
+    }}
+    true
+}
+
+// Only the opening transaction can be resumed. Never repeat a receipt after a failed write.
+pub fn open_journal(mut db:Connection,path:str,timeout:i32) -> bool needs {Sqlite} fails {std.Malformed} {
+    if !db.is_open() {
+        db=connect(path,1,0)
+        require(db.is_open())?
+    } else {
+        require(Sqlite.busy_timeout(db.handle,0)==0)?
+    }
+    try {
+        if !migrate(mut db)? {return false}
+        verify_current(mut db)?
+        require(Sqlite.busy_timeout(db.handle,0)==0)?
+        require(db.prepare("PRAGMA journal_mode=WAL")==0 && db.step()==1)?
+        require(coltext(db,0)?=="wal" && db.step()==0)?
+        execute(mut db,"PRAGMA synchronous=NORMAL")?
+        require(Sqlite.busy_timeout(db.handle,timeout)==0)?
+    } catch {std.Malformed {..} => {
+        if Sqlite.error_code(db.handle)==5 {return false}
+        fail std.Malformed {at:0}
+    }}
+    true
+}
+
+pub fn open_readonly(path:str) -> Connection needs {Sqlite} fails {std.Malformed} {
+    let db=connect(path,2,50)
+    require(db.is_open())?
+    try {
+        execute(mut db,"PRAGMA query_only=ON")?
+        execute(mut db,"BEGIN")?
+        verify_current(mut db)?
+    } catch {std.Malformed {..} => {let _=db.close(); fail std.Malformed {at:0}}}
+    db
+}

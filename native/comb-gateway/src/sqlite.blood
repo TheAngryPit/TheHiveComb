@@ -1,0 +1,136 @@
+namespace comb.db
+
+pub shareable extern service Sqlite {
+    fn open(path:[u8],create:i32,timeout:i32) -> Option<std.ffi.MutPtr<u8>> = "comb_sqlite_open"
+    fn prepare(db:std.ffi.MutPtr<u8>,sql:[u8]) -> Option<std.ffi.MutPtr<u8>> = "comb_sqlite_prepare"
+    fn text(stmt:std.ffi.MutPtr<u8>,index:i32,value:[u8]) -> i32 = "comb_sqlite_bind_text"
+    fn column(stmt:std.ffi.MutPtr<u8>,index:i32,mut out:[u8]) -> i32 = "comb_sqlite_column"
+    fn error_code(db:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_errcode"
+    fn busy_timeout(db:std.ffi.MutPtr<u8>,ms:i32) -> i32 = "sqlite3_busy_timeout"
+    fn rank_cancel(value:i32) = "comb_rank_cancel"
+    fn rank_cancelled() -> i32 = "comb_rank_cancelled"
+    fn wait(ms:i32) -> i32 = "sqlite3_sleep"
+    fn close(db:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_close"
+    fn finalize(stmt:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_finalize"
+    fn reset(stmt:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_reset"
+    fn clear(stmt:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_clear_bindings"
+    fn arity(stmt:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_bind_parameter_count"
+    fn null(stmt:std.ffi.MutPtr<u8>,index:i32) -> i32 = "sqlite3_bind_null"
+    fn integer(stmt:std.ffi.MutPtr<u8>,index:i32,value:i64) -> i32 = "sqlite3_bind_int64"
+    fn bind_real(stmt:std.ffi.MutPtr<u8>,index:i32,value:f64) -> i32 = "sqlite3_bind_double"
+    fn step(stmt:std.ffi.MutPtr<u8>) -> i32 = "sqlite3_step"
+    fn number(stmt:std.ffi.MutPtr<u8>,index:i32) -> i64 = "sqlite3_column_int64"
+    fn real(stmt:std.ffi.MutPtr<u8>,index:i32) -> f64 = "sqlite3_column_double"
+}
+
+priv struct Statement {
+    sql:str
+    handle:std.ffi.MutPtr<u8>
+    touched:u64
+    parameters:i32
+}
+
+pub struct Connection {
+    priv handle:std.ffi.MutPtr<u8>=std.ffi.MutPtr.null<u8>()
+    priv active:std.ffi.MutPtr<u8>=std.ffi.MutPtr.null<u8>()
+    priv slots:Vec<Statement>=[]
+    priv tick:u64=0
+    priv bound:u64=0
+    priv parameters:i32=0
+    priv preparations:u64=0
+    priv verified:Option<i64> = .None
+}
+
+pub fn empty() -> Connection { Connection {} }
+
+pub fn Connection.is_open(db:Connection) -> bool { !db.handle.is_null() }
+
+priv fn connect(path:str,create:i32,timeout:i32) -> Connection needs {Sqlite} {
+    Connection {handle:Sqlite.open(path,create,timeout) ?? std.ffi.MutPtr.null<u8>()}
+}
+
+pub fn Connection.close(mut db:Connection) -> i32 needs {Sqlite} {
+    if !db.is_open() {return -1}
+    for slot in db.slots {let _=Sqlite.finalize(slot.handle)}
+    let rc=Sqlite.close(db.handle)
+    db=empty()
+    rc
+}
+
+pub fn Connection.prepare(mut db:Connection, sql:str) -> i32 needs {Sqlite} {
+    if !db.is_open() {return -1}
+    if !db.active.is_null() {
+        let last=db.active
+        db.active=std.ffi.MutPtr.null<u8>()
+        let _=Sqlite.reset(last)
+        if Sqlite.clear(last)!=0 {return -1}
+    }
+    db.bound=0
+    db.parameters=0
+    db.tick+=1
+    let oldest=0u64
+    for i in 0..db.slots.len() {
+        if db.slots[i].sql==sql {
+            db.slots[i].touched=db.tick
+            db.active=db.slots[i].handle
+            db.parameters=db.slots[i].parameters
+            return 0
+        }
+        if db.slots[i].touched<db.slots[oldest].touched {oldest=i}
+    }
+    let handle=Sqlite.prepare(db.handle,sql) ?? std.ffi.MutPtr.null<u8>()
+    if handle.is_null() {return -1}
+    let parameters=Sqlite.arity(handle)
+    if parameters<0 || parameters>64 {let _=Sqlite.finalize(handle); return -1}
+    let slot=Statement {sql:sql.clone(),handle,parameters,touched:db.tick}
+    if db.slots.len()==64 {
+        let _=Sqlite.finalize(db.slots[oldest].handle)
+        db.slots[oldest]=move slot
+    } else {db.slots.push(move slot)}
+    db.preparations+=1
+    db.active=handle
+    db.parameters=parameters
+    0
+}
+
+priv fn Connection.accepts(db:Connection, i:i32) -> bool {
+    !db.active.is_null() && i>=1 && i<=db.parameters
+}
+
+priv fn Connection.mark(mut db:Connection, i:i32, rc:i32) -> i32 {
+    if rc!=0 {return -1}
+    db.bound=db.bound | (1u64<<(i-1).to_u64())
+    0
+}
+
+
+pub fn Connection.text(mut db:Connection, i:i32, value:str) -> i32 needs {Sqlite} {
+    if !db.accepts(i) {return -1}
+    let rc=Sqlite.text(db.active,i,value)
+    db.mark(i,rc)
+}
+
+pub fn Connection.integer(mut db:Connection, i:i32, value:i64) -> i32 needs {Sqlite} {
+    if !db.accepts(i) {return -1}
+    let rc=Sqlite.integer(db.active,i,value)
+    db.mark(i,rc)
+}
+
+pub fn Connection.null(mut db:Connection, i:i32) -> i32 needs {Sqlite} {
+    if !db.accepts(i) {return -1}
+    let rc=Sqlite.null(db.active,i)
+    db.mark(i,rc)
+}
+
+pub fn Connection.bind_real(mut db:Connection, i:i32, value:f64) -> i32 needs {Sqlite} {
+    if !db.accepts(i) {return -1}
+    let rc=Sqlite.bind_real(db.active,i,value)
+    db.mark(i,rc)
+}
+
+pub fn Connection.step(db:Connection) -> i32 needs {Sqlite} {
+    if db.active.is_null() {return -1}
+    let all=if db.parameters==64 {18446744073709551615u64} else {(1u64<<db.parameters.to_u64())-1}
+    if db.bound!=all {return -1}
+    match Sqlite.step(db.active) {100=>1,101=>0,_=>-1}
+}

@@ -1,0 +1,236 @@
+namespace comb
+priv fn low_context(s:str) -> bool needs {comb.rank.Unicode} {
+    let v=comb.rank.transform(s,2) ?? s.clone()
+    let text=comb.rank.transform(v,0) ?? v.clone()
+    let pattern=r"^\s*(?:(?:revê|reveja|revisa)\s+(?:isto|isso|este|esta|este\s+assunto|esta\s+coisa)|review\s+(?:this|it|that))[.!?\s]*$"
+    comb.rank.Unicode.regex_matches(text,pattern)==1
+}
+priv fn native_rank(mut snap:Snapshot,menu:Vec<Offer>,msg:str) -> Vec<comb.rank.Discovery> needs {comb.rank.Unicode} {
+    if !snap.data.complete || menu.len()==0 || !index(mut snap,true) {return []}
+    let .Some(snapshot)=snap.index else {return []}
+    let visible_rows:Vec<comb.rank.Visible>=[]
+    for item in menu {visible_rows.push(comb.rank.Visible {index:item.index,usage:0.0})}
+    comb.rank.discover(snapshot,msg,visible_rows,true) ?? []
+}
+priv fn focus_end(rows:Vec<comb.rank.Discovery>) -> u64 {
+    if rows.len()==0 {return 0}
+    let best=rows[0]
+    let large=best.hits<2 || best.rare_hits==0
+    let leader=best.hits>=3 && best.rare_hits>=2 && (rows.len()<2 || rows[1].score<best.score*0.72)
+    let limit=if large {48u64} else if leader {8u64} else {16u64}
+    let end=std.num.min<u64>(rows.len(),limit)
+    let boundary=rows[end-1].score
+    let high=end
+    while high<rows.len() && rows[high].score==boundary {high+=1}
+    if high<=limit*2 || boundary>=best.score*0.72 {return high}
+    while end>0 && rows[end-1].score==boundary {end-=1}
+    if end>=3 {end} else {high}
+}
+priv fn focused(snap:Snapshot,job:Ticket,ids:Vec<u64>) -> Vec<u64> {
+    if ids.len()<=12 || !job.fast || !job.config.shortlist {return ids.clone()}
+    let eligible:Map<str,bool>=Map.new()
+    for i in ids {
+        let name=job.menu[i].name
+        if eligible.contains(name) {return ids.clone()}
+        eligible.insert(name.clone(),true)
+    }
+    let here:Vec<comb.rank.Discovery>=[]
+    for row in job.ranked {if eligible.contains(snap.data.skills[row.index].name) {here.push(row.clone())}}
+    if here.len()<3 || here[0].hits<2 || here[0].rare_hits==0 {return ids.clone()}
+    let end=focus_end(here)
+    if end>16 || end<here.len() && here[end].score>=here[0].score*0.72 {return ids.clone()}
+    let keep:Vec<str>=[]
+    for i in 0..end {keep.push(snap.data.skills[here[i].index].name.clone())}
+    let narrowed:Vec<u64>=[]
+    for i in ids {if keep.contains(job.menu[i].name) {narrowed.push(i)}}
+    narrowed
+}
+priv fn menu_indices(mut snap:Snapshot,job:Ticket) -> (Vec<u64>,str) needs {comb.rank.Unicode} {
+    if job.menu.len()==0 {return ([],"no_skills")}
+    if low_context(job.input.message) {return ([],"undecided_fit")}
+    let ids:Vec<u64>=[]
+    if job.menu.len()<=200 {
+        for i in 0..job.menu.len() {ids.push(i)}
+    } else {
+        if !job.config.shortlist {return ([],"too_many_skills")}
+        let failed: (Vec<u64>,str)=([],"ambiguous_shortlist")
+        if snap.shortlist.is_none() {
+            let metadata:Vec<comb.rank.ShortlistRow>=[]
+            for row in snap.data.skills {metadata.push(comb.rank.ShortlistRow {name:row.name.clone(),full:row.description.clone()})}
+            let x=comb.rank.build_shortlist(metadata) catch {std.Malformed {..} => return failed}
+            snap.shortlist=.Some(x)
+        }
+        let .Some(index)=snap.shortlist else {return failed}
+        let visible_ids:Vec<u64>=[]
+        for row in job.menu {visible_ids.push(row.index)}
+        let cut=comb.rank.shortlist(index,job.input.message,visible_ids,200) catch {std.Malformed {..} => return failed}
+        if cut.why=="ambiguous_shortlist" {return failed}
+        for v in cut.indices {
+            for i in 0..job.menu.len() {if job.menu[i].index==v {ids.push(i);break}}
+        }
+        if job.config.progressive && job.ranked.len()>0 {
+            let end=if job.fast {focus_end(job.ranked)} else {0u64}
+            if end>64 {return failed}
+            let n=std.num.min<u64>(job.ranked.len(),std.num.max<u64>(3,end))
+            let focus:Vec<str>=[]
+            for i in 0..n {focus.push(snap.data.skills[job.ranked[i].index].name.clone())}
+            for i in 0..job.menu.len() {if focus.contains(job.menu[i].name) && !ids.contains(i) {ids.push(i)}}
+            if ids.len()>200 {return failed}
+        }
+        if ids.len()==0 {return ([],"no_shortlist_match")}
+    }
+    (focused(snap,job,ids),"")
+}
+priv fn lookup_terms(s:str) -> str needs {comb.rank.Unicode} {
+    let lowercase=comb.rank.transform(s,0) ?? s.clone()
+    let terms:Vec<str>=[s.clone()]
+    let word=""
+    for c in lowercase.chars() {
+        if comb.rank.Unicode.letter(c)!=0 {word.push(std.text.from_scalar(c));continue}
+        let foreign=glossary(word)
+        if foreign!="" && !terms.contains(foreign) {terms.push(foreign)}
+        word=""
+    }
+    let foreign=glossary(word)
+    if foreign!="" && !terms.contains(foreign) {terms.push(foreign)}
+    std.text.join(terms," ")
+}
+priv fn detailed(mut snap:Snapshot,job:Ticket,ids:Vec<u64>) -> Vec<str> needs {comb.rank.Unicode} {
+    let names:Vec<str>=[]
+    for i in 0..std.num.min<u64>(3,job.ranked.len()) {
+        let k=job.ranked[i].index
+        let focus=snap.data.skills[k].name
+        for i in ids {
+            if job.menu[i].name==focus {names.push(focus.clone());break}
+        }
+    }
+    if names.len()>=ids.len() {
+        let covered=true
+        for i in ids {if !names.contains(job.menu[i].name) {covered=false;break}}
+        if covered {return names}
+    }
+    let visible_ids:Vec<u64>=[]
+    let missing:Vec<u64>=[]
+    let sources:Vec<comb.rank.BranchSource>=[]
+    for j in ids {
+        let i=job.menu[j].index
+        visible_ids.push(i)
+        if !snap.branches.ready.is_empty() && snap.branches.ready[i] {continue}
+        let item=snap.data.skills[i]
+        sources.push(comb.rank.BranchSource {name:item.name.clone(),full:item.description.clone(),category:snap.extra[i].category.name.clone()})
+        missing.push(i)
+    }
+    if !missing.is_empty() {
+        let cats:Vec<comb.rank.BranchCategory>=[]
+        for row in category_rules() {cats.push(comb.rank.BranchCategory {id:row.0.clone(),keywords:row.1.clone()})}
+        comb.rank.extend_branches(mut snap.branches,snap.data.skills.len(),missing,sources,cats) catch {std.Malformed {..} => return []}
+    }
+    let query=if job.config.portuguese {lookup_terms(job.input.message)} else {job.input.message.clone()}
+    for k in comb.rank.detail_indices(snap.branches,query,visible_ids,20) ?? [] {
+        let name=snap.data.skills[k].name
+        if names.len()>=20 {break}
+        names.push(name.clone())
+    }
+    names
+}
+priv fn first_sentence(s:str) -> str needs {comb.rank.Unicode} {
+    let prev=false
+    let i=0u64
+    for cp in s.chars() {
+        if prev && comb.rank.Unicode.space(cp)!=0 {
+            let cut=byte_text(s,0,i-1)
+            if utf16_len(cut)>=24 {return cut}
+            break
+        }
+        prev=cp==58 || cp==46
+        i+=if cp<128 {1u64} else if cp<2048 {2u64} else if cp<65536 {3u64} else {4u64}
+    }
+    s.clone()
+}
+priv fn first_points(s:str,n:u64) -> str {
+    let out=""
+    let i=0u64
+    for c in s.chars() {if i==n {break};out.push(std.text.from_scalar(c));i+=1}
+    out
+}
+priv fn describe_for_pick(s:Offer,compact:bool,progressive:bool,detail:bool) -> (str,str) needs {comb.rank.Unicode} {
+    let (does,when,negative)=comb.rank.description_fields(s.description)
+    let lead=if progressive && !detail {first_sentence(does)} else {does.clone()}
+    let result="{\"does\":${q(lead)}"
+    let criteria=q(s.name)
+    if when is .Some(k) && (!progressive || detail) {
+        result.push(",\"use_when\":${q(k)}")
+        if detail && progressive && k!="" {criteria=q(first_points(k,160))}
+    }
+    if negative is .Some(why) {result.push(",\"not_for\":${q(why)}")}
+    result.push("}")
+    if !compact {criteria=result.clone()}
+    (result,criteria)
+}
+priv fn numeric_key(s:str) -> u64 {
+    let absent=4294967295u64
+    if s=="" || s.len()>10 || s.len()>1 && s.byte(0)==48 {return absent}
+    let n=0u64
+    for cp in s.chars() {
+        if cp<48 || cp>57 {return absent}
+        n=n*10+cp.to_u64()-48
+    }
+    std.num.min<u64>(absent,n)
+}
+priv fn ordered_keys(keys:Vec<str>,backward:bool) -> Vec<str> {
+    let out:Vec<str>=[]
+    let indexed:Vec<(u64,str)>=[]
+    let used:Map<str,bool>=Map.new()
+    for i in 0..keys.len() {
+        let v=keys[if backward {keys.len()-1-i} else {i}]
+        if used.contains(v) {continue}
+        used.insert(v.clone(),true)
+        let j=numeric_key(v)
+        if j==4294967295 {out.push(v.clone())} else {indexed.push((j,v.clone()))}
+    }
+    if indexed.len()==0 {return out}
+    indexed.sort_by(|a:(u64,str),b:(u64,str)| {
+        if a.0<b.0 {std.Ordering.Less} else if a.0>b.0 {std.Ordering.Greater} else {std.Ordering.Equal}
+    })
+    let ordered:Vec<str>=[]
+    for p in indexed {ordered.push(p.1.clone())}
+    for v in out {ordered.push(v.clone())}
+    ordered
+}
+priv fn preload_payload(mut snap:Snapshot,mut job:Ticket,ids:Vec<u64>) -> str needs {comb.rank.Unicode} {
+    let names:Vec<str>=[]
+    for i in ids {names.push(job.menu[i].name.clone())}
+    let first=ordered_keys(names,false)
+    let second=ordered_keys(names,true)
+    let progressive=job.config.progressive && names.len()==first.len()
+    let detail:Vec<str>=if progressive {detailed(mut snap,job,ids)} else {[]}
+    let desc:Map<str,str>=Map.new()
+    let choices:Map<str,str>=Map.new()
+    let compact=job.config.compact || job.config.progressive
+    for i in ids {
+        let row=job.menu[i]
+        let (body,criterion)=describe_for_pick(row,compact,progressive,detail.contains(row.name))
+        desc.insert(row.name.clone(),body)
+        choices.insert(row.name.clone(),criterion)
+        if !job.candidates.contains(row.name) {job.candidates.push(row.name.clone())}
+    }
+    let skills:Vec<str>=[]
+    let a:Vec<str>=[]
+    let b:Vec<str>=[]
+    for name in first {
+        skills.push("${q(name)}:${desc.get_str(name) ?? "null"}")
+        a.push("${q(name)}:${choices.get_str(name) ?? "null"}")
+    }
+    for name in second {b.push("${q(name)}:${choices.get_str(name) ?? "null"}")}
+    let start="{\"type\":\"choice\",\"instructions\":${q(pick_instructions())},\"criteria\":{"
+    let question_a="$start${std.text.join(a,",")}}}"
+    let question_b="$start${std.text.join(b,",")}}}"
+    "{\"state\":{\"request\":${q(job.input.message)},\"skills\":{${std.text.join(skills,",")}}},\"questions\":{\"pick_a\":$question_a,\"pick_b\":$question_b,\"any_fits\":${any_fits()}},\"model\":${q(job.config.model)}}"
+}
+priv fn cache_id(job:Ticket,payload:str,key:str) -> str needs {Local} {
+    if !job.config.reuse {return ""}
+    let context:Vec<str>=[job.r.h.id.clone(),job.r.access.agent.clone(),job.generation.clone(),job.input.previous.clone(),
+        std.json.encode(job.input.seen),std.json.encode(job.input.hinted),std.json.encode(job.input.loaded),
+        job.config.fingerprint.clone(),digest(payload),digest(key)]
+    digest(std.json.encode(context))
+}

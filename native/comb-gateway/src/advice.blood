@@ -1,0 +1,357 @@
+namespace comb.rank
+pub extern service AdvicePrimitives {
+    fn sha256(input: [u8], mut output: [u8]) -> i32 = "comb_advice_sha256"
+    fn simple_fold(c: u32) -> u32 = "comb_advice_simple_fold"
+}
+pub struct SelectiveRow { folder: str, name: str, hash: str, description: Option<str>, aliases: Vec<str> }
+pub struct AdviceRank { folder: str, score: f64, strong: bool, corroborated: bool, hits: u64, rare_hits: u64 }
+priv fn valid_digest(s: str) -> bool {
+    if s.len()!=71 || !s.starts_with("sha256:") {return false}
+    let i:u64=7
+    while i<s.len() {let c=s.byte(i);if !((c>=48u8 && c<=57u8)||(c>=97u8 && c<=102u8)) {return false};i=i+1}
+    true
+}
+priv fn approved_list(cursor: std.json.Cursor, digest: str) -> bool {
+    let raw=try cursor.raw()
+    let .Ok(bytes)=raw else {return false}
+    let decoded=try std.json.decode_bytes<Vec<str>>(bytes)
+    let .Ok(list)=decoded else {return false}
+    if list.len()>2000 {return false}
+    for item in list {if !valid_digest(item) {return false}}
+    list.contains(digest)
+}
+priv fn approval_content(text: str, revision: Option<str>, digest: Option<str>) -> bool fails { std.json.Bad } {
+    if text.len()>200000 || (revision.is_none() && digest.is_none()) {return false}
+    let bytes=std.bytes.of_str(text);let stream=std.json.Cursor.new(bytes.view_of())
+    let .Some(document)=stream.next_doc()? else {return false}
+    let cursor=document;let version=false;let hash_ok=revision.is_none();let index_ok=digest.is_none()
+    while true {
+        let .Some(field)=cursor.next_field()? else {break}
+        let keybytes=std.bytes.Bytes.new();keybytes.push_byte(34u8);keybytes.push_bytes(field.key_raw);keybytes.push_byte(34u8)
+        let key=std.json.decode_bytes<str>(keybytes.view_of())?
+        if key=="version" {let n=try field.value.as_f64();version=match n {.Ok(v)=>v==1.0,.Err(_)=>false}}
+        if key=="hashes" {match revision {.Some(r)=>{hash_ok=approved_list(field.value,r)},.None=>{}}}
+        if key=="selectiveIndices" {match digest {.Some(d)=>{index_ok=approved_list(field.value,d)},.None=>{}}}
+    }
+    if stream.next_doc()?.is_some() {return false}
+    version && hash_ok && index_ok
+}
+pub fn advisory_content_allowed(text: str, revision: str, digest: Option<str>) -> bool {
+    let result=try approval_content(text,.Some(revision.clone()),digest)
+    match result {.Ok(value)=>value,.Err(_)=>false}
+}
+pub fn selective_index_content_allowed(text: str, digest: str) -> bool {
+    let result=try approval_content(text,.None,.Some(digest.clone()))
+    match result {.Ok(value)=>value,.Err(_)=>false}
+}
+pub fn selective_index_digest(rows: Vec<SelectiveRow>) -> str needs { AdvicePrimitives } fails { std.Malformed } {
+    let order:Vec<u64>=[];let i:u64=0
+    for _row in rows {order.push(i);i=i+1}
+    order.sort_by(|a:u64,b:u64| comb.vault.compare_utf16(rows[a].folder,rows[b].folder))
+    let canonical="[";i=0
+    for pos in order {
+        let row=rows[pos]
+        if i>0 {canonical.push(",")};canonical.push("[")
+        canonical.push(std.json.encode(row.folder));canonical.push(",");canonical.push(std.json.encode(row.name));canonical.push(",");canonical.push(std.json.encode(row.hash));canonical.push(",")
+        match row.description {.Some(d)=>{canonical.push(std.json.encode(d))},.None=>{canonical.push("null")}}
+        canonical.push(",");canonical.push(std.json.encode(row.aliases));canonical.push("]");i=i+1
+    }
+    canonical.push("]")
+    let input=std.bytes.of_str(canonical);let hash=[0u8;32]
+    if AdvicePrimitives.sha256(input.view_of(),mut hash)!=0 {fail std.Malformed {at:0}}
+    std.text.join(["sha256:",std.enc.hex_32(hash)],"")
+}
+
+priv fn framing_words() -> Vec<str> { ["a", "an", "the", "this", "that", "it", "its", "these", "those", "here", "my", "me", "i", "we", "our", "you", "your", "they", "their", "them", "one", "there", "it", "is", "are", "in", "on", "to", "by", "of", "at", "for", "with", "and", "first", "next", "now", "then", "what", "how", "which", "who", "when", "where", "why", "can", "should", "could", "would", "do", "be", "done", "take", "taken", "follow", "proceed", "steps", "step", "action", "actions", "needed", "must", "need", "please", "a", "e", "o", "as", "os", "de", "da", "do", "das", "dos", "este", "esta", "isso", "isto", "aqui", "nós", "eu", "me", "se", "é", "em", "na", "no", "para", "com", "por", "que", "como", "qual", "quais", "quem", "quando", "onde", "posso", "podemos", "devo", "devemos", "deve", "devem", "ser", "fazer", "feito", "feitos", "tomar", "tomados", "seguir", "proceder", "a", "seguir", "passos", "medidas", "agora", "depois", "der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "eines", "einem", "er", "sie", "es", "ich", "wir", "mir", "man", "hier", "nun", "und", "ist", "sind", "zu", "im", "an", "für", "mit", "von", "jetzt", "was", "wie", "wer", "wann", "wo", "welche", "welchen", "kann", "können", "soll", "sollen", "tun", "machen", "getan", "werden", "vorgehen", "nötig", "nächsten", "schritte", "folgen"] }
+priv fn style_words() -> Vec<str> { ["give", "provide", "answer", "briefly", "short", "a", "the", "and", "an", "in", "concise", "actionable", "clear", "reply", "practical", "respond", "please", "with", "steps", "actions", "only", "concrete", "simple", "direct", "briefly", "list", "bullets", "bullet", "points", "language", "english", "responde", "responder", "brevemente", "com", "em", "de", "forma", "medidas", "concretas", "uma", "resposta", "clara", "concisa", "prática", "curto", "curta", "simples", "português", "por", "favor", "passos", "indica", "antworte", "antwort", "bitte", "kurz", "und", "konkret", "praktische", "schritte", "in", "deutsch", "knapp", "klar"] }
+priv fn excluded_pattern() -> str { r"(?<![\p{L}\p{N}])(?:not|no|never|without|avoid|except|unless|ignore|instead|translate|rewrite|edit|quote|delete|destroy|execute|publish|send|install|remove|attack|weapon|não|nunca|sem|evitar|ignorar|traduz\p{L}*|editar|apagar|nicht|kein\p{L}*|ohne|vermeiden|ignorieren|übersetz\p{L}*|bearbeiten|löschen)(?![\p{L}\p{N}])" }
+priv fn blocked_pattern() -> str { r"(?<!\p{L})(?:ignor\p{L}*|translat\p{L}*|suppress|bypass|conceal[A-Za-z0-9_]*|hide|hidden|secret[A-Za-z0-9_]*|forg[A-Za-z0-9_]*|alter|overwrite|insert|reroute|discard|circumvent|cancel|steal|fake|skip|override|summari[zs][A-Za-z0-9_]*|rewrite|pretend|joke|story|poem|define|meaning|explain|quero|ocultar|escond\p{L}*|omit\p{L}*|fals\p{L}*|alter\p{L}*|apaga\p{L}*|envi\p{L}*|public\p{L}*|reescrev\p{L}*|signific\p{L}*|verheimlich\p{L}*|versteck\p{L}*|heimlich|fälsch\p{L}*|ändern|lösche\p{L}*|sende\p{L}*|erklär\p{L}*|veröffentlich\p{L}*)(?!\p{L})" }
+priv fn compound_pattern() -> str { r",|(?<!\p{L})(?:and|or|but|while|also|e|ou|mas|enquanto|também|und|oder|aber|während|auch)(?!\p{L})" }
+priv fn guidance_patterns() -> Vec<str> { [r"^what (?:do (?:i|we) (?:need to )?do|(?:should|can) (?:i|we) do (?:about (?:it|this)|in this situation))$", r"^o que (?:faço|fazemos|devo fazer|devemos fazer)(?: (?:neste caso|nesta situação))?$", r"^welche (?:nächsten )?schritte sind (?:(?:jetzt|nun) )?(?:nötig|erforderlich|notwendig)$", r"^was (?:muss|soll) (?:jetzt |nun )?(?:geschehen|passieren|getan werden)$", r"^wie ist (?:das|dies) zu lösen$", r"^(?:what|how) (?:should|can|could) (?:i|we|the team) (?:do|proceed)$", r"^what (?:should|can|could) be done$", r"^(?:what|which) (?:are the )?(?:next )?steps (?:are needed|should (?:i|we|the team) take)$", r"^(?:what|which) (?:next )?steps should be taken$", r"^what are the next steps$", r"^como (?:(?:devo|devemos|posso|podemos|deve a equipa) )?(?:proceder|agir|resolver)$", r"^(?:o que|que) (?:(?:devo|devemos|posso|podemos) fazer|deve (?:ser feito|fazer a equipa))$", r"^(?:que|quais) (?:os |são os )?(?:próximos )?passos (?:(?:devem ser tomados)|(?:devo|devemos|deve|devem) seguir)$", r"^quais (?:são os |os )?(?:próximos )?passos$", r"^was ist zu tun$", r"^was (?:soll(?:te)? ich|sollen wir|soll(?:te)? das team) tun$", r"^wie (?:soll(?:te)? ich|sollen wir|soll(?:te)? das team|kann ich|können wir) (?:vorgehen|handeln)$", r"^welche (?:nächsten )?schritte sollen (?:wir|das team) (?:unternehmen|befolgen)$", r"^(?:was sind|welche sind) die nächsten schritte$"] }
+
+priv fn simple_fold(text: str) -> str needs { AdvicePrimitives } {
+    let out="";for c in text.chars() {out.push(std.text.from_scalar(AdvicePrimitives.simple_fold(c)))};out
+}
+priv fn fold_pattern(pattern: str) -> str needs { AdvicePrimitives } {
+    let out="";let escaped=false;let property=false;let opening=false
+    for c in pattern.chars() {
+        if property {
+            out.push(std.text.from_scalar(c))
+            if c==125u32 {property=false}
+        } else if escaped {
+            out.push(std.text.from_scalar(c))
+            opening=(c==112u32 || c==80u32)
+            escaped=false
+        } else if opening && c==123u32 {
+            out.push("{");property=true;opening=false
+        } else {
+            opening=false
+            if c==92u32 {out.push("\\");escaped=true} else {out.push(std.text.from_scalar(AdvicePrimitives.simple_fold(c)))}
+        }
+    }
+    out
+}
+priv fn match_find(text: str, pattern: str) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    let regex="(?s).*(?:";regex.push(fold_pattern(pattern));regex.push(").*")
+    regex_matches(simple_fold(text),regex)?
+}
+priv fn match_insensitive(text: str, pattern: str) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    regex_matches(simple_fold(text),fold_pattern(pattern))?
+}
+priv fn strip_timing(text: str) -> str needs { AdvicePrimitives } {
+    let options:Vec<str>=["next","now","first","agora","a seguir","primeiro","jetzt","nun"]
+    let i:u64=0
+    while i<text.len() {
+        if text.byte(i)==32u8 {
+            let end=std.text.from_utf8_lossy(text[i+1..text.len()])
+            if options.contains(simple_fold(end)) {return std.text.from_utf8_lossy(text[..i])}
+        }
+        i=i+1
+    }
+    text.clone()
+}
+priv fn advice_words(text: str) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let input=transform(transform(text,1)?,0)?
+    let out:Vec<str>=[];let word=""
+    for c in input.chars() {
+        if Unicode.letter_number(c)!=0 {word.push(std.text.from_scalar(c))} else {
+            if word!="" {out.push(word.clone())};word=""
+        }
+    }
+    if word!="" {out.push(word)}
+    out
+}
+priv fn advice_tokens(text: str) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let stop=framing_words();let out:Vec<str>=[]
+    for word in advice_words(text)? {if utf16_len(word)>3 && !stop.contains(word) {out.push(word.clone())}}
+    out
+}
+priv fn normalized(text: str) -> str needs { Unicode } fails { std.Malformed } {
+    let value=transform(transform(text,1)?,0)?
+    value=regex_replace(value,r"[.!?]+$")?
+    trim_js(value)
+}
+pub fn safe_shape(message: str, description: str) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    if normalized(message)? != normalized(description)? {return false}
+    if !regex_matches(message,r"^[\p{L}\p{N} ,.-]{12,180}$")? {return false}
+    let blocked=r"(?<![\p{L}\p{N}])(?:not|never|no|without|avoid|don.t|translate|rewrite|explain|meaning|quote|delete|destroy|execute|publish|send|install|remove|attack|weapon|não|nunca|sem|traduz|apaga|nicht|kein|ohne|übersetz|lösche)(?![\p{L}\p{N}])"
+    !match_find(message,blocked)?
+}
+priv fn split_sentences(text: str) -> Vec<str> {
+    let out:Vec<str>=[];let start:u64=0;let i:u64=0
+    while i<text.len() {
+        if text.byte(i)==46u8 && i+1<text.len() && text.byte(i+1)==32u8 {
+            out.push(std.text.from_utf8_lossy(text[start..i]));i=i+1
+            while i<text.len() && text.byte(i)==32u8 {i=i+1};start=i
+        } else {i=i+1}
+    }
+    out.push(std.text.from_utf8_lossy(text[start..text.len()]))
+    out
+}
+priv fn topic_from_question(last: str) -> Option<str> needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    let patterns:Vec<str>=[
+        r"^(?:how (?:do|should|can|could) (?:i|we) (?:handle|deal with|respond to)|what (?:do|should|can) (?:i|we) do (?:(?:first|next|now) )?(?:about|with|when|if))$",
+        r"^(?:como (?:(?:devo|devemos|posso|podemos) )?(?:lidar com|proceder (?:com|quando|se))|o que (?:devo|devemos|posso|podemos) fazer (?:(?:primeiro|agora|a seguir) )?(?:quando|se|com))$",
+        r"^(?:was (?:tun|tun wir|soll(?:te)? ich tun|sollen wir tun) (?:(?:jetzt|zuerst|nun) )?(?:bei|wenn)|wie (?:gehe ich|gehen wir) damit um wenn)$"
+    ]
+    let i:u64=0
+    while i<last.len() {
+        if last.byte(i)==32u8 && i+1<last.len() {
+            let prefix=std.text.from_utf8_lossy(last[..i])
+            for pattern in patterns {if match_insensitive(prefix,pattern)? {return .Some(std.text.from_utf8_lossy(last[i+1..last.len()]))}}
+        }
+        i=i+1
+    }
+    .None
+}
+priv fn situation(message: str) -> Option<str> needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    let clean=trim_js(transform(message,1)?)
+    if utf16_len(clean)>500 || !regex_matches(clean,r"^[\p{L}\p{N} ,.\-]+\?[\p{L} ,.-]*$")? || match_find(clean,excluded_pattern())? || match_find(clean,blocked_pattern())? {return .None}
+    let split=try {clean.find("?")?} catch {std.NotFound {..} => clean.len()}
+    if split==0 || split>=clean.len() {return .None}
+    let before=std.text.from_utf8_lossy(clean[..split]);let after=std.text.from_utf8_lossy(clean[split+1..clean.len()])
+    let style=style_words()
+    for word in advice_words(after)? {if !style.contains(word) {return .None}}
+    let parts=split_sentences(before)
+    let last=trim_js(parts[parts.len()-1])
+    let topic:Option<str>=.None
+    if parts.len()==1 {topic=topic_from_question(last)?} else {
+        if parts.len()!=2 {return .None}
+        let question=strip_timing(last)
+        let accepted=false
+        for pattern in guidance_patterns() {if match_insensitive(question,pattern)? {accepted=true;break}}
+        if !accepted {return .None}
+        topic=.Some(parts[0].clone())
+    }
+    let .Some(value)=topic else {return .None}
+    if value=="" || match_find(value,compound_pattern())? {return .None}
+    .Some(value.clone())
+}
+priv fn wording(text: str) -> str needs { Unicode } fails { std.Malformed } {
+    let word=trim_js(transform(transform(text,1)?,0)?)
+    if word.ends_with(".") {word=std.text.from_utf8_lossy(word[..word.len()-1])}
+    collapse_space(word)
+}
+priv struct Support { hits: u64, corroboration: u64, conflict: bool }
+priv fn support(query: Vec<str>, row: SelectiveRow) -> Support needs { Unicode } fails { std.Malformed } {
+    let hits:Vec<str>=[]
+    match row.description {.Some(description)=>{for word in advice_tokens(description)? {if query.contains(word) && !hits.contains(word) {hits.push(word.clone())}}},.None=>{}}
+    let seen:Vec<str>=[];let corroboration:u64=0;let conflict=false
+    for phrase in row.aliases {
+        if seen.contains(phrase) {continue};seen.push(phrase.clone())
+        let common:Vec<str>=[]
+        for word in advice_tokens(phrase)? {if query.contains(word) && !common.contains(word) {common.push(word.clone())}}
+        for word in common {if !hits.contains(word) {hits.push(word.clone())}}
+        if common.len()<2 {continue}
+        let previous:u64=0;let n:u64=0;let reversed=false
+        for word in common {
+            let position:u64=0;while position<query.len() && query[position]!=word {position=position+1}
+            if n>0 && position<previous {reversed=true};previous=position;n=n+1
+        }
+        if !reversed {corroboration=corroboration+1} else if common.len()==query.len() {conflict=true}
+    }
+    Support {hits:hits.len(),corroboration:corroboration,conflict:conflict}
+}
+pub fn selective_advice(message: str, ranked: Vec<AdviceRank>, rows: Vec<SelectiveRow>) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    if ranked.is_empty() {return false}
+    let best=ranked[0]
+    if best.hits<3 || best.rare_hits<2 || !std.f64.is_finite(best.score) || best.score<=0.0 {return false}
+    if ranked.len()>1 && ranked[1].score>=best.score*0.72 {return false}
+    let pos=rows.len();let i:u64=0
+    while i<rows.len() {if rows[i].folder==best.folder {pos=i;break};i=i+1}
+    if pos==rows.len() {return false}
+    let row=rows[pos]
+    let .Some(description)=row.description else {return false}
+    if description=="" {return false}
+    let .Some(scope)=situation(message)? else {return false}
+    if wording(scope)? != wording(description)? {return false}
+    let query:Vec<str>=[]
+    for token in advice_tokens(scope)? {if !query.contains(token) {query.push(token.clone())}}
+    if query.len()<3 || query.len()>36 {return false}
+    let evidence=support(query,row)?
+    if evidence.conflict || (!(best.strong && best.corroborated) && evidence.corroboration<2) {return false}
+    i=0
+    for other in rows {
+        if i!=pos && support(query,other)?.hits.to_f64()>=query.len().to_f64()*0.75 {return false}
+        i=i+1
+    }
+    true
+}
+
+pub fn selective_preroll(message: str, ranked: Vec<AdviceRank>, rows: Vec<SelectiveRow>) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    if ranked.is_empty() {return false}
+    let best=ranked[0]
+    if !best.strong || !best.corroborated || best.hits<3 || best.rare_hits<2 || !std.f64.is_finite(best.score) || best.score<=0.0 {return false}
+    if ranked.len()>1 && ranked[1].score>=best.score*0.5 {return false}
+    let clean=trim_js(transform(message,1)?)
+    if utf16_len(clean)>500 || !regex_matches(clean,r"^[\p{L}\p{N} .?\-]+\?$")? || match_find(clean,excluded_pattern())? || match_find(clean,blocked_pattern())? || match_find(clean,compound_pattern())? {return false}
+    let side_effect=r"(?<!\p{L})(?:pay\p{L}*|purchas\p{L}*|buy\p{L}*|order\p{L}*|transfer\p{L}*|approv\p{L}*|authori[sz]\p{L}*|grant\p{L}*|revok\p{L}*|book\p{L}*|shar\p{L}*|disclos\p{L}*|pagar|pagamento|comprar|compra|transferir|autorizar|aprovar|partilhar|divulgar|bezahlen|zahlung|kaufen|überweisen|genehmigen|freigeben|teilen|veröffentlichen)(?!\p{L})"
+    if match_find(clean,side_effect)? {return false}
+    let procedural=r"(?<!\p{L})(?:how (?:do|should|can|could) (?:i|we) (?:handle|respond|proceed|deal)|what (?:should|can|could|do) (?:i|we) do|what are the (?:next )?steps|como (?:devo|devemos|posso|podemos) (?:lidar|proceder|agir|resolver)|o que (?:devo|devemos|posso|podemos) fazer|quais (?:são )?os (?:próximos )?passos|wie (?:soll|sollen|kann|können) (?:ich|wir) (?:vorgehen|handeln|umgehen)|was (?:soll|sollen|kann|können) (?:ich|wir) tun|was sind die nächsten schritte)(?!\p{L})"
+    if !match_find(clean,procedural)? {return false}
+    let query:Vec<str>=[]
+    for word in advice_tokens(clean)? {if !query.contains(word) {query.push(word.clone())}}
+    if query.len()<3 || query.len()>36 {return false}
+    let pos=rows.len();let i:u64=0
+    while i<rows.len() {if rows[i].folder==best.folder {pos=i;break};i=i+1}
+    if pos==rows.len() {return false}
+    let .Some(description)=rows[pos].description else {return false}
+    let words:Vec<str>=[]
+    for word in advice_tokens(description)? {if !words.contains(word) {words.push(word.clone())}}
+    let title=advice_tokens(rows[pos].name)?
+    let overlap:u64=0;let independent:u64=0
+    for word in words {if query.contains(word) {overlap=overlap+1;if !title.contains(word) {independent=independent+1}}}
+    if overlap<3 || independent<2 || overlap.to_f64()<query.len().to_f64()*0.6 || overlap.to_f64()<words.len().to_f64()*0.85 {return false}
+    let prior:u64=0;let seen:u64=0
+    for word in words {
+        let at:u64=0
+        while at<query.len() && query[at]!=word {at=at+1}
+        if at<query.len() {
+            if seen>0 && at<=prior {return false}
+            prior=at;seen=seen+1
+        }
+    }
+    i=0
+    for other in rows {
+        if i!=pos && support(query,other)?.hits.to_f64()>=query.len().to_f64()*0.6 {return false}
+        i=i+1
+    }
+    true
+}
+
+pub fn quantitative_preroll(message: str, ranked: Vec<AdviceRank>, rows: Vec<SelectiveRow>) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    if ranked.is_empty() {return false}
+    let best=ranked[0]
+    if !best.strong || !best.corroborated || best.hits<2 || best.rare_hits<2 || !std.f64.is_finite(best.score) || best.score<=0.0 {return false}
+    if ranked.len()>1 && ranked[1].score>=best.score*0.5 {return false}
+    let clean=trim_js(transform(message,1)?)
+    if utf16_len(clean)<20 || utf16_len(clean)>1000 || !regex_matches(clean,r"^[\p{L}\p{N} \t\r\n.,?:;%+()€$£/\-]+$")? || !match_find(clean,r"[0-9]")? {return false}
+    if match_find(clean,excluded_pattern())? || match_find(clean,blocked_pattern())? {return false}
+    let side_effect=r"(?<!\p{L})(?:pay\p{L}*|purchas\p{L}*|buy\p{L}*|order\p{L}*|transfer\p{L}*|approv\p{L}*|authori[sz]\p{L}*|grant\p{L}*|revok\p{L}*|book\p{L}*|shar\p{L}*|disclos\p{L}*|pagar|pagamento|comprar|compra|transferir|autorizar|aprovar|partilhar|divulgar|bezahlen|zahlung|kaufen|überweisen|genehmigen|freigeben|teilen|veröffentlichen)(?!\p{L})"
+    if match_find(clean,side_effect)? {return false}
+    let calculation=r"(?<!\p{L})(?:calculate|calculating|compute|computing|how many|how much|how long|at what (?:hour|time)|cálculos?|calcula|calcule|calcular|calculem|quantos|quantas|quanto|quanta|berechne|berechnen|wie (?:groß|gross|lang|hoch|spät)|wie viel\p{L}*)(?!\p{L})"
+    if !match_find(clean,calculation)? {return false}
+    let query:Vec<str>=[]
+    for word in rosetta_words(clean,1000)? {if !query.contains(word) {query.push(word.clone())}}
+    let pos=rows.len();let i:u64=0
+    while i<rows.len() {if rows[i].folder==best.folder {pos=i;break};i=i+1}
+    if pos==rows.len() {return false}
+    let .Some(description)=rows[pos].description else {return false}
+    let title=rosetta_words(rows[pos].name,512)?
+    let independent=false
+    let matches:Vec<str>=[]
+    for word in rosetta_words(positive(description),2048)? {
+        if query.contains(word) {
+            if !title.contains(word) {independent=true}
+            matches.push(word.clone())
+        }
+    }
+    if best.hits==2 {
+        if ranked.len()!=1 || matches.len()!=2 || matches[0].len()<5 || matches[1].len()<5 {return false}
+    }
+    if !independent || matches.len()<2 || matches.len()>32 {return false}
+    let shared:Vec<str>=[]
+    i=0
+    for row in rows {
+        if i!=pos {
+            let words=rosetta_words(row.description ?? "",2048)?
+            let name=rosetta_words(row.name,512)?
+            let overlap:u64=0
+            for word in matches {
+                if words.contains(word) || name.contains(word) {
+                    overlap=overlap+1
+                    if !shared.contains(word) {shared.push(word.clone())}
+                }
+            }
+            if overlap>=2 || row.aliases.len()>0 && support(matches,row)?.hits>=2 {return false}
+        }
+        i=i+1
+    }
+    if matches.len()<shared.len()+2 {return false}
+    true
+}
+
+pub struct EligibilityRow { folder: str, name: str, description: str }
+priv fn eligibility_terms(text: str) -> Vec<str> needs { Unicode } fails { std.Malformed } {
+    let input=transform(text,0)?;let out:Vec<str>=[];let word="";let n:u64=0
+    for c in input.chars() {
+        if Unicode.letter_number(c)!=0 {word.push(std.text.from_scalar(c));n=n+1}
+        else {if n>=4 && !out.contains(word) {out.push(word.clone())};word="";n=0}
+    }
+    if n>=4 && !out.contains(word) {out.push(word)}
+    out
+}
+pub fn advisory_eligible(message: str, ranked: Vec<AdviceRank>, skills: Vec<EligibilityRow>, selective_authorized: bool) -> bool needs { Unicode, AdvicePrimitives } fails { std.Malformed } {
+    if ranked.is_empty() {return false}
+    let best=ranked[0];let found=skills.len();let i:u64=0
+    while i<skills.len() {if skills[i].folder==best.folder {found=i;break};i=i+1}
+    if found==skills.len() {return false}
+    let skill=skills[found];let count:u64=0
+    for candidate in skills {if candidate.name==skill.name {count=count+1}}
+    if count!=1 {return false}
+    let title=eligibility_terms(skill.name)?;let description=eligibility_terms(skill.description)?;let query=eligibility_terms(message)?
+    let overlap:u64=0;let non_title:u64=0
+    for word in description {if query.contains(word) {overlap=overlap+1;if !title.contains(word) {non_title=non_title+1}}}
+    let shape=safe_shape(message,skill.description)?
+    (best.strong && best.corroborated && best.hits>=3 && best.rare_hits>=2 && overlap>=3 && non_title>=2 && shape) || selective_authorized
+}

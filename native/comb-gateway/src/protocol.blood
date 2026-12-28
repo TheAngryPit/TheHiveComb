@@ -1,0 +1,137 @@
+namespace comb
+priv fn hostname(host:str) -> bool {host=="localhost" || host=="127.0.0.1"}
+priv fn local_origin(value:str) -> bool {
+    if value=="" {return true}
+    let lower=std.text.ascii_lower_str(value)
+    let rest=std.text.strip_prefix(lower,"http://") ?? (std.text.strip_prefix(lower,"https://") ?? "")
+    if hostname(rest) {return true}
+    let pair=std.text.split_once(rest,":") ?? std.text.Pair {before:"",after:""}
+    if !hostname(pair.before) || pair.after=="" {return false}
+    for i in 0..pair.after.len() {if pair.after.byte(i)<48 || pair.after.byte(i)>57 {return false}}
+    true
+}
+priv fn before(s:str,delim:str) -> str {(std.text.split_once(s,delim) ?? std.text.Pair {before:s.clone(),after:""}).before}
+priv fn send(i:i32,r:Reply) needs {Http} {if r.code==0 {Http.suspend(i)} else if r.code == -1 {Http.defer_rank(i)} else {Http.reply(i,r.code,r.text)}}
+priv fn unavailable() -> Reply {
+    Reply {code:500,text:r#"{"schema_version":"theangryskills.gateway.v1","status":"unavailable","reason":"gateway_operation_failed"}"#}
+}
+priv fn admission(i:i32,root:str) -> Enrollment needs {Local,Http} {
+    let host=before(field(i,2),":")
+    if !hostname(host) || !local_origin(std.text.trim(field(i,3))) {
+        send(i,deny(403,"transport_denied"))
+        return Enrollment {}
+    }
+    if before(before(field(i,1),"?"),"#")!="/mcp" {
+        send(i,deny(404,"not_found"))
+        return Enrollment {}
+    }
+    if field(i,0)!="POST" {
+        Http.reply(i,405,r#"{"status":"denied","reason":"method_not_allowed"}"#)
+        return Enrollment {}
+    }
+    let bearer=std.text.strip_prefix(field(i,4),"Bearer ") ?? ""
+    let current=if bearer.len()==64 && hex(bearer) {enrollment(root,digest(bearer))} else {Enrollment {}}
+    if current.id=="" {
+        send(i,if current.unreadable {unavailable()} else {deny(401,"token_required")})
+        return Enrollment {}
+    }
+    if std.text.ascii_lower_str(std.text.trim_end(before(field(i,5),";")))!="application/json" {
+        send(i,deny(415,"json_required"))
+        return Enrollment {}
+    }
+    Http.admit(i)
+    current
+}
+priv struct Request {
+    slot:i32
+    id:str
+    method:str
+    params:std.json.Value
+    meta:std.json.Value
+    modern:bool
+    h:Enrollment
+    access:Permission
+}
+priv fn complete(r:Request,fields:str) -> Reply {
+    if !r.modern {return rpc(r.id,fields)}
+    let prefix=if fields=="" {""} else {","}
+    rpc(r.id,"\"resultType\":\"complete\"$prefix$fields")
+}
+priv fn method_missing(r:Request) -> Reply {
+    let e=err(r.id,-32601,"Method not found")
+    if r.modern {return Reply {code:404,..e}}
+    e
+}
+priv fn dispatch(i:i32,root:str,a:Enrollment,mut state:State) -> Reply needs {Local,Http,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.rank.Unicode,comb.manifest.Yaml,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    let message=std.json.decode<std.json.Value>(body(i)) catch {std.json.Bad {..} => return deny(400,"invalid_request")}
+    if message.is_array() {return deny(400,"batch_unsupported")}
+    let id=js(message,"id").encode()
+    let params=js(message,"params")
+    let meta=js(params,"_meta")
+    let method=get(message,"method")
+    let version=js(meta,version_key())
+    let requested=version.as_str() ?? "invalid"
+    let said=std.text.trim(field(i,6))
+    if said!="" && requested!="invalid" && said!=requested {
+        return Reply {code:400,..err(id,-32020,"Header mismatch: MCP-Protocol-Version does not match the request")}
+    }
+    let h=enrollment(root,a.hash)
+    if h.unreadable {return unavailable()}
+    if !unchanged(a,h) {return deny(401,"token_required")}
+    if get(message,"jsonrpc")!="2.0" || !js(message,"method").is_str() {return bad(id)}
+    let modern=has(meta,version_key())
+    if modern && requested!=modern_version() {
+        return Reply {text:"{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32022,\"message\":\"Unsupported protocol version\",\"data\":{\"supported\":${supported_versions()},\"requested\":${q(requested)}}}}"}
+    }
+    let many=match method {
+        "initialize" | "skills/list" | "server/discover" | "theangryskills/library" | "theangryskills/hint" => true,
+        "tools/call" => get(params,"name")=="search" || get(params,"name")=="catalog",
+        _ => false,
+    }
+    let access=permission(scope_text(root,h.id),meta,state.rules,many)
+    let r=Request {slot:i,id,method,params,meta,modern,h,access}
+    let ttl=if modern {",${freshness()}"} else {""}
+    match r.method {
+        "theangryskills/hint" => begin_hint(mut state,root,r),
+        "ping" if !modern => rpc(r.id,""),
+        "tools/list" => complete(r,"\"tools\":${tools_json()}$ttl"),
+        "resources/list" => complete(r,"\"resources\":[]$ttl"),
+        "resources/templates/list" => complete(r,"\"resourceTemplates\":[]$ttl"),
+        "notifications/initialized" => Reply {code:202,text:""},
+        "initialized" if !modern => Reply {code:202,text:""},
+        _ if modern && std.text.starts_with(r.method,"notifications/") => Reply {code:202,text:""},
+        "initialize" if !modern => serve_vault(mut state,root,r),
+        "server/discover" | "skills/list" | "skills/get" | "resources/read" if modern => serve_vault(mut state,root,r),
+        "theangryskills/run_finished" => finished(mut state.journal,r),
+        "theangryskills/skill_changed" => reported_change(mut state.journal,r),
+        "theangryskills/skill_read" | "theangryskills/hint_record" | "tools/call" | "theangryskills/library" => serve_vault(mut state,root,r),
+        _ => method_missing(r),
+    }
+}
+priv fn serve_vault(mut state:State,root:str,r:Request) -> Reply needs {Local,Http,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.rank.Unicode,comb.manifest.Yaml,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
+    if enqueue_rank(mut state,r) {return Reply {code:-1,text:""}}
+    let n=slot(mut state,r.h.vault)
+    refresh(mut state.snapshots[n],root,state.config,state.rules,false,false)
+    if r.method=="theangryskills/skill_read" {return reported_read(mut state.journal,r,state.snapshots[n])}
+    if r.method=="theangryskills/hint_record" {return reported_hint(mut state.journal,r,state.snapshots[n])}
+    if r.method=="initialize" {let _=ranking(mut state.journal,r,true)}
+    if r.method=="initialize" || r.method=="server/discover" {return hello(state.snapshots[n],r,state.rules)}
+    if r.method=="theangryskills/library" {return library(mut state.snapshots[n],r)}
+    if r.method=="skills/list" || r.method=="skills/get" || r.method=="resources/read" {
+        let rank=if r.method=="skills/list" {ranking(mut state.journal,r,false)} else {comb.db.no_rank()}
+        return serve_manifest(mut state.journal,state.snapshots[n],root,r,rank)
+    }
+    let name=get(r.params,"name")
+    let args=js(r.params,"arguments")
+    if name=="search" {
+        let rank=ranking(mut state.journal,r,false)
+        return search(mut state.snapshots[n],r,args,rank,state.config.rosetta)
+    }
+    if name=="catalog" {return catalog(state.snapshots[n],r,args,state.rules)}
+    let delivery=match name {
+        "read_resource" => resource(state.snapshots[n],r,args),
+        "load" | "describe" => lookup(mut state.snapshots[n],root,state.config,state.rules,r,name,args),
+        _ => no_use(bad(r.id))
+    }
+    post_read(mut state.journal,state.snapshots[n],root,r,move delivery)
+}

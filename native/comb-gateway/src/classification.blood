@@ -1,0 +1,128 @@
+namespace comb
+priv struct Category {name:str="unclassified",source:str="none"}
+priv struct Rule {name:str,keywords:Vec<str>}
+priv fn stem(word:str) -> str {
+    if utf16_len(word)>4 {
+        for suffix in ["ing","ed","es","s"] {
+            if word.ends_with(suffix) {return word[..word.len()-suffix.len()].clone()}
+        }
+    }
+    word.clone()
+}
+priv fn rules() -> Vec<Rule> {
+    let result:Vec<Rule>=[]
+    for category in category_rules() {
+        let terms:Vec<str>=[]
+        for w in category.1 {
+            let k=stem(w)
+            if !terms.contains(k) {terms.push(k)}
+        }
+        result.push(Rule {name:category.0.clone(),keywords:terms})
+    }
+    result
+}
+priv fn known(items:Vec<Rule>,s:str) -> bool {
+    for entry in items {if entry.name==s {return true}}
+    false
+}
+priv fn valid_folder(s:str) -> bool {
+    if s=="" || s.starts_with(".") {return false}
+    let count=0u64
+    for cp in s.chars() {
+        if cp<32 || cp==47 || cp==92 {return false}
+        count+=1
+    }
+    count<=200
+}
+priv fn types(dir:str,items:Vec<Rule>) -> Map<str,Category> needs {Local} {
+    let out:Map<str,Category>=Map.new()
+    let record=decode(private_text(dir,"","types.json",1048576))
+    if get(record,"schema_version")!="theangryskills.skill-types.v1" {return out}
+    let entries=js(record,"entries")
+    if !entries.is_object() || entries.len()>4000 {return out}
+    if entries is .Object { keys, values } {
+        for i in 0..entries.len() {
+            let key=keys.get(i)
+            let v=values.get(i)
+            let category=get(v,"category")
+            let source=get(v,"source")
+            let model=js(v,"model")
+            let root=get(v,"vault")
+            let override=key.starts_with("folder:")
+            if override && (!valid_folder(key[7..]) || source!="operator") ||
+                !override && (key.len()!=32 || !hex(key)) ||
+                (source!="operator" && source!="model") ||
+                (category!="unclassified" && !known(items,category)) ||
+                !has(v,"model") || !model.is_null() && (!model.is_str() || utf16_len(model.as_str() ?? "")>100) ||
+                has(v,"vault") && (root.len()!=16 || !hex(root)) || js(v,"at").as_f64().is_none() {
+                return Map.new()
+            }
+            out.insert(key.clone(),Category {name:category,source})
+        }
+    }
+    out
+}
+priv fn category(s:comb.vault.Skill,store:Map<str,Category>,items:Vec<Rule>) -> Category needs {comb.rank.Unicode} {
+    let stored=store.get_str("folder:${s.folder}") ?? (store.get_str(s.hash) ?? Category {})
+    if stored.source=="operator" {return stored}
+    for alias in s.aliases {
+        if store.get_cloned_str("folder:$alias") is .Some(entry) {return entry.clone()}
+    }
+    let declared=std.text.lower(std.text.trim(s.kind ?? ""))
+    if known(items,declared) {return Category {name:declared,source:"declared"}}
+    let name:Vec<str>=[]
+    let description:Vec<str>=[]
+    for term in (comb.rank.js_words("${s.name} ${s.folder}") ?? []) {name.push(stem(term))}
+    for term in (comb.rank.js_words(s.description) ?? []) {description.push(stem(term))}
+    let best=0u64
+    let second=0u64
+    let result=Category {}
+    for item in items {
+        let points=0u64
+        for word in item.keywords {
+            if name.contains(word) {points+=3}
+            if description.contains(word) {points+=1}
+        }
+        if points>best {
+            second=best
+            best=points
+            result=Category {name:item.name.clone(),source:"rule"}
+        } else if points>second {second=points}
+    }
+    if best>=3 && best>second {return result}
+    if stored.name!="unclassified" {stored} else {Category {}}
+}
+priv fn clean_term(raw:str) -> str needs {comb.rank.Unicode} {
+    let nfc=comb.rank.transform(raw,1) ?? ""
+    let text=comb.rank.transform(nfc,0) ?? ""
+    let term=std.text.join(std.text.split_whitespace(text)," ")
+    if utf16_len(term)<2 || utf16_len(term)>40 {return ""}
+    let first=true
+    for c in term.chars() {
+        if comb.rank.Unicode.letter_number(c)==0 && (first || !(c==32 || c==39 || c==38 || c==47 || c==43 || c==46 || c==45)) {return ""}
+        first=false
+    }
+    term
+}
+priv fn terms(dir:str,file:str) -> Map<str,Vec<str>> needs {Local,comb.rank.Unicode} {
+    let out:Map<str,Vec<str>>=Map.new()
+    let record=decode(private_text(dir,"",file,4194304))
+    if get(record,"schema_version")!="theangryskills.search-terms.v1" {return out}
+    let entries=js(record,"entries")
+    if entries is .Object {keys,values} {
+        for i in 0..entries.len() {
+            let key=keys.get(i)
+            let v=values.get(i)
+            let phrases=js(v,"terms")
+            if key.len()!=32 || !hex(key) || !phrases.is_array() || !js(v,"model").is_str() || !js(v,"at").is_number() {continue}
+            let words:Vec<str>=[]
+            for j in 0..phrases.len() {
+                let w=clean_term((phrases.at(j) ?? std.json.Value.Null).as_str() ?? "")
+                if w!="" && !words.contains(w) {words.push(w)}
+                if words.len()>=24 {break}
+            }
+            if words.len()>0 {out.insert(key.clone(),words)}
+        }
+    }
+    out
+}

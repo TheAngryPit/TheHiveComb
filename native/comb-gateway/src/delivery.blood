@@ -1,0 +1,126 @@
+namespace comb
+priv struct Delivery {
+    reply:Reply
+    op:str=""
+    index:u64=0
+}
+priv fn no_use(reply:Reply) -> Delivery {Delivery {reply:reply.clone()}}
+priv fn valid_handle(s:str) -> bool {
+    s.len()==26 && (s.starts_with("v:") || s.starts_with("r:")) && hex(s[2..])
+}
+priv fn missing(snap:Snapshot,r:Request,handle:str) -> Reply {
+    for entry in snap.retired {
+        if entry.0!=handle {continue}
+        for i in 0..snap.data.skills.len() {
+            let item=snap.data.skills[i]
+            if item.folder!=entry.1 || !allowed(snap,r.access,i) {continue}
+            let next=if handle.starts_with("r:") {"the skill changed since this file's handle was issued: load current_handle for fresh file handles"} else {"the skill changed since this handle was issued: use current_handle"}
+            return answer(r,"not_found","\"reason\":\"stale_handle\",\"current_handle\":${q(item.handle)},\"next\":${q(next)}")
+        }
+    }
+    reason(r,"not_found","unknown_handle","search again for a fresh handle")
+}
+priv fn shortcut(name:str) -> str {
+    if name.len()<2 || name.len()>201 || !(name.starts_with("/") || name.starts_with("$$")) {return ""}
+    for i in 1..name.len() {
+        let c=name.byte(i)
+        if !(name_char(c) || c>=65 && c<=90 || i>1 && (c==45 || c==46 || c==95)) {return ""}
+    }
+    name[1..].clone()
+}
+priv fn near(candidate:str,wanted:str,begin:str) -> bool {
+    candidate.contains(wanted) || wanted.contains(candidate) || begin!="" && candidate.starts_with(begin)
+}
+priv fn closest(snap:Snapshot,p:Permission,typed:str) -> Vec<str> {
+    let list:Vec<str>=[]
+    let word=std.text.lower(std.text.trim(typed))
+    if utf16_len(word)<2 {return list}
+    let start=comb.vault.name_limit(word,4)
+    for i in 0..snap.extra.len() {
+        let e=snap.extra[i]
+        if allowed(snap,p,i) && (near(e.lower_name,word,start) || near(e.lower_folder,word,start)) {
+            let name=snap.data.skills[i].name
+            if !list.contains(name) {list.push(name.clone())}
+        }
+    }
+    list.sort_by(|x:str,y:str| comb.vault.compare_utf16(x,y))
+    if list.len()>5 {list.slice(0,5)} else {list}
+}
+priv fn named(snap:Snapshot,p:Permission,typed:str,shortcut_name:str) -> Option<u64> {
+    let exact=by_name(snap,p,typed)
+    if exact.is_none() && shortcut_name!="" {by_name(snap,p,shortcut_name)} else {exact}
+}
+priv fn listed(s:comb.vault.Skill,max:u64) -> str {
+    let resources:Vec<str>=[]
+    for f in s.resources {
+        if resources.len()>=max {break}
+        resources.push("{\"handle\":${q(f.handle)},\"path\":${q(f.path)},\"size\":${f.size}}")
+    }
+    array(resources)
+}
+priv fn describe(snap:Snapshot,i:u64,r:Request) -> Delivery {
+    let s=snap.data.skills[i]
+    let text="\"candidate\":{\"handle\":${q(s.handle)},\"name\":${q(s.name)},\"description\":${q(s.description)},\"type\":${std.json.encode(s.kind)},\"category\":${q(snap.extra[i].category.name)},\"size\":${s.body.len()},\"resources\":${listed(s,s.resources.len())}}"
+    Delivery {reply:answer(r,"ok",text),op:"describe",index:i}
+}
+priv fn loaded(s:comb.vault.Skill,i:u64,r:Request) -> Delivery {
+    let body=q(std.text.from_utf8_lossy(s.body))
+    let text="\"handle\":${q(s.handle)},\"name\":${q(s.name)},\"folder\":${q(s.folder)},\"revision\":${q(s.hash)},\"body\":$body,\"resources\":${listed(s,30)},\"resources_total\":${s.resources.len()}"
+    Delivery {reply:answer(r,"ok",text),op:"load",index:i}
+}
+priv fn resource(snap:Snapshot,r:Request,args:std.json.Value) -> Delivery needs {comb.vault.Os,std.tasks.Tasks} {
+    if !has(args,"handle") {return no_use(reason(r,"invalid_request","handle_required","read_resource with a resource handle from load or describe"))}
+    let handle=get(args,"handle")
+    if !valid_handle(handle) {return no_use(reason(r,"not_found","unknown_handle","load the skill again for its file handles"))}
+    let .Some(i)=snap.by_handle.get_cloned_str(handle) else {return no_use(missing(snap,r,handle))}
+    let s=snap.data.skills[i]
+    if allowed(snap,r.access,i) && comb.vault.still_current(snap.root,s) {
+        for f in s.resources {
+            if f.handle!=handle {continue}
+            let .Some(bytes)=comb.vault.read_resource(s,f,1048576) else {break}
+            if !comb.vault.still_current(snap.root,s) {break}
+            let text=std.text.from_utf8_lossy(bytes)
+            let binary=text.contains("�") || bytes.contains(0u8)
+            let encoding=if binary {"base64"} else {"utf8"}
+            let content=if binary {std.enc.base64_str(bytes,.Standard)} else {text}
+            let fields="\"handle\":${q(handle)},\"path\":${q(f.path)},\"encoding\":${q(encoding)},\"content\":${q(content)}"
+            return Delivery {reply:answer(r,"ok",fields),op:"read_resource",index:i}
+        }
+    }
+    no_use(missing(snap,r,handle))
+}
+priv fn lookup(mut snap:Snapshot,dir:str,config:Settings,items:Vec<Rule>,r:Request,op:str,args:std.json.Value) -> Delivery needs {Local,comb.vault.Os,comb.rank.Unicode,std.tasks.Tasks} {
+    let handle=get(args,"handle")
+    let typed=std.text.trim(get(args,"name"))
+    let command=shortcut(typed)
+    let i=0u64
+    if has(args,"handle") {
+        if !valid_handle(handle) {return no_use(reason(r,"not_found","unknown_handle","search again for a fresh handle"))}
+        let .Some(index)=snap.by_handle.get_cloned_str(handle) else {return no_use(missing(snap,r,handle))}
+        if !allowed(snap,r.access,index) || snap.data.skills[index].handle!=handle {return no_use(missing(snap,r,handle))}
+        i=index
+    } else {
+        if typed=="" || command=="" && utf16_len(typed)>200 {
+            return no_use(reason(r,"invalid_request","handle_or_name_required","$op with { handle } from search, or { name }"))
+        }
+        let .Some(index)=named(snap,r.access,typed,command) else {
+            if command!="" {return no_use(reason(r,"not_found","unknown_name","Tell the user this shortcut is unavailable. Do not substitute another skill."))}
+            let near=closest(snap,r.access,typed)
+            let next=if near.len()>0 {"$op with one of the closest names"} else {"search with a short description of the task"}
+            return no_use(answer(r,"not_found","\"reason\":\"unknown_name\",\"closest\":${std.json.encode(near)},\"next\":${q(next)}"))
+        }
+        i=index
+    }
+    if op=="describe" {return describe(snap,i,r)}
+    if !comb.vault.still_current(snap.root,snap.data.skills[i]) {
+        refresh(mut snap,dir,config,items,true,false)
+        if handle!="" {return no_use(missing(snap,r,handle))}
+        let fresh=named(snap,r.access,typed,command)
+        if fresh.is_none() || !comb.vault.still_current(snap.root,snap.data.skills[fresh ?? 0u64]) {
+            return no_use(reason(r,"not_found","unknown_name","search again for the current skill"))
+        }
+        i=fresh ?? 0u64
+    }
+    if !allowed(snap,r.access,i) {return no_use(missing(snap,r,snap.data.skills[i].handle))}
+    loaded(snap.data.skills[i],i,r)
+}

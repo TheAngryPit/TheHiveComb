@@ -1,0 +1,98 @@
+namespace comb
+
+priv fn pick_instructions() -> str { r###"Which of these skills is made for the work that `request` asks for?"### }
+priv fn any_fits() -> str { r###"{"type":"noul","instructions":"Is any skill in `skills` made for the work that `request` asks for?","criteria":{"true":"`request` asks the agent to carry out a task, and one of the skills in `skills` describes the procedure for that kind of task.","false":"`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for."}}"### }
+priv fn glossary(word:str) -> str { match word {
+    "consulta" => "query",
+    "consultas" => "queries",
+    "lenta" => "slow",
+    "demora" => "slow",
+    "plano" => "plan",
+    "desempenho" => "performance",
+    "dados" => "data",
+    "base" => "database",
+    "tabela" => "table",
+    "teste" => "test",
+    "testes" => "tests",
+    "falha" => "failure",
+    "intermitente" => "flaky",
+    "erros" => "errors",
+    "chave" => "key",
+    "segredo" => "secret",
+    "credenciais" => "credentials",
+    "rodar" => "rotate",
+    "notas" => "notes",
+    "lançamento" => "release",
+    "versão" => "version",
+    "atualização" => "upgrade",
+    "limpar" => "clean",
+    "limpa" => "clean",
+    "duplicados" => "duplicates",
+    "datas" => "dates",
+    "incidente" => "incident",
+    "cronologia" => "timeline",
+    "tradução" => "translation",
+    "interface" => "ui",
+    "migração" => "migration",
+    "migrar" => "migrate",
+    "segurança" => "security",
+    "vulnerabilidade" => "vulnerability",
+    "dependência" => "dependency",
+    "alertas" => "alerts",
+    "ruído" => "noise",
+    "alerta" => "alert",
+    "revisão" => "review",
+    "código" => "code",
+    "alterações" => "changes",
+    "ficheiro" => "file",
+    "documentação" => "documentation",
+    "guia" => "guide",
+    "implementação" => "implementation",
+    "servidor" => "server",
+    "rotação" => "rotation",
+    "equipa" => "team",
+    "planeia" => "plan",
+    "automatizar" => "automate",
+    "automatiza" => "automate",
+    "processo" => "process",
+    "manual" => "manual",
+    "produção" => "production",
+    "relatório" => "report",
+    "serviço" => "service",
+    "projeto" => "project",
+    "fuso" => "timezone",
+    "hora" => "time",
+    "horário" => "timezone",
+    "diferença" => "difference",
+    _ => ""
+} }
+priv fn tools_json() -> str { r###"[{"name":"search","description":"Find skills in the operator's vault: pass a short description of the task as query. Returns ranked candidates with handles; `remaining` says how many more matched.","inputSchema":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"number"}},"required":["query"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"_meta":{"anthropic/alwaysLoad":true}},{"name":"describe","description":"A skill's description and its full file list, by handle (or by name).","inputSchema":{"type":"object","properties":{"handle":{"type":"string","description":"A handle from search or catalog."},"name":{"type":"string","description":"A skill's folder, name, or exact $name or /name shortcut."}},"required":[],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}},{"name":"load","description":"A skill's full instructions (body) and its files, by handle from search (or by name when you already know it). Follow the body as if the skill were in your skill list.","inputSchema":{"type":"object","properties":{"handle":{"type":"string","description":"A handle from search or catalog."},"name":{"type":"string","description":"A skill's folder, name, or exact $name or /name shortcut."}},"required":[],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},"_meta":{"anthropic/alwaysLoad":true}},{"name":"read_resource","description":"A file that a loaded skill points at, by its resource handle.","inputSchema":{"type":"object","properties":{"handle":{"type":"string"}},"required":["handle"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}},{"name":"catalog","description":"The vault's skill categories with counts; pass a category to list its skills (use offset for more).","inputSchema":{"type":"object","properties":{"category":{"type":"string"},"limit":{"type":"number"},"offset":{"type":"number"}},"required":[],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}}]"### }
+priv fn version_key() -> str { r###"io.modelcontextprotocol/protocolVersion"### }
+priv fn modern_version() -> str { r###"2026-07-28"### }
+priv fn supported_versions() -> str { r###"["2026-07-28","2025-06-18","2025-03-26","2024-11-05"]"### }
+priv fn freshness() -> str { r###""ttlMs":60000,"cacheScope":"private""### }
+priv fn discover_fields() -> str { r###""capabilities":{"tools":{},"resources":{},"extensions":{"io.modelcontextprotocol/skills":{}}},"ttlMs":60000,"cacheScope":"private""### }
+priv fn vault_label() -> str { r###""mode":"owner_vault","governed":false,"certified":false"### }
+priv fn vault_schema() -> str { r###"theangryskills.owner-vault.v1"### }
+priv fn vault_instructions() -> str { r###"Owner vault: read-only access to the operator's own skills. Ungoverned and uncertified: no policy or approval applies. Nothing here executes."### }
+priv fn server_info() -> str { r###"{"name":"theangry-skills-gateway","version":"0.1.0-beta.7"}"### }
+priv fn categories_json() -> str { r###"["planning-specs","code-review-qa","git-ci-release","frontend-design","docs-writing","research-knowledge","agent-orchestration","office-integrations","mobile-native","browser-computer-use","models-benchmarks","infra-devops","security","workflow-habits","unclassified"]"### }
+priv fn supported_version(v:str) -> bool { v=="2025-06-18" || v=="2025-03-26" || v=="2024-11-05" }
+priv fn category_rules() -> Vec<(str,Vec<str>)> {
+    [
+        ("planning-specs",["plan","plans","spec","specs","prd","roadmap","grill","interview","ticket","tickets","issue","issues","triage","strategy","requirements","tracker"]),
+        ("code-review-qa",["review","audit","qa","test","tests","testing","tdd","verify","bug","debug","debugging","regression","lint","quality","slop","refactor"]),
+        ("git-ci-release",["pr","pull","merge","rebase","commit","branch","ci","deploy","release","ship","land","checks","github","conflicts"]),
+        ("frontend-design",["design","ui","ux","css","html","frontend","layout","typography","figma","shadcn","component","visual","landing","interface","wireframe","mockup"]),
+        ("docs-writing",["documentation","writing","write","readme","humanizer","prose","note","notes","adr","glossary","comms","document"]),
+        ("research-knowledge",["research","knowledge","wiki","summarize","learn","learning","retrospective","understand","explain","teach","how"]),
+        ("agent-orchestration",["agent","agents","subagent","harness","openclaw","hermes","codex","orchestrate","orchestration","delegate","loop","mcp","acpx","router","skill","skills","ralph"]),
+        ("office-integrations",["google","sheets","slides","drive","gmail","calendar","slack","zoom","pdf","docx","xlsx","pptx","spreadsheet","notion","linear"]),
+        ("mobile-native",["ios","swift","swiftui","android","xcode","macos","native","simulator","apple","intents"]),
+        ("browser-computer-use",["browser","chrome","cua","gui","screenshot","playwright","desktop","computer","dogfood"]),
+        ("models-benchmarks",["benchmark","eval","evals","routing","latency","perf","performance","vitals"]),
+        ("infra-devops",["infra","docker","launchd","server","cloud","ops","runbook","incident","monitoring","install","setup","config","daemon"]),
+        ("security",["security","vulnerability","secrets","auth","threat","owasp","careful","freeze"]),
+        ("workflow-habits",["standup","weekly","retro","schedule","task","tasks","productivity","handoff","context","save","restore","checkpoint"]),
+    ]
+}

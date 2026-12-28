@@ -1,0 +1,869 @@
+namespace comb.manifest
+
+pub extern service Yaml {
+    fn open(input:[u8]) -> u64 = "cm_yaml_open"
+    fn close(doc:u64) = "cm_yaml_close"
+    fn inline_key(doc:u64,node:i32) -> i32 = "cm_yaml_inline_key"
+    fn next_key(doc:u64,node:i32,previous:i32) -> i32 = "cm_yaml_next_key"
+    fn occ_child(doc:u64,occ:i32,index:i32) -> i32 = "cm_yaml_occ_child"
+    fn occ_node(doc:u64,occ:i32) -> i32 = "cm_yaml_occ_node"
+    fn occ_alias(doc:u64,occ:i32) -> i32 = "cm_yaml_occ_alias"
+    fn occ_anchor(doc:u64,occ:i32,mut out:[u8]) -> i32 = "cm_yaml_occ_anchor"
+    fn occ_gap(doc:u64,left:i32,left_end:i32,right:i32,right_end:i32,mut out:[u8]) -> i32 = "cm_yaml_occ_gap"
+    fn root(doc:u64) -> i32 = "cm_yaml_root"
+    fn kind(doc:u64,node:i32) -> i32 = "cm_yaml_kind"
+    fn style(doc:u64,node:i32) -> i32 = "cm_yaml_style"
+    fn implicit(doc:u64,node:i32) -> i32 = "cm_yaml_implicit"
+    fn scalar_len(doc:u64,node:i32) -> i32 = "cm_yaml_scalar_len"
+    fn scalar(doc:u64,node:i32,mut out:[u8]) -> i32 = "cm_yaml_scalar"
+    fn tag(doc:u64,node:i32,mut out:[u8]) -> i32 = "cm_yaml_tag"
+    fn count(doc:u64,node:i32) -> i32 = "cm_yaml_count"
+    fn child(doc:u64,node:i32,index:i32,value:i32) -> i32 = "cm_yaml_child"
+}
+pub struct Answer { fields:str, error:str, op:str, index:u64 }
+priv struct Value { json:str, text:str, is_string:bool }
+priv struct Breaks {
+    nel:str=""
+    line:str=""
+    paragraph:str=""
+    surrogate_head:str=""
+    surrogate_tail:str=""
+    carriage:str=""
+    crlf:str=""
+}
+priv struct Document { id:u64, marker:Breaks }
+priv fn occupy(mut used:Vec<u64>,cp:u64) {
+    if cp<0x30000 {return}
+    let offset=cp-0x30000
+    let index=offset/64
+    if index<used.len() {used[index]=used[index] | (1u64<<(offset%64))}
+}
+priv fn escape_value(text:str,i:u64) -> u64 {
+    let n=0u64
+    for j in i..i+8 {
+        let c=text.byte(j).to_u64()
+        let digit=if c>=48 && c<=57 {c-48} else if c>=65 && c<=70 {c-55} else if c>=97 && c<=102 {c-87} else {return 0}
+        n=n*16+digit
+    }
+    n
+}
+priv fn marker_for(yaml:str) -> Option<Breaks> {
+    let limit=yaml.len()/4+7
+    let used=Vec.filled<u64>((limit+63)/64,0u64)
+    for cp in yaml.chars() {if cp>=0x30000 {occupy(mut used,cp.to_u64())}}
+    let i=0u64
+    while i+10<=yaml.len() {
+        if yaml.byte(i)==92 && yaml.byte(i+1)==85 {occupy(mut used,escape_value(yaml,i+2))}
+        i+=1
+    }
+    let found:Vec<str>=[]
+    for bit in 0..limit {
+        if (used[bit/64] & (1u64<<(bit%64)))!=0 {continue}
+        found.push(std.text.from_scalar((0x30000u64+bit).to_u32()))
+        if found.len()==7 {return .Some(Breaks {nel:found[0].clone(),line:found[1].clone(),paragraph:found[2].clone(),surrogate_head:found[3].clone(),surrogate_tail:found[4].clone(),carriage:found[5].clone(),crlf:found[6].clone()})}
+    }
+    .None
+}
+priv fn protect(text:str,key:Breaks) -> str {
+    if key.nel=="" {return text.clone()}
+    text.replace("\r\n",key.crlf).replace("\r",key.carriage).replace(key.crlf,"\r\n").replace("\u{85}",key.nel).replace("\u{2028}",key.line).replace("\u{2029}",key.paragraph)
+}
+priv fn unprotect(text:str,key:Breaks) -> str {
+    if key.nel=="" {return text.clone()}
+    text.replace(key.nel,"\u{85}").replace(key.line,"\u{2028}").replace(key.paragraph,"\u{2029}").replace(key.carriage,"\r")
+}
+priv struct Front { json:str, name:str, description:str }
+priv struct Served { json:str, files:Vec<comb.vault.File>, uris:Vec<str> }
+
+priv fn scalar(doc:Document,node:i32) -> Option<str> needs {Yaml} {
+    let n=Yaml.scalar_len(doc.id,node)
+    if n<0 || n>1048576 {return .None}
+    let buf=Vec.filled<u8>(n.to_u64(),0u8)
+    if Yaml.scalar(doc.id,node,mut buf.items.slice_mut(0,n.to_u64()))!=n {return .None}
+    let result=try std.bytes.to_str(buf)
+    match result { .Ok(s) => .Some(unprotect(s,doc.marker)), .Err(_) => .None }
+}
+priv fn tag(doc:Document,node:i32) -> str needs {Yaml} {
+    let buf=[0u8;256];let n=Yaml.tag(doc.id,node,mut buf)
+    if n<0 {return ""}
+    let result=try std.bytes.to_str(buf[..n.to_u64()])
+    match result {.Ok(s)=>s,.Err(_)=>""}
+}
+priv fn plain_number(s:str) -> Option<str> {
+    let lower=lower_ascii(s)
+    if s==".inf" || s==".Inf" || s==".INF" || s=="+.inf" || s=="+.Inf" || s=="+.INF" || s=="-.inf" || s=="-.Inf" || s=="-.INF" || s==".nan" || s==".NaN" || s==".NAN" {return .Some("null")}
+    if s.starts_with("0x") || s.starts_with("0o") {
+        let base=if lower.starts_with("0x") {16u64} else {8u64}
+        if lower.len()<=2 {return .None}
+        let value=0u64;let i=2u64
+        while i<lower.len() {
+            let c=lower.byte(i);let digit=if c>=48 && c<=57 {c.to_u64()-48} else if c>=97 && c<=102 {c.to_u64()-87} else {return .None}
+            if digit>=base || value>(18446744073709551615-digit)/base {return .None}
+            value=value*base+digit;i+=1
+        }
+        if value>9007199254740991 {return .Some(std.json.encode(value.to_f64()))}
+        return .Some(std.text.show(value))
+    }
+    let input=s
+    if input.is_empty() {return .None}
+    let i=0u64
+    if input.byte(i)==43 || input.byte(i)==45 {i+=1}
+    if i>=input.len() {return .None}
+    let digits=0u64;let point=false;let exponent=false
+    while i<input.len() {
+        let c=input.byte(i)
+        if c>=48 && c<=57 {digits+=1;i+=1;continue}
+        if c==46 && !point && !exponent {point=true;i+=1;continue}
+        if (c==101 || c==69) && !exponent && digits>0 {
+            exponent=true;i+=1
+            if i<input.len() && (input.byte(i)==43 || input.byte(i)==45) {i+=1}
+            let exp=0u64
+            while i<input.len() && input.byte(i)>=48 && input.byte(i)<=57 {i+=1;exp+=1}
+            if exp==0 {return .None}
+            break
+        }
+        return .None
+    }
+    if digits==0 || i!=input.len() {return .None}
+    let n=try std.num.parse_f64(input)
+    match n {.Ok(v)=>.Some(std.json.encode(v)),.Err(_)=>.None}
+}
+priv fn lower_ascii(s:str) -> str {
+    let out=std.bytes.Bytes.new()
+    let i=0u64
+    while i<s.len() {let c=s.byte(i);out.push_byte(if c>=65 && c<=90 {c+32} else {c});i+=1}
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+priv fn b64digit(c:u8) -> i32 {
+    if c>=65 && c<=90 {return (c.to_u64()-65).to_i32()}
+    if c>=97 && c<=122 {return (c.to_u64()-71).to_i32()}
+    if c>=48 && c<=57 {return (c.to_u64()+4).to_i32()}
+    if c==43 || c==45 {return 62}
+    if c==47 || c==95 {return 63}
+    -1
+}
+priv fn binary_json(s:str) -> str {
+    let out:Vec<u8>=[];let acc=0u64;let bits=0u64;let i=0u64
+    while i<s.len() {
+        let c=s.byte(i);i+=1;if c==61 {break};let d=b64digit(c);if d<0 {continue}
+        acc=(acc*64+d.to_u64())%16777216;bits+=6
+        if bits>=8 {bits-=8;let divisor=if bits==0 {1u64} else if bits==2 {4u64} else {16u64};out.push(((acc/divisor)%256).to_u8())}
+    }
+    std.text.join(["{\"type\":\"Buffer\",\"data\":",std.json.encode(out),"}"],"")
+}
+priv struct Digits {num:u64,next:u64,count:u64}
+priv fn digits(s:str,start:u64,max:u64) -> Digits {
+    let i=start;let n=0u64;let count=0u64
+    while i<s.len() && count<max && s.byte(i)>=48 && s.byte(i)<=57 {n=n*10+s.byte(i).to_u64()-48;i+=1;count+=1}
+    Digits {num:n,next:i,count}
+}
+priv fn pad(n:u64,width:u64) -> str {let s=std.text.show(n);while s.len()<width {s=std.text.join(["0",s],"")};s}
+priv struct Utc {year:u64,month:u64,day:u64,hour:u64,minute:u64,second:u64}
+priv fn floor_div(a:i64,b:i64) -> i64 {
+    let q=a/b;let r=a%b
+    q-(if r<0 {1i64} else {0i64})
+}
+priv fn civil_days(year:i64,month:i64) -> i64 {
+    let y=year-(if month<=2 {1i64} else {0i64})
+    let era=floor_div(y,400);let yoe=y-era*400
+    let doy=(153*(month+(if month>2 {-3i64} else {9i64}))+2)/5
+    era*146097+yoe*365+yoe/4-yoe/100+doy-719468
+}
+priv fn utc(year:u64,month:u64,day:u64,hour:u64,minute:u64,second:u64,zone:i32) -> Option<Utc> {
+    if year<100 || year>9999 || month>99 || day>99 || hour>99 || minute>99 || second>100 || zone < -1839 || zone > 1839 {return .None}
+    let mi=month.to_i64()-1;let q=floor_div(mi,12);let y=year.to_i64()+q;let m=mi-q*12+1
+    let days=civil_days(y,m)+day.to_i64()-1
+    let secs=days*86400+hour.to_i64()*3600+minute.to_i64()*60+second.to_i64()-zone.to_i64()*60
+    days=floor_div(secs,86400);let daysecs=secs-days*86400
+    let z=days+719468;let era=floor_div(z,146097);let doe=z-era*146097
+    let yoe=(doe-doe/1460+doe/36524-doe/146096)/365
+    y=yoe+era*400
+    let doy=doe-(365*yoe+yoe/4-yoe/100);let mp=(5*doy+2)/153
+    let d=doy-(153*mp+2)/5+1
+    m=mp+(if mp<10 {3i64} else {-9i64});y+=if m<=2 {1i64} else {0i64}
+    if y<0 || y>999999 {return .None}
+    .Some(Utc {year:y.to_u64(),month:m.to_u64(),day:d.to_u64(),hour:(daysecs/3600).to_u64(),minute:((daysecs%3600)/60).to_u64(),second:(daysecs%60).to_u64()})
+}
+priv fn timestamp(s:str) -> Option<str> {
+    let y=digits(s,0,4);if y.count!=4 || y.next>=s.len() || s.byte(y.next)!=45 {return .None}
+    let m=digits(s,y.next+1,2);if m.count==0 || m.next>=s.len() || s.byte(m.next)!=45 {return .None}
+    let d=digits(s,m.next+1,2);if d.count==0 {return .None}
+    let i=d.next;let hour=0u64;let minute=0u64;let second=0u64;let ms=0u64;let zone=0i32
+    if i<s.len() {
+        if s.byte(i)==84 || s.byte(i)==116 {i+=1}
+        else if s.byte(i)==32 || s.byte(i)==9 {while i<s.len() && (s.byte(i)==32 || s.byte(i)==9) {i+=1}}
+        else {return .None}
+        let h=digits(s,i,2);if h.count==0 || h.next>=s.len() || s.byte(h.next)!=58 {return .None};hour=h.num
+        let min=digits(s,h.next+1,2);if min.count==0 || min.next>=s.len() || s.byte(min.next)!=58 {return .None};minute=min.num
+        let sec=digits(s,min.next+1,2);if sec.count==0 {return .None};second=sec.num;i=sec.next
+        if i<s.len() && s.byte(i)==46 {
+            i+=1;let fraction=digits(s,i,3);if fraction.count==0 {return .None};ms=fraction.num
+            if fraction.count==1 {ms*=100} else if fraction.count==2 {ms*=10}
+            i=fraction.next;while i<s.len() && s.byte(i)>=48 && s.byte(i)<=57 {i+=1}
+            // The reference parses seconds as a Number, then truncates milliseconds separately.
+            // The closest rounding boundary below an integer here is 1 - 2^-54.
+            // Its decimal expansion ends at 54 places and ties round to the integer.
+            if ms==999 {
+                let end=std.num.min<u64>(i,sec.next+55)
+                let value=std.num.parse_f64(s[sec.next-sec.count..end]) ?? second.to_f64()
+                second=value.to_u64()
+            }
+        }
+        let zone_start=i
+        while i<s.len() && (s.byte(i)==32 || s.byte(i)==9) {i+=1}
+        if i==s.len() && i>zone_start {return .None}
+        if i<s.len() {
+            if s.byte(i)==90 {i+=1}
+            else if s.byte(i)==43 || s.byte(i)==45 {
+                let sign=if s.byte(i)==45 {-1i32} else {1i32};i+=1
+                let zh=digits(s,i,2);if zh.count==0 || zh.num>29 {return .None};i=zh.next
+                let z=zh.num
+                if i<s.len() && s.byte(i)==58 {let zm=digits(s,i+1,2);if zm.count!=2 {return .None};z=z*60+zm.num;i=zm.next}
+                if z<30 {z*=60};zone=sign*z.to_i32()
+            } else {return .None}
+        }
+    }
+    if i!=s.len() {return .None}
+    let year=if y.num<100 {y.num+1900} else {y.num}
+    let .Some(out)=utc(year,m.num,d.num,hour,minute,second,zone) else {return .None}
+    let year=if out.year>9999 {std.text.join(["+",pad(out.year,6)],"")} else {pad(out.year,4)}
+    .Some(std.text.join([year,"-",pad(out.month,2),"-",pad(out.day,2),"T",pad(out.hour,2),":",pad(out.minute,2),":",pad(out.second,2),".",pad(ms,3),"Z"],""))
+}
+priv fn utf16_width(s:str) -> u64 {let n=0u64;for c in s.chars() {n+=if c>65535 {2} else {1}};n}
+priv fn bounded_key(s:str,depth:u64) -> Option<str> {
+    if depth>16 || utf16_width(s)>80-(depth*2) {return .None}
+    .Some(s.clone())
+}
+priv fn hex4(n:u64) -> str {
+    let chars="0123456789abcdef";let out="";let shift=12u64
+    loop {out.push(std.text.from_scalar(chars.byte((n>>shift)&15).to_u32()));if shift==0 {break};shift-=4}
+    out
+}
+priv fn surrogate_marker(marker:Breaks,n:u64) -> str {std.text.join([marker.surrogate_head.clone(),hex4(n),marker.surrogate_tail.clone()],"")}
+priv fn long_quoted_key(s:str,depth:u64,marker:Breaks) -> Option<str> {
+    let raw="\""
+    for c in s.chars() {if c<=32 || c==92 {return .None};raw.push(std.text.from_scalar(c))}
+    raw.push("\"")
+    let encoded=std.json.encode(s);if raw!=encoded {return .None}
+    let units:Vec<u64>=[]
+    for ch in raw.chars() {
+        let c=ch.to_u64()
+        if c<=65535 {units.push(c)} else {let n=c-65536;units.push(0xd800+(n>>10));units.push(0xdc00+(n&1023))}
+    }
+    let indent=depth*4
+    if indent>=60 {return .None}
+    let step=81-indent
+    if units.len()<=step {return .Some(encoded)}
+    let folds:Vec<u64>=[];let boundary=80-indent
+    while boundary<units.len() {let fold=boundary-2;folds.push(fold);boundary=fold+step}
+    let out="";let i=0u64;let f=0u64
+    while i<units.len() {
+        let c=units[i];let split=f<folds.len() && folds[f]==i
+        if c>=0xd800 && c<=0xdbff && i+1<units.len() && units[i+1]>=0xdc00 && units[i+1]<=0xdfff && !split {
+            if f<folds.len() && folds[f]==i+1 {split=true}
+            out.push(std.text.from_scalar((65536+((c-0xd800)<<10)+(units[i+1]-0xdc00)).to_u32()));i+=2
+        } else {
+            if c>=0xd800 && c<=0xdfff {out.push(surrogate_marker(marker,c))} else {out.push(std.text.from_scalar(c.to_u32()))};i+=1
+        }
+        if split {out.push("\\\n");out.push(key_indent(indent));f+=1}
+    }
+    .Some(out)
+}
+priv fn bytes_match(s:str,i:u64,pattern:str) -> bool {
+    if i+pattern.len()>s.len() {return false};let j=0u64
+    while j<pattern.len() {if s.byte(i+j)!=pattern.byte(j) {return false};j+=1};true
+}
+priv fn encode_key(key:str,marker:Breaks) -> Option<str> {
+    let encoded=std.json.encode(key);let out:Vec<u8>=[];let i=0u64
+    let head=marker.surrogate_head.clone();let tail=marker.surrogate_tail.clone()
+    while i<encoded.len() {
+        if i+head.len()+4+tail.len()<=encoded.len() && bytes_match(encoded,i,head) && bytes_match(encoded,i+head.len()+4,tail) {
+            out.push(92u8);out.push(117u8);let j=i+head.len();for k in j..j+4 {out.push(encoded.byte(k))};i=j+4+tail.len()
+        } else {out.push(encoded.byte(i));i+=1}
+    }
+    let parsed=try std.bytes.to_str(out);match parsed {.Ok(s)=>.Some(s),.Err(_)=>.None}
+}
+priv struct KeyGap {comment:str="",before:Vec<str>=[],blank:bool=false,after:u64=0}
+priv fn occurrence_gap(doc:Document,left:i32,left_end:i32,right:i32,right_end:i32) -> Option<str> needs {Yaml} {
+    let buf=Vec.filled<u8>(4096,0u8)
+    let n=Yaml.occ_gap(doc.id,left,left_end,right,right_end,mut buf.items.slice_mut(0,4096))
+    if n<0 {return .None}
+    let bytes=buf.items.slice(0,n.to_u64());let parsed=try std.bytes.to_str(bytes)
+    match parsed {
+        .Ok(s)=>{
+            let raw=unprotect(s,doc.marker);let i=0u64
+            while i<raw.len() {if raw.byte(i)==13 && (i+1>=raw.len() || raw.byte(i+1)!=10) {return .None};i+=1}
+            .Some(raw)
+        },
+        .Err(_)=>.None
+    }
+}
+priv fn flow_gap(s:str,token:u8,mode:u64) -> Option<KeyGap> {
+    let i=0u64;let seen=false;let lines=0u64;let comment="";let before:Vec<str>=[];let first_lines=0u64
+    while i<s.len() {
+        let c=s.byte(i)
+        if c==token && !seen {if mode==1 && lines>0 {return .None};seen=true;i+=1}
+        else if (mode==0 || mode==1) && c==63 && i+1<s.len() && (s.byte(i+1)==32 || s.byte(i+1)==9) {i+=1}
+        else if mode==2 && c==44 && !seen {i+=1}
+        else if c==32 || c==9 || c==13 {i+=1}
+        else if c==10 {lines+=1;i+=1}
+        else if c==35 && (seen || mode==2) {
+            let start=i;while i<s.len() && s.byte(i)!=10 && s.byte(i)!=13 {i+=1}
+            let text=s[start..i].clone();let normalized=if text=="# " {"#"} else {text.clone()}
+            if mode!=0 && lines==0 && comment=="" && text!="#" {comment=normalized}
+            else {
+                if before.len()==0 {first_lines=lines} else if lines>1 {for _ in 1..lines {before.push("")}}
+                before.push(normalized)
+            }
+            lines=0
+        } else {return .None}
+    }
+    if !seen {return .None}
+    if mode==2 && before.len()>0 {return .None}
+    let blank=if before.len()>0 {comment=="" && first_lines>1} else if comment!="" {lines>2} else {lines>1}
+    let after=if before.len()>0 && lines>0 {lines-1} else {0u64}
+    .Some(KeyGap {comment,before,blank,after})
+}
+priv fn key_indent(n:u64) -> str {let out="";for _ in 0..n {out.push(" ")};out}
+priv fn render_key(doc:Document,occ:i32,depth:u64) -> Option<str> needs {Yaml} {
+    if occ<=0 || depth>16 {return .None}
+    let buf=[0u8;256];let n=Yaml.occ_anchor(doc.id,occ,mut buf)
+    if n<0 {return .None}
+    let parsed=try std.bytes.to_str(buf[..n.to_u64()])
+    let anchor=match parsed {.Ok(s)=>s,.Err(_)=>return .None}
+    if Yaml.occ_alias(doc.id,occ)!=0 {
+        if anchor=="" {return .None}
+        return bounded_key(std.text.join(["*",anchor],""),depth)
+    }
+    let node=Yaml.occ_node(doc.id,occ)
+    let .Some(body)=simple_key(doc,node,occ,depth) else {return .None}
+    let tagged=Yaml.implicit(doc.id,node)!=1 && Yaml.kind(doc.id,node)==1
+    let props=if tagged {if tag(doc,node)=="tag:yaml.org,2002:str" {"!!str"} else {return .None}} else {""}
+    if anchor=="" && props=="" {return .Some(body)}
+    if body.contains("\n") {return .None}
+    let prefix=if anchor!="" {std.text.join(["&",anchor,if props!="" {" "} else {""},props],"")} else {props}
+    bounded_key(std.text.join([prefix," ",body],""),depth)
+}
+priv fn simple_key(doc:Document,node:i32,occ:i32,depth:u64) -> Option<str> needs {Yaml} {
+    if depth>16 {return .None}
+    let kind=Yaml.kind(doc.id,node)
+    if kind==1 {
+        let style=Yaml.style(doc.id,node)
+        if (style!=1 && style!=2 && style!=3) || (Yaml.implicit(doc.id,node)!=1 && tag(doc,node)!="tag:yaml.org,2002:str") {return .None}
+        let .Some(s)=scalar(doc,node) else {return .None}
+        if style==1 && s.is_empty() {return .None}
+        if style==1 && s.contains("\r") {return .Some(std.json.encode(s))}
+        let i=0u64
+        for c in s.chars() {
+            let plain=(c>=65 && c<=90) || (c>=97 && c<=122) || (c>=48 && c<=57) || (i>0 && (c==45 || c==95)) || c>=160 || c==133
+            let single=style==2 && ((c>=32 && c<=126) || c>=160)
+            let double=style==3 && ((c>=32 && c<=126) || c==9 || c==10 || c==13 || c>=128)
+            if !(style==1 && plain || single || double || c==133) {return .None};i+=1
+        }
+        if s.contains("\u{85}") {return bounded_key(std.json.encode(s),depth)}
+        if style==2 {return bounded_key(std.text.join(["'",s.replace("'","''"),"'"],""),depth)}
+        if style==3 {let encoded=std.json.encode(s);if utf16_width(encoded)>80-(depth*4)+1 {return long_quoted_key(s,depth,doc.marker)};return .Some(encoded)}
+        if Yaml.implicit(doc.id,node)!=1 {
+            if s=="true" || s=="True" || s=="TRUE" || s=="false" || s=="False" || s=="FALSE" || s=="null" || s=="Null" || s=="NULL" || plain_number(s).is_some() {return bounded_key(std.json.encode(s),depth)}
+            return bounded_key(s,depth)
+        }
+        if s=="true" || s=="True" || s=="TRUE" {return bounded_key("true",depth)}
+        if s=="false" || s=="False" || s=="FALSE" {return bounded_key("false",depth)}
+        if s=="null" || s=="Null" || s=="NULL" {return bounded_key("null",depth)}
+        let n=plain_number(s)
+        if n is .Some(v) {if v.ends_with(".0") {return bounded_key(v[..v.len()-2].clone(),depth)};return bounded_key(v,depth)}
+        return .Some(s.clone())
+    }
+    if kind!=2 && kind!=3 {return .None}
+    let count=Yaml.count(doc.id,node);if count<0 || count>100 {return .None}
+    let multiline=Yaml.inline_key(doc.id,node)==0
+    if count==0 {return .Some(if kind==2 {"[]"} else {"{}"})}
+    let items:Vec<str>=[];let gaps:Vec<KeyGap>=[];let i=0i32
+    let first=Yaml.occ_child(doc.id,occ,0);let header_gap=KeyGap {};let footer_gap=KeyGap {}
+    if multiline {
+        let .Some(header)=occurrence_gap(doc,occ,0,first,0) else {return .None}
+        let .Some(parsed)=flow_gap(header,if kind==2 {91u8} else {123u8},0) else {return .None};header_gap=parsed
+    }
+    while i<count {
+        let child=Yaml.occ_child(doc.id,occ,if kind==3 {i*2} else {i})
+        let .Some(a)=render_key(doc,child,depth+1) else {return .None}
+        let last=child;let pair_comments:Vec<str>=[];let pair_after=0u64
+        if kind==3 {
+            last=Yaml.occ_child(doc.id,occ,i*2+1)
+            if multiline {
+                let .Some(pairgap)=occurrence_gap(doc,child,1,last,0) else {return .None}
+                let .Some(parsed)=flow_gap(pairgap,58u8,0) else {return .None}
+                if parsed.blank {return .None};pair_after=parsed.after;pair_comments=parsed.before
+            }
+            let .Some(b)=render_key(doc,last,depth+1) else {return .None}
+            let explicit=Yaml.occ_alias(doc.id,child)!=0 || Yaml.kind(doc.id,Yaml.occ_node(doc.id,child))!=1
+            let prefix=if explicit {std.text.join(["? ",a,"\n",key_indent(depth*4+2),":"],"")} else {std.text.join([a,":"],"")}
+            if pair_comments.len()>0 {
+                let lines=prefix
+                for comment in pair_comments {lines.push("\n");if comment!="" {lines.push(key_indent(depth*4+4));lines.push(comment)}}
+                for _ in 0..pair_after {lines.push("\n")}
+                lines.push("\n");lines.push(key_indent(depth*4+4));lines.push(b);items.push(lines)
+            } else {items.push(if b.contains("\n") {std.text.join([prefix,"\n",key_indent(depth*4+4),b],"")} else {std.text.join([prefix," ",b],"")})}
+        } else {items.push(a)}
+        if multiline {
+            if i+1<count {
+                let next=Yaml.occ_child(doc.id,occ,if kind==3 {(i+1)*2} else {i+1})
+                let .Some(raw)=occurrence_gap(doc,last,1,next,0) else {return .None}
+                let .Some(gap)=flow_gap(raw,44u8,1) else {return .None};gaps.push(gap)
+            } else {
+                let .Some(footer)=occurrence_gap(doc,last,1,occ,1) else {return .None}
+                let .Some(parsed)=flow_gap(footer,if kind==2 {93u8} else {125u8},2) else {return .None};footer_gap=parsed
+            }
+        } else if i+1<count {gaps.push(KeyGap {})}
+        i+=1
+    }
+    let width=2u64+(items.len()-1);for item in items {width+=utf16_width(item)+2}
+    let needs_lines=header_gap.blank || header_gap.before.len()>0 || footer_gap.comment!="" || width>80 || items.any(|item| item.contains("\n")) || gaps.any(|gap| gap.comment!="" || gap.blank || gap.before.len()>0)
+    if needs_lines {
+        let indent=key_indent(depth*4);let out=if kind==2 {"["} else {"{"};let j=0u64
+        if header_gap.blank {out.push("\n")}
+        let first_comment=true
+        for comment in header_gap.before {out.push("\n");if comment!="" {out.push(indent);if first_comment {out.push("  ")};out.push(comment);first_comment=false}}
+        for _ in 0..header_gap.after {out.push("\n")}
+        while j<items.len() {
+            out.push("\n");out.push(indent);out.push("  ");out.push(items[j])
+            if j<gaps.len() {
+                out.push(",")
+                if gaps[j].comment!="" {out.push(" ");out.push(gaps[j].comment)}
+                if gaps[j].blank {out.push("\n")}
+                let first_comment=true
+                for comment in gaps[j].before {out.push("\n");if comment!="" {out.push(indent);if first_comment {out.push("  ")};out.push(comment);first_comment=false}}
+                for _ in 0..gaps[j].after {out.push("\n")}
+            } else if footer_gap.comment!="" {out.push(" ");out.push(footer_gap.comment)}
+            j+=1
+        }
+        out.push("\n");out.push(indent);out.push(if kind==2 {"]"} else {"}"});return .Some(out)
+    }
+    .Some(std.text.join([if kind==2 {"[ "} else {"{ "},std.text.join(items,", "),if kind==2 {" ]"} else {" }"}],""))
+}
+priv fn value(doc:Document,node:i32,depth:u64,mut active:Vec<i32>,mut visits:u64) -> Option<Value> needs {Yaml} {
+    if depth>64 || visits>=10000 || active.contains(node) {return .None}
+    visits+=1;active.push(node)
+    let kind=Yaml.kind(doc.id,node)
+    if kind==1 {
+        let .Some(s)=scalar(doc,node) else {let _=try active.pop();return .None}
+        let t=tag(doc,node);let implicit=Yaml.implicit(doc.id,node)==1
+        let plain=Yaml.style(doc.id,node)==1
+        let out:Value=Value {json:std.json.encode(s),text:s.clone(),is_string:true}
+        if !implicit && t=="tag:yaml.org,2002:timestamp" {
+            let .Some(date)=timestamp(s) else {let _=try active.pop();return .None}
+            out.json=std.json.encode(date);out.text=date;out.is_string=false;let _=try active.pop();return .Some(out)
+        }
+        if !implicit && t=="tag:yaml.org,2002:binary" {out.json=binary_json(s);out.is_string=false;let _=try active.pop();return .Some(out)}
+        let resolve=implicit && plain
+        let can_null=resolve || (!implicit && t=="tag:yaml.org,2002:null")
+        let can_bool=resolve || (!implicit && t=="tag:yaml.org,2002:bool")
+        let can_int=resolve || (!implicit && t=="tag:yaml.org,2002:int")
+        let can_float=resolve || (!implicit && t=="tag:yaml.org,2002:float")
+        let low=lower_ascii(s)
+        if can_null && (s=="null" || s=="Null" || s=="NULL" || s=="~" || s=="") {out.json="null";out.is_string=false}
+        else if can_bool && (s=="true" || s=="True" || s=="TRUE" || s=="false" || s=="False" || s=="FALSE") {out.json=low;out.is_string=false}
+        else if can_int || can_float {
+            let is_float=!(s.starts_with("0x") || s.starts_with("0o")) && (s.contains(".") || s.contains("e") || s.contains("E"))
+            if (can_float && is_float) || (can_int && !is_float) {
+                let n=plain_number(s)
+                if n is .Some(v) {out.json=v;out.is_string=false}
+                else if (s.starts_with("0x") || s.starts_with("0o")) && s.len()>17 {let _=try active.pop();return .None}
+            }
+        }
+        if !implicit && t.starts_with("tag:yaml.org,2002:") && t!="tag:yaml.org,2002:str" && t!="tag:yaml.org,2002:int" && t!="tag:yaml.org,2002:float" && t!="tag:yaml.org,2002:bool" && t!="tag:yaml.org,2002:null" {let _=try active.pop();return .None}
+        let _=try active.pop();return .Some(out)
+    }
+    if kind==2 || kind==3 {
+        let t=tag(doc,node)
+        if t.starts_with("tag:yaml.org,2002:") && !((kind==2 && t=="tag:yaml.org,2002:seq") || (kind==3 && t=="tag:yaml.org,2002:map")) {let _=try active.pop();return .None}
+        let n=Yaml.count(doc.id,node);if n<0 {let _=try active.pop();return .None}
+        let parts:Vec<str>=[];let i=0i32;let bytes=2u64
+        let scalar_keys:Map<str,bool>=Map.new()
+        let properties:Map<str,u64>=Map.new();let occurrence=0i32
+        while i<n {
+            let child=Yaml.child(doc.id,node,i,0)
+            if kind==2 {
+                let .Some(v)=value(doc,child,depth+1,mut active,mut visits) else {let _=try active.pop();return .None}
+                bytes+=v.json.len()+1;if bytes>1048576 {let _=try active.pop();return .None}
+                parts.push(v.json)
+            } else {
+                let .Some(k)=value(doc,child,depth+1,mut active,mut visits) else {let _=try active.pop();return .None}
+                if !k.is_string && k.json.starts_with("\"") {let _=try active.pop();return .None}
+                occurrence=Yaml.next_key(doc.id,node,occurrence)
+                if occurrence<=0 || Yaml.occ_node(doc.id,occurrence)!=child {let _=try active.pop();return .None}
+                let alias=Yaml.occ_alias(doc.id,occurrence)!=0
+                if alias {
+                    // Aliases are leaves. In the reference, an adjacent colon belongs to the alias name.
+                    let .Some(gap)=occurrence_gap(doc,occurrence,1,occurrence+1,0) else {let _=try active.pop();return .None}
+                    if gap.starts_with(":") {let _=try active.pop();return .None}
+                }
+                let collection=!k.is_string && (k.json.starts_with("[") || k.json.starts_with("{"))
+                let key=if collection {
+                    let .Some(rendered)=render_key(doc,occurrence,0) else {let _=try active.pop();return .None};rendered
+                } else if k.is_string {k.text.clone()} else if k.json=="null" {if lower_ascii(k.text)==".nan" {"NaN"} else if lower_ascii(k.text)==".inf" || lower_ascii(k.text)=="+.inf" {"Infinity"} else if lower_ascii(k.text)=="-.inf" {"-Infinity"} else {""}} else if k.json.ends_with(".0") {k.json[..k.json.len()-2].clone()} else {k.json.clone()}
+                let property=if !k.is_string && key=="-0" {"0"} else {key.clone()}
+                // YAML rejects duplicate literal scalars. Distinct keys can still render as one JSON property.
+                if !collection && !alias && (k.is_string || key!="NaN") {
+                    let identity=std.text.join([if k.is_string {"s:"} else {"v:"},property.clone()],"")
+                    if scalar_keys.get_view_str(identity).is_some() {let _=try active.pop();return .None}
+                    scalar_keys.insert(identity,true)
+                }
+                let .Some(v)=value(doc,Yaml.child(doc.id,node,i,1),depth+1,mut active,mut visits) else {let _=try active.pop();return .None}
+                let .Some(encoded)=encode_key(property,doc.marker) else {let _=try active.pop();return .None};bytes+=encoded.len()+v.json.len()+2
+                if bytes>1048576 {let _=try active.pop();return .None}
+                let pair=std.text.join([encoded,":",v.json],"")
+                if properties.get_cloned_str(property) is .Some(pos) {parts[pos]=pair} else {properties.insert(property,parts.len());parts.push(pair)}
+            }
+            i+=1
+        }
+        let _=try active.pop()
+        let json=std.text.join([if kind==2 {"["} else {"{"},std.text.join(parts,","),if kind==2 {"]"} else {"}"}],"")
+        return .Some(Value {json,text:"",is_string:false})
+    }
+    let _=try active.pop();.None
+}
+
+priv fn front_inner(doc:Document) -> Option<Front> needs {Yaml} {
+    let root=Yaml.root(doc.id)
+    if Yaml.kind(doc.id,root)!=3 {return .None}
+    let active:Vec<i32>=[];let visits=0u64
+    let .Some(all)=value(doc,root,0,mut active,mut visits) else {return .None}
+    let name:Option<str>=.None;let description:Option<str>=.None
+    let i=0i32;let count=Yaml.count(doc.id,root)
+    while i<count {
+        let key=Yaml.child(doc.id,root,i,0)
+        let k=if Yaml.kind(doc.id,key)==1 {scalar(doc,key) ?? ""} else {""}
+        if k=="name" || k=="description" {
+            let active:Vec<i32>=[];let visits=0u64
+            let .Some(v)=value(doc,Yaml.child(doc.id,root,i,1),0,mut active,mut visits) else {return .None}
+            let latest:Option<str>=if v.is_string {.Some(v.text.clone())} else {.None}
+            if k=="name" {name=latest} else {description=latest}
+        }
+        i+=1
+    }
+    let .Some(n)=name else {return .None}
+    let .Some(d)=description else {return .None}
+    if n.is_empty() || only_space(d) {return .None}
+    .Some(Front {json:all.json,name:n,description:d})
+}
+priv fn only_space(s:str) -> bool {
+    for c in s.chars() {
+        if !((c>=9 && c<=13) || c==32 || c==160 || c==5760 || (c>=8192 && c<=8202) || c==8232 || c==8233 || c==8239 || c==8287 || c==12288 || c==65279) {return false}
+    }
+    true
+}
+priv struct FlowFrame {mapping:bool,expect_key:bool}
+priv fn comment_start(s:str,i:u64) -> bool {
+    if i==0 {return true};let p=s.byte(i-1);p==32 || p==9 || p==10 || p==13
+}
+priv fn multiline_flow_key(s:str,start:u64,mut budget:u64) -> bool {
+    let stack:Vec<u8>=[];let quote=0u8;let comment=false;let lines=0u64;let i=start
+    while i<s.len() {
+        if budget==0 {return false};budget-=1
+        let c=s.byte(i)
+        if c==10 {lines+=1;comment=false}
+        if comment {i+=1;continue}
+        if quote!=0 {
+            if quote==34 && c==92 {i+=2;continue}
+            if c==quote {if quote==39 && i+1<s.len() && s.byte(i+1)==39 {i+=2;continue};quote=0}
+            i+=1;continue
+        }
+        if c==35 && comment_start(s,i) {comment=true;i+=1;continue}
+        if c==34 || c==39 {quote=c;i+=1;continue}
+        if c==91 {stack.push(93u8)} else if c==123 {stack.push(125u8)}
+        else if c==93 || c==125 {
+            if stack.len()==0 || stack[stack.len()-1]!=c {return false};let _=try stack.pop()
+            if stack.len()==0 {
+                i+=1;while i<s.len() && (s.byte(i)==32 || s.byte(i)==9 || s.byte(i)==10 || s.byte(i)==13) {i+=1}
+                return lines>0 && i<s.len() && s.byte(i)==58
+            }
+        }
+        i+=1
+    }
+    false
+}
+priv fn explicit_flow_keys(s:str) -> Option<str> {
+    if s.len()>1048576 {return .None}
+    let frames:Vec<FlowFrame>=[];let out:Vec<u8>=[];let quote=0u8;let comment=false;let changed=false;let i=0u64;let budget=s.len()*8
+    while i<s.len() {
+        let c=s.byte(i)
+        if c==10 {comment=false}
+        if comment {out.push(c);i+=1;continue}
+        if quote!=0 {
+            out.push(c);i+=1
+            if quote==34 && c==92 && i<s.len() {out.push(s.byte(i));i+=1;continue}
+            if c==quote {if quote==39 && i<s.len() && s.byte(i)==39 {out.push(39u8);i+=1} else {quote=0}}
+            continue
+        }
+        if c==35 && comment_start(s,i) {comment=true;out.push(c);i+=1;continue}
+        if c==91 || c==123 {
+            if frames.len()>0 && frames[frames.len()-1].mapping && frames[frames.len()-1].expect_key {
+                if multiline_flow_key(s,i,mut budget) {out.push(63u8);out.push(32u8);changed=true}
+                frames[frames.len()-1].expect_key=false
+            }
+            if frames.len()>=65 {return .None}
+            frames.push(FlowFrame {mapping:c==123,expect_key:c==123})
+        } else if c==93 || c==125 {if frames.len()>0 {let _=try frames.pop()}}
+        else if c==44 && frames.len()>0 && frames[frames.len()-1].mapping {frames[frames.len()-1].expect_key=true}
+        else if c!=32 && c!=9 && c!=10 && c!=13 && frames.len()>0 && frames[frames.len()-1].mapping && frames[frames.len()-1].expect_key {frames[frames.len()-1].expect_key=false}
+        if c==34 || c==39 {quote=c}
+        out.push(c);i+=1
+    }
+    if !changed {return .None}
+    let result=try std.bytes.to_str(out);match result {.Ok(text)=>.Some(text),.Err(_)=>.None}
+}
+priv fn frontmatter(body:[u8]) -> Option<Front> needs {Yaml} {
+    let text=std.text.from_utf8_lossy(body)
+    let text=if text.starts_with("\u{feff}") {text[3..].clone()} else {text}
+    let lines=text.split("\n")
+    if lines.len()<3 || !(lines[0]=="---" || lines[0]=="---\r") {return .None}
+    let end=1u64
+    while end<lines.len() {
+        if lines[end]=="---" || (lines[end]=="---\r" && end+1<lines.len()) {break}
+        end+=1
+    }
+    if end<2 || end>=lines.len() {return .None}
+    let middle:Vec<str>=[];let i=1u64
+    while i<end {middle.push(lines[i].clone());i+=1}
+    let yaml=std.text.join(middle,"\n");if !yaml.ends_with("\n") {yaml.push("\n")}
+    let .Some(marker)=marker_for(yaml) else {return .None}
+    let protected=protect(yaml,marker);let id=Yaml.open(protected)
+    if id==0 {let .Some(normalized)=explicit_flow_keys(protected) else {return .None};id=Yaml.open(normalized)}
+    if id==0 {return .None}
+    let doc=Document {id,marker}
+    let result=front_inner(doc)
+    Yaml.close(doc.id)
+    result
+}
+priv fn uri_safe(s:str) -> bool {
+    if s.is_empty() || s.len()>200 {return false}
+    let i=0u64
+    while i<s.len() {
+        let c=s.byte(i);let alnum=(c>=65 && c<=90) || (c>=97 && c<=122) || (c>=48 && c<=57)
+        if !alnum && !(i>0 && (c==45 || c==95 || c==46)) {return false}
+        i+=1
+    }
+    true
+}
+priv fn inside(root:str,dir:str) -> bool needs {comb.vault.Os,std.tasks.Tasks} {
+    let b=[0u8;4096];let n=comb.vault.Os.realpath(root,mut b)
+    if n<=0 {return false}
+    let r=std.text.from_utf8_lossy(b[..n.to_u64()])
+    let prefix=r.clone();prefix.push("/")
+    dir.starts_with(prefix)
+}
+priv fn text_file(bytes:[u8]) -> bool {
+    for c in bytes {if c==0 {return false}}
+    let t=try std.bytes.to_str(bytes)
+    t.is_ok()
+}
+priv fn unscanned(path:str) -> bool {
+    let segments=path.split("/");let base=segments[segments.len()-1]
+    if base=="package-lock.json" || base=="yarn.lock" || base=="pnpm-lock.yaml" || base=="bun.lockb" || base=="bun.lock" || base=="Cargo.lock" || base=="poetry.lock" || base=="Gemfile.lock" || base=="composer.lock" || base=="uv.lock" {return true}
+    let parts=base.split(".")
+    if parts.len()<2 {return false}
+    let ext=lower_ascii(parts[parts.len()-1])
+    ext=="png" || ext=="jpg" || ext=="jpeg" || ext=="gif" || ext=="bmp" || ext=="ico" || ext=="svg" || ext=="pdf" || ext=="woff" || ext=="woff2" || ext=="ttf" || ext=="eot" || ext=="mp3" || ext=="mp4" || ext=="wav" || ext=="avi" || ext=="mov"
+}
+priv fn build_folder(path:str) -> bool {
+    let p=path.split("/");let i=0u64
+    while i+1<p.len() {if p[i]=="dist" || p[i]=="node_modules" || p[i]=="build" {return true};i+=1}
+    false
+}
+priv fn digest(bytes:[u8]) -> Option<str> needs {comb.vault.Os,std.tasks.Tasks} {
+    let buf=[0u8;32];if comb.vault.Os.sha256(bytes,mut buf)!=0 {return .None}
+    .Some(std.text.join(["sha256:",std.enc.hex_32(buf)],""))
+}
+priv fn encode_segment(s:str) -> str {
+    let hex="0123456789ABCDEF";let out="";let i=0u64
+    while i<s.len() {
+        let c=s.byte(i);let n=c.to_u64()
+        if (c>=65 && c<=90) || (c>=97 && c<=122) || (c>=48 && c<=57) || c==45 || c==95 || c==46 || c==33 || c==126 || c==42 || c==39 || c==40 || c==41 {out.push(s[i..i+1])}
+        else {out.push("%");out.push(hex[n/16..n/16+1]);out.push(hex[n%16..n%16+1])}
+        i+=1
+    }
+    out
+}
+priv fn file_uri(folder:str,path:str) -> str {
+    let parts=path.split("/");let encoded:Vec<str>=[]
+    for part in parts {encoded.push(encode_segment(part))}
+    std.text.join(["skill://",folder.clone(),"/",std.text.join(encoded,"/")],"")
+}
+priv fn build(root:str,skill:comb.vault.Skill) -> Option<Served> needs {comb.vault.Os,Yaml,std.tasks.Tasks} {
+    if !comb.vault.still_current(root,skill) || skill.body.len()>102400 {return .None}
+    let .Some(front)=frontmatter(skill.body) else {return .None}
+    if front.name!=skill.folder || !uri_safe(skill.folder) || !inside(root,skill.dir) || skill.resources.len()>=200 {return .None}
+    let files:Vec<comb.vault.File>=[]
+    let invalid=false;let total=0u64;let text=0u64
+    let body=skill.body.clone()
+    total+=body.len()
+    if !text_file(body) || body.len()>102400 {invalid=true}
+    text+=body.len()
+    if !invalid && text<=409600 && total<=16777216 {files.push(comb.vault.File {path:"SKILL.md",bytes:body})}
+    for r in skill.resources {
+        let .Some(bytes)=comb.vault.read_resource(skill,r,16777216) else {return .None}
+        total+=bytes.len()
+        if !unscanned(r.path) {
+            if !text_file(bytes) || build_folder(r.path) || bytes.len()>102400 {invalid=true}
+            text+=bytes.len()
+        }
+        if invalid || text>409600 || total>16777216 {files.clear()}
+        else {files.push(comb.vault.File {path:r.path.clone(),bytes})}
+    }
+    if !comb.vault.still_current(root,skill) || invalid || text>409600 || total>16777216 {return .None}
+    let entries:Vec<str>=[];let uris:Vec<str>=[]
+    for file in files {
+        let uri=file_uri(skill.folder,file.path)
+        let .Some(hash)=digest(file.bytes) else {return .None}
+        entries.push(std.text.join(["{\"uri\":",std.json.encode(uri),",\"digest\":",std.json.encode(hash),",\"size\":",std.text.show(file.bytes.len()),"}"],""))
+        uris.push(uri)
+    }
+    let uri=file_uri(skill.folder,"SKILL.md")
+    let json=std.text.join(["{\"uri\":",std.json.encode(uri),",\"frontmatter\":",front.json,",\"resources\":[",std.text.join(entries,","),"]}"],"")
+    .Some(Served {json,files,uris})
+}
+
+priv struct Named {folder:str,path:str}
+priv struct Ranked {index:u64,folder:str,rank:u64}
+priv struct Cache {index:u64,served:Option<Served>}
+priv fn digit(c:u8) -> i32 {
+    if c>=48 && c<=57 {return (c.to_u64()-48).to_i32()}
+    if c>=65 && c<=70 {return (c.to_u64()-55).to_i32()}
+    if c>=97 && c<=102 {return (c.to_u64()-87).to_i32()}
+    -1
+}
+priv fn decode_segment(s:str) -> Option<str> {
+    let b=std.bytes.Bytes.new();let i=0u64
+    while i<s.len() {
+        let c=s.byte(i)
+        if c==37 {
+            if i+2>=s.len() {return .None}
+            let a=digit(s.byte(i+1));let z=digit(s.byte(i+2));if a<0 || z<0 {return .None}
+            b.push_byte((a*16+z).to_u8());i+=3
+        } else {b.push_byte(c);i+=1}
+    }
+    let decoded=try b.to_str()
+    match decoded {.Ok(v)=>.Some(v),.Err(_)=>.None}
+}
+priv fn parse_uri(uri:str) -> Option<Named> {
+    if utf16_width(uri)>2048 || !uri.starts_with("skill://") {return .None}
+    let rest=uri[8..];let slash=0u64
+    while slash<rest.len() && rest.byte(slash)!=47 {
+        if rest.byte(slash)==63 || rest.byte(slash)==35 {return .None};slash+=1
+    }
+    if slash==0 || slash>=rest.len()-1 {return .None}
+    let folder=rest[..slash].clone();let raw=rest[slash+1..].clone()
+    if raw.contains("?") || raw.contains("#") {return .None}
+    let decoded:Vec<str>=[]
+    for seg in raw.split("/") {
+        let .Some(s)=decode_segment(seg) else {return .None}
+        if s.is_empty() || s=="." || s==".." {return .None}
+        decoded.push(s)
+    }
+    .Some(Named {folder,path:std.text.join(decoded,"/")})
+}
+priv fn base64(bytes:[u8]) -> str {
+    let alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";let out="";let i=0u64
+    while i<bytes.len() {
+        let a=bytes[i].to_u64();let has_b=i+1<bytes.len();let has_c=i+2<bytes.len()
+        let b=if has_b {bytes[i+1].to_u64()} else {0u64};let c=if has_c {bytes[i+2].to_u64()} else {0u64}
+        let n=a*65536+b*256+c
+        let p=n/262144;let q=(n/4096)%64;let r=(n/64)%64;let s=n%64
+        out.push(alphabet[p..p+1]);out.push(alphabet[q..q+1])
+        if has_b {out.push(alphabet[r..r+1])} else {out.push("=")}
+        if has_c {out.push(alphabet[s..s+1])} else {out.push("=")}
+        i+=3
+    }
+    out
+}
+priv fn mime(path:str,text:bool) -> str {
+    let parts=path.split(".");let ext=lower_ascii(parts[parts.len()-1])
+    if ext=="md" {"text/markdown"} else if ext=="txt" {"text/plain"} else if ext=="json" {"application/json"} else if ext=="yaml" || ext=="yml" {"application/yaml"} else if ext=="js" || ext=="mjs" {"text/javascript"} else if ext=="ts" {"text/plain"} else if ext=="py" {"text/x-python"} else if ext=="sh" {"text/x-shellscript"} else if ext=="html" {"text/html"} else if ext=="css" {"text/css"} else if ext=="png" {"image/png"} else if ext=="jpg" || ext=="jpeg" {"image/jpeg"} else if ext=="gif" {"image/gif"} else if ext=="svg" {"image/svg+xml"} else if ext=="pdf" {"application/pdf"} else if text {"text/plain"} else {"application/octet-stream"}
+}
+priv fn lower_trim(s:str) -> str {
+    let offset=0u64;let start=0u64;let end=0u64;let found=false
+    for c in s.chars() {
+        let size=if c<128 {1u64} else if c<2048 {2u64} else if c<65536 {3u64} else {4u64}
+        let ws=(c>=9 && c<=13) || c==32 || c==160 || c==5760 || (c>=8192 && c<=8202) || c==8232 || c==8233 || c==8239 || c==8287 || c==12288 || c==65279
+        if !ws {if !found {start=offset;found=true};end=offset+size};offset+=size
+    }
+    if !found {return ""};lower_ascii(s[start..end])
+}
+priv fn rank_cmp(a:Ranked,b:Ranked) -> std.Ordering needs {comb.vault.Os,std.tasks.Tasks} {
+    if a.rank<b.rank {return std.Ordering.Less}
+    if a.rank>b.rank {return std.Ordering.Greater}
+    let n=comb.vault.Os.collate(a.folder,b.folder)
+    if n<0 {std.Ordering.Less} else if n>0 {std.Ordering.Greater} else {std.Ordering.Equal}
+}
+priv fn cached(root:str,skill:comb.vault.Skill,index:u64,mut cache:Vec<Cache>) -> Option<Served> needs {comb.vault.Os,Yaml,std.tasks.Tasks} {
+    for row in cache {if row.index==index {return row.served.clone()}}
+    let result=build(root,skill)
+    cache.push(Cache {index,served:result.clone()})
+    result
+}
+priv fn error(message:str) -> Answer {Answer {fields:"",error:message.clone(),op:"",index:0}}
+
+pub fn answer(root:str,scan:comb.vault.Scan,visible:Vec<u64>,hot:Vec<str>,fresh:Vec<str>,method:str,uri:str) -> Answer needs {comb.vault.Os,Yaml,std.tasks.Tasks} {
+    let ordered:Vec<Ranked>=[]
+    let index=0u64
+    while index<scan.skills.len() {
+        if visible.contains(index) {
+            let skill=scan.skills[index];let rank=18446744073709551615u64;let i=0u64
+            for h in hot {if h==skill.folder {rank=i};i+=1}
+            ordered.push(Ranked {index,folder:skill.folder.clone(),rank})
+        }
+        index+=1
+    }
+    if method=="skills/list" {
+        ordered.sort_by(|a:Ranked,b:Ranked| rank_cmp(a,b))
+        let ranked:Vec<str>=[];let i=0u64
+        while i<ordered.len() && i<80 {ranked.push(ordered[i].folder.clone());i+=1}
+        let reserved:Vec<str>=[];let cache:Vec<Cache>=[]
+        for name in fresh {
+            if reserved.len()>=20 {break}
+            let wanted=lower_trim(name);let found=18446744073709551615u64
+            let idx=0u64
+            while idx<scan.skills.len() {if visible.contains(idx) && lower_ascii(scan.skills[idx].folder)==wanted {found=idx;break};idx+=1}
+            if found==18446744073709551615u64 {idx=0;while idx<scan.skills.len() {if visible.contains(idx) && lower_ascii(scan.skills[idx].name)==wanted {found=idx;break};idx+=1}}
+            if found==18446744073709551615u64 {continue}
+            let skill=scan.skills[found]
+            if ranked.contains(skill.folder) || reserved.contains(skill.folder) {continue}
+            if cached(root,skill,found,mut cache).is_some() {reserved.push(skill.folder.clone())}
+        }
+        let room=100-reserved.len();let taken=0u64;let result:Vec<str>=[]
+        for row in ordered {
+            let keep=reserved.contains(row.folder)
+            if !keep && taken>=room {continue}
+            let skill=scan.skills[row.index]
+            let .Some(served)=cached(root,skill,row.index,mut cache) else {continue}
+            if !comb.vault.still_current(root,skill) {continue}
+            result.push(served.json)
+            if !keep {taken+=1}
+        }
+        return Answer {fields:std.text.join(["\"skills\":[",std.text.join(result,","),"],\"ttlMs\":60000,\"cacheScope\":\"private\""],""),error:"",op:"",index:0}
+    }
+    if method!="skills/get" && method!="resources/read" {return error("Unknown method")}
+    let message=if method=="skills/get" {"Unknown skill"} else {"Unknown resource"}
+    let .Some(named)=parse_uri(uri) else {return error(message)}
+    if method=="skills/get" && named.path!="SKILL.md" {return error(message)}
+    let idx=18446744073709551615u64
+    for row in ordered {if row.folder==named.folder {idx=row.index;break}}
+    if idx==18446744073709551615u64 {return error(message)}
+    let skill=scan.skills[idx]
+    let .Some(served)=build(root,skill) else {return error(message)}
+    if !comb.vault.still_current(root,skill) {return error(message)}
+    if method=="skills/get" {return Answer {fields:std.text.join(["\"skill\":",served.json,",\"ttlMs\":60000,\"cacheScope\":\"private\""],""),error:"",op:"",index:idx}}
+    let i=0u64
+    while i<served.files.len() {
+        let f=served.files[i]
+        if f.path==named.path {
+            let text=text_file(f.bytes)
+            let content=if text {std.json.encode(std.text.from_utf8_lossy(f.bytes))} else {std.json.encode(base64(f.bytes))}
+            let entry=std.text.join(["{\"uri\":",std.json.encode(served.uris[i]),",\"mimeType\":",std.json.encode(mime(f.path,text)),if text {",\"text\":"} else {",\"blob\":"},content,"}"],"")
+            return Answer {fields:std.text.join(["\"contents\":[",entry,"],\"ttlMs\":60000,\"cacheScope\":\"private\""],""),error:"",op:if f.path=="SKILL.md" {"load"} else {"read_resource"},index:idx}
+        }
+        i+=1
+    }
+    error(message)
+}

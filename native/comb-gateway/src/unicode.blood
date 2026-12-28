@@ -1,0 +1,20 @@
+namespace comb.rank
+pub extern service Unicode {
+    fn alpha(c: u32) -> i32 = "comb_unicode_alpha"
+    fn lower(c: u32) -> i32 = "comb_unicode_lower"
+    fn upper(c: u32) -> i32 = "comb_unicode_upper"
+    fn numeric(c: u32) -> i32 = "comb_unicode_numeric"
+    fn alnum(c: u32) -> i32 = "comb_unicode_alnum"
+    fn letter(c: u32) -> i32 = "comb_unicode_letter"
+    fn letter_number(c: u32) -> i32 = "comb_unicode_letter_number"
+    fn latin(c: u32) -> i32 = "comb_unicode_latin"
+    fn mark(c: u32) -> i32 = "comb_unicode_mark"
+    fn transform(input: [u8], mut output: [u8], mode: i32) -> i64 = "comb_unicode_transform"
+    fn regex_replace(text: [u8], pattern: [u8], mut output: [u8], space: i32, first: i32) -> i64 = "comb_unicode_regex_replace"
+    fn regex_matches(text: [u8], pattern: [u8]) -> i32 = "comb_unicode_regex_matches"
+    fn space(c: u32) -> i32 = "comb_unicode_space"
+    fn collator_open() -> u64 = "comb_unicode_collator_open"
+    fn collator_close(handle: u64) = "comb_unicode_collator_close"
+    fn sort_key(handle: u64, text: [u8], mut output: [u8]) -> i64 = "comb_unicode_sort_key"
+    fn lower_at(c: u32, at: u32) -> u32 = "comb_unicode_lower_at"
+}
