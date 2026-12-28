@@ -18,6 +18,6 @@ The default setup needs no Jev key. Your usual model can receive anything you lo
 
 ## Update or go back
 
-Use the [signed gateway for your platform](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.7) or the Homebrew tap. [Keep the same vault, enrollments and usage history](upgrade.md). ClawHub users should wait until the matching `0.1.0-beta.7` plugin is available. If an update fails, keep the current database and [return to beta.6](upgrade.md#recover-or-return-to-beta6).
+Use the [signed gateway for your platform](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.7) or the Homebrew tap. [Keep the same vault, enrollments and usage history](upgrade.md). ClawHub users should wait until the matching `0.1.0-beta.7` plugin is available. If an update fails, keep the current database and [return to beta.6](https://github.com/TheAngryPit/TheHiveComb/blob/v0.1.0-beta.7/docs/upgrade.md#recover-or-return-to-beta6).
 
 [Compare beta.6 with beta.7](https://github.com/TheAngryPit/TheHiveComb/compare/v0.1.0-beta.6...v0.1.0-beta.7)

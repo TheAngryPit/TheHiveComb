@@ -14,7 +14,7 @@ Use `openclaw plugins inspect theangry-skills` in the same profile. For an exact
 Source: clawhub
 Spec: clawhub:@theangrypit/thehivecomb@0.1.0-beta.8
 Version: 0.1.0-beta.8
-ClawPack sha256: check the signed release notes before enabling
+ClawPack sha256: e69d33a4dbd9b31c13ff806a9ca997797594e8527de10de0e6bf6491fec86593
 ```
 
 A normal update may keep the original version selector in `Spec`. Check that it still identifies the same package and publisher. Verify the installed `Version` and ClawPack hash independently of that selector. Stop if the source, publisher, installed version or hash differs or cannot be verified. OpenClaw can report `provenance-invalid` for this community plugin. ClawHub links the package to source but provides no build attestation. A matching hash identifies the package. If your policy requires official provenance, leave the plugin disabled.
@@ -31,7 +31,7 @@ openclaw plugins disable theangry-skills
 openclaw plugins inspect theangry-skills
 ```
 
-Confirm `Status: disabled` and [verify the package](#verify-beta7-before-enabling-or-restarting) before enrollment.
+Confirm `Status: disabled` and [verify the package](#verify-beta8-before-enabling-or-restarting) before enrollment.
 
 Continue at **Run once** in the [enrollment and configuration steps](../integrations/openclaw/README.md#clawhub-beta). Save the enrollment ID, confirm `hint` is false and check for a successful `vault_load` of `meeting-checklist` in a fresh session.
 
@@ -57,4 +57,4 @@ openclaw plugins install clawhub:@theangrypit/thehivecomb@0.1.0-beta.8 --force
 openclaw plugins inspect theangry-skills
 ```
 
-After either update path, [verify the package](#verify-beta7-before-enabling-or-restarting) and check the saved settings before restarting. Keep the existing enrollment. To roll back, restore the previous trusted ClawHub version, check the same settings and follow the [gateway recovery steps](upgrade.md#recover-or-return-to-beta6).
+After either update path, [verify the package](#verify-beta8-before-enabling-or-restarting) and check the saved settings before restarting. Keep the existing enrollment. To roll back, restore the previous trusted ClawHub version, check the same settings and follow the [gateway recovery steps](upgrade.md#recover-or-return-to-beta7).
