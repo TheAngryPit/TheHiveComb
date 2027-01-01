@@ -420,6 +420,7 @@ function parseHandoffArgs(argv: string[]): ParsedHandoffArgs {
 const usage = [
   "Usage: thehivecomb onboard [--list | --json] [--vault-root <dir>] [--project <dir> | --root <label=skills-dir> ...]",
   "         Find existing skill folders locally without starting a gateway or changing access.",
+  "       thehivecomb onboard --native <host> | --access | --share (see onboard --help)",
   "       thehivecomb init [--dry-run] [--json] [--vault-root <dir>] [--gateway-dir <dir>] [--port <n>]",
   "         Start the gateway, make a sample vault if you have none, connect Claude Code and Codex, and prove a skill loads.",
   "       thehivecomb advise <query> [--native-root <dir>] [--vault-root <dir>]",

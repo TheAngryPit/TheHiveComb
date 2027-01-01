@@ -18,7 +18,7 @@ A bigger library shouldn’t mean a bigger prompt on every turn. Discovery still
 
 ## Already have skills?
 
-In a build of this branch, run `thehivecomb onboard` before connecting an agent. It lists existing skill folders, groups links to the same folder and leaves access unchanged. [Check a dev profile or compare an existing vault](docs/onboarding.md). This command is newer than beta.9.3.
+In a build of this branch, run `thehivecomb onboard` before connecting an agent. It lists existing skill folders, groups links to the same folder and leaves access unchanged. [Check a dev profile, inspect agent access or choose which vault skills to share](docs/onboarding.md). This command is newer than beta.9.3.
 
 ## Get started
 

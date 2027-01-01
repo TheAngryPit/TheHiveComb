@@ -3,7 +3,7 @@ import { resolveRequested, vaultNames } from "../vault/names.js";
 import { OwnerVault } from "../vault/skills.js";
 import { readStore } from "../vault/type-store.js";
 import { readRegistry } from "./registry.js";
-import { allowOf, readScope, validHarnessId, writeScope, type Scope } from "./scope.js";
+import { allowOf, readScope, validHarnessId, withScopeLock, writeScope, type Scope } from "./scope.js";
 import { UsageStore } from "./usage.js";
 import { windowOf } from "./usage-command.js";
 
@@ -30,6 +30,13 @@ export async function scopeCommand(options: ScopeOptions): Promise<ScopeResult> 
   const entry = (await readRegistry(options.gatewayDir)).find((row) => row.id === options.harnessId);
   if (!entry) return { status: "blocked", reason: "harness_not_enrolled" };
 
+  if (options.apply && (editing || options.action === "clear")) {
+    return withScopeLock(options.gatewayDir, entry.id, () => resolveScope(options, entry));
+  }
+  return resolveScope(options, entry);
+}
+
+async function resolveScope(options: ScopeOptions, entry: import("./registry.js").VaultEntry): Promise<ScopeResult> {
   let current: Scope | null;
   try {
     current = await readScope(options.gatewayDir, entry.id);

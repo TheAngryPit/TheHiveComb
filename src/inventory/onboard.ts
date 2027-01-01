@@ -7,7 +7,13 @@ const help = `Usage: thehivecomb onboard [--list | --json] [--vault-root <dir>] 
 By default, check standard skill directories for this user and active environment.
 --project adds project directories. Repeating --root scans only the specified directories.
 --vault-root compares a vault alongside those sources without connecting it.
-No imports, agent connections, permission changes or provider calls.
+The default scan makes no changes. Other modes:
+  onboard --native openclaw --agent <id> [--bin <path>] [--json]
+  onboard --native codex [--project <dir>] [--bin <path>] [--json]
+  onboard --native pi|pi-roam|hermes|claude --evidence <json-file> [--json]
+  onboard --access [--gateway-dir <dir>] [--harness-id <id> [--history-agent <id>]] [--json]
+  onboard --share [--gateway-dir <dir>] --harness-id <id>
+Native commands may initialize host state. Sharing changes a registration only after confirmation.
 `;
 
 function parse(args: string[]) {
@@ -38,7 +44,7 @@ function parse(args: string[]) {
   return { json, list, roots: sources, defaults: !roots.length };
 }
 
-function display(value: string) {
+export function display(value: string) {
   return JSON.stringify(value).slice(1, -1).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "?");
 }
 
@@ -46,6 +52,9 @@ export async function runOnboard(args: string[]): Promise<number> {
   if (args.length === 1 && ["--help", "-h"].includes(args[0])) {
     process.stdout.write(help);
     return 0;
+  }
+  if (["--access", "--share", "--native"].includes(args[0])) {
+    return (await import("./onboard-access.js")).runAccess(args);
   }
   const options = parse(args);
   if (!options) {

@@ -9,10 +9,11 @@ const find = (env: NodeJS.ProcessEnv, harness: string, scope = "user", project?:
 
 test("lists standard user locations without requiring installed harnesses or a project", () => {
   const roots = onboardRoots({}, home).filter(root => root.scope === "user");
-  assert.deepEqual(roots.map((root) => root.harness).sort(), ["claude", "codex", "hermes", "openclaw", "pi", "shared"]);
+  assert.deepEqual(roots.map((root) => root.harness).sort(), ["claude", "codex", "hermes", "openclaw", "pi", "pi-roam", "shared"]);
   assert.equal(find({}, "codex"), path.join(home, ".codex/skills"));
   assert.equal(find({}, "claude"), path.join(home, ".claude/skills"));
   assert.equal(find({}, "hermes"), path.join(home, ".hermes/skills"));
+  assert.equal(find({}, "pi-roam"), path.join(home, ".config/pi/skills"));
   assert.equal(find({}, "pi"), path.join(home, ".pi/agent/skills"));
   assert.equal(find({}, "openclaw"), path.join(home, ".openclaw/skills"));
   assert.equal(find({}, "openclaw", "workspace"), path.join(home, ".openclaw/workspace/skills"));

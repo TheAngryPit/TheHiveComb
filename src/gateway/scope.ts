@@ -97,3 +97,11 @@ export function allowOf(scope: Scope | null): Allow | undefined {
 
 /** Nothing at all: what an unreadable scope comes to. */
 export const nothing: Allow = () => false;
+
+export async function withScopeLock<T>(dir: string, id: string, work: () => Promise<T>): Promise<T> {
+  if (!validHarnessId(id)) throw new Error("scope_invalid");
+  const { lockFile } = await import("./lock.js");
+  const lock = await lockFile(dir, `scope-${id}.lock`);
+  try { return await work(); }
+  finally { await lock.release(); }
+}

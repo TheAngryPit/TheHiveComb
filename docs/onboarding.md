@@ -15,7 +15,8 @@ The first command checks standard skill folders. Add `--list` for names and path
 | Claude Code | `~/.claude/skills` | `CLAUDE_CONFIG_DIR` |
 | OpenClaw | `~/.openclaw/skills` and `~/.openclaw/workspace/skills` | `OPENCLAW_PROFILE`, `OPENCLAW_STATE_DIR`, `OPENCLAW_WORKSPACE_DIR` |
 | Hermes | `~/.hermes/skills` | `HERMES_HOME` |
-| Pi and Pi Roam | `~/.pi/agent/skills` | `PI_CODING_AGENT_DIR` |
+| Pi Roam | `~/.config/pi/skills` | Use the device home and check shared roots separately |
+| Pi | `~/.pi/agent/skills` | `PI_CODING_AGENT_DIR` |
 | Shared | `~/.agents/skills` | Listed separately, never assigned to every host |
 
 For example, `OPENCLAW_PROFILE=dev ./bin/thehivecomb onboard` checks the dev state and workspace instead of the default OpenClaw folders. Other hosts still use their selected profiles. For a workspace configured in a settings file, use `--root` with its actual skills directory. The project option checks `.agents/skills`, `.claude/skills`, `.pi/skills` and `skills` directly under the selected folder.
@@ -38,3 +39,40 @@ Keep the report local. It contains paths and folder names. In JSON, check `incom
 - **Want to share an existing folder** — only if the entire folder is appropriate for the intended agent, [select it as a vault](install.md#4-choose-a-vault). A gateway grant is separate from native permissions. Never point it at a mixed private and shared library. For [Pi Roam](../integrations/pi/roam/README.md), choose the session grant separately.
 
 The preview is a filesystem snapshot. It does not evaluate host configuration, plugin caches, disabled commands or session grants. It skips hidden subdirectories and dependencies, stops at each skill, and limits nesting and entries. Repeat after changing profiles or links.
+
+## Check one agent or project
+
+Run the native checks in the profile that owns the session. Use `--bin /path/to/executable` for a dev build of either host. Native programs can initialize their own state, including Codex system skills. Use trusted binaries and projects.
+
+```sh
+thehivecomb onboard --native openclaw --agent aegis
+thehivecomb onboard --native codex --project "$PWD"
+thehivecomb onboard --native pi --evidence commands.json
+```
+
+OpenClaw reports model eligibility for that agent. Codex reports enabled and disabled entries from the project's app-server catalog. A listed command can still require permission. None of these checks runs the procedure.
+
+For the other hosts, supply a single local JSON object from the intended session with `--evidence` (up to 2 MiB). These are diagnostic inputs, not grants. Keep exports private and exclude transcripts.
+
+| Host | Expected input |
+| --- | --- |
+| pi | Successful RPC `get_commands` response. Only skill commands count. |
+| pi-roam | Snapshot with the native `looked` result from skill discovery and `switches` for user and project skills. An integration must supply both. The first enabled occurrence wins. A manual command may be absent from the model prompt. |
+| hermes | Successful `skills_list` response with count and skills. |
+| claude | Initialization `control_response` from the stream protocol. Non-builtin commands may include other commands and denied skills. |
+
+Pi Roam also checks project `.pi/skills` and shared `.agents/skills` up to the Git root. Use explicit roots for ancestors. The local scan cannot see another device's session switches.
+
+## Share from an existing vault
+
+```sh
+thehivecomb onboard --access
+thehivecomb onboard --access --harness-id "$ID" --history-agent aegis
+thehivecomb onboard --share --harness-id "$ID"
+```
+
+Choose the registration ID from the first command. Pass `--gateway-dir` to each command for a separate gateway. The second reads vault metadata and retained load counts. Omit `--history-agent` to include all agents, even unidentified ones. The filter uses the reported agent ID and affects history only. Counts follow folders across revisions. A previous load cannot establish current authorization or successful execution.
+
+**Everyone using this registration is affected.** For independent sharing, choose a separate registration first. With unrestricted access the guide keeps only the folders you select, excluding new folders by default. With a restricted scope it adds your choices and preserves existing folders and categories. Review the preview and type the exact registration ID to save. Press Enter to cancel. Reopen the guide if the registration, scope or vault changed.
+
+The guide never copies a native skill or grants a session permission. Check a fresh request in the intended session after saving. Native filters and session grants can still narrow access.

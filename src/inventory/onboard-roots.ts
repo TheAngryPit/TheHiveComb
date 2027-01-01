@@ -20,6 +20,7 @@ export function onboardRoots(env: NodeJS.ProcessEnv, home: string, project?: str
     { harness: "claude", scope: "user", path: path.join(fromEnv("CLAUDE_CONFIG_DIR", path.join(userHome, ".claude")), "skills") },
     { harness: "shared", scope: "user", path: path.join(userHome, ".agents", "skills") },
     { harness: "hermes", scope: "user", path: path.join(fromEnv("HERMES_HOME", path.join(userHome, ".hermes")), "skills") },
+    { harness: "pi-roam", scope: "user", path: path.join(userHome, ".config", "pi", "skills") },
     { harness: "pi", scope: "user", path: path.join(fromEnv("PI_CODING_AGENT_DIR", path.join(userHome, ".pi", "agent")), "skills") }
   ];
   if (env.OPENCLAW_STATE_DIR?.trim() || validProfile) {

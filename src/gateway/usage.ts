@@ -453,12 +453,13 @@ export class UsageStore {
    * Skills by how often they were loaded, most first, within the window. `host` limits it to one kind of harness; `harness` to one
    * enrolled harness (none on a schema-1 file, which never recorded it).
    */
-  summary(options: { sinceMs: number; host?: string; harness?: string; limit: number }): UsageRow[] {
+  summary(options: { sinceMs: number; host?: string; harness?: string; agent?: string; limit: number }): UsageRow[] {
     if (options.harness !== undefined && this.version < 2) return [];
     const clauses = ["at >= ?"];
     const values: Array<string | number> = [options.sinceMs];
     if (options.host) { clauses.push("host = ?"); values.push(options.host); }
     if (options.harness !== undefined) { clauses.push("harness = ?"); values.push(options.harness); }
+    if (options.agent !== undefined) { clauses.push("agent = ?"); values.push(options.agent); }
     const where = `WHERE ${clauses.join(" AND ")}`;
     const args = [...values, options.limit];
     return this.db.prepare(`SELECT folder, SUM(op = 'load') AS loads, SUM(op = 'describe') AS describes, SUM(op = 'read_resource') AS reads, MAX(at) AS last_at
