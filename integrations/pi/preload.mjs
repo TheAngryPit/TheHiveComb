@@ -3,10 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-// Register this extension explicitly. The existing MCP enrollment determines its authority.
 function config() {
-  // Pi does not expose a --agent-dir override in this hook's context. Refuse
-  // it rather than accidentally using another agent's enrollment.
   if (process.argv.some(arg => arg === '--agent-dir' || arg.startsWith('--agent-dir='))) return null;
   const agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi/agent');
   const fd = openSync(join(agentDir, 'mcp.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -22,7 +19,6 @@ function config() {
 }
 
 export async function beforeAgentStart(event, ctx, request = fetch) {
-  // Pi can also classify RPC and extension input as user messages. Skip slash commands.
   if (event.messageType !== 'user' || typeof event.prompt !== 'string' || !event.prompt.trim() || event.prompt.length > 4000 || /^\s*\//.test(event.prompt)) return;
   try {
     const settings = config();
