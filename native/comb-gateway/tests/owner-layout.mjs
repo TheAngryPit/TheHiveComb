@@ -11,13 +11,16 @@ import {fixtureAnswer} from './answers.mjs';
 
 const home=mkdtempSync(join(process.env.COMB_LAYOUT_PARENT || userInfo().homedir,'.comb-layout-'));
 const profile=join(home,'.theangryskills'), gateway=join(profile,'gateway');
-const credentials=[];
+const credentials=[], menus=[];
 const provider=createServer(async(req,res)=>{
   let raw='';
   for await (const b of req) raw+=b;
   credentials.push(req.headers.authorization);
   res.writeHead(200,{'content-type':'application/json'});
-  res.end(JSON.stringify(fixtureAnswer(JSON.parse(raw),{})));
+  const body=JSON.parse(raw);
+  menus.push(Object.keys(body.questions.pick_a?.criteria ?? {}));
+  const skill=Object.keys(body.questions.pick_a?.criteria ?? {})[0];
+  res.end(JSON.stringify(fixtureAnswer(body,{skill})));
 });
 let child;
 try {
@@ -37,6 +40,10 @@ try {
     return enrollHarness(gateway,{host,mode:'owner_vault',vaultRoot:vault});
   }
   const a=await enroll('openclaw','issue-triage'), b=await enroll('codex','finance');
+  const manual=join(home,'.agents','pi','skills','manual-only');
+  mkdirSync(manual,{recursive:true,mode:0o700});
+  writeFileSync(join(manual,'SKILL.md'),'---\nname: manual-only\ndescription: Prioritize support tickets by hand.\ndisable-model-invocation: true\n---\nManual instructions.');
+  const piClients=await Promise.all(['pi','pi-roam'].map(host=>enroll(host,'support-'+host)));
   writeFileSync(join(gateway,'preload.json'),JSON.stringify({provider:'typesafe',key_file:key,model:'jev-1.0.0',base_url:'http://127.0.0.1:'+provider.address().port}),{mode:0o600});
   const doctor=()=>JSON.parse(execFileSync(process.execPath,[join(home,'dist/src/cli.js'),'v2','gateway','doctor','--gateway-dir',gateway,'--json']));
   assert.equal(doctor().next_engine,'blood');
@@ -59,6 +66,26 @@ try {
   const hint=i=>rpc(a,'theangryskills/hint',{message:'Please prioritize these support tickets. '+i,preload:'only',session_id:'s'+i,context_id:'ctx'+i,run:'r'+i});
   assert.match((await hint(1)).text,/Procedure issue-triage marker/);
   assert.equal(credentials.at(-1),'Bearer synthetic');
+  for (const [i,client] of piClients.entries()) {
+    const params={message:'Please prioritize these support tickets.',_meta:{'theangryskills/view':{model_invocable:true}},preload:'only',session_id:'pi'+i,context_id:'ctx'+i,run:'pi'+i};
+    const reply=await rpc(client,'theangryskills/hint',params);
+    assert.ok(reply.text.includes('Procedure support-'+client.entry.host+' marker.'),reply.text);
+  }
+  const {beforeAgentStart}=await import('../../../integrations/pi/preload.mjs');
+  const piDir=join(home,'pi-agent');
+  mkdirSync(piDir,{mode:0o700});
+  writeFileSync(join(piDir,'mcp.json'),JSON.stringify({mcpServers:{thehivecomb:{
+    url:started.url,headers:{Authorization:'Bearer '+piClients[0].token}
+  }}}),{mode:0o600});
+  process.env.PI_CODING_AGENT_DIR=piDir;
+  const event={messageType:'user',prompt:'Please prioritize customer support tickets.'};
+  const ctx={sessionManager:{getSessionId:()=>'pi-proof',getLeafId:()=>null}};
+  const delivery=await beforeAgentStart(event,ctx);
+  assert.match(delivery.message.content,/Procedure support-pi marker/);
+  assert.ok(menus.some(menu=>menu.includes('support-pi')));
+  assert.ok(!menus.some(menu=>menu.includes('manual-only')));
+  await revokeHarness(gateway,piClients[0].entry.id);
+  assert.equal(await beforeAgentStart(event,ctx),undefined);
   writeFileSync(key,'rotated');
   await hint(2);
   assert.equal(credentials.at(-1),'Bearer rotated');
@@ -70,7 +97,7 @@ try {
   await revokeHarness(gateway,a.entry.id);
   assert.equal((await load(a,'issue-triage')).status,401);
   assert.match((await load(b,'finance')).text,/Procedure finance marker/);
-  console.log('PASS automatic Blood, two vaults, preload, rotation, privacy, independent revocation');
+  console.log('PASS automatic Blood, separate vaults, Pi adapter, preload, rotation, privacy, independent revocation');
 } finally {
   if(child?.pid && child.exitCode===null && child.signalCode===null){const closed=once(child,'close');child.kill();await closed}
   provider.close();

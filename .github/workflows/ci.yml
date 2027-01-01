@@ -84,6 +84,34 @@ jobs:
           fi
           node --test "${tests[@]}" bench/outcomes/pilot.test.mjs bench/outcomes/v3/run.test.mjs bench/evolution/*.test.mjs
 
+      - name: Install pinned Blood compiler
+        shell: bash
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl --fail --location --retry 2 --proto '=https' --proto-redir '=https' \
+            https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-macos-arm64.tar.gz -o "$archive"
+          echo 'd480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  '"$archive" | shasum -a 256 -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Install build dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install llhttp icu4c openssl libyaml sqlite
+      - name: Build Blood gateway
+        if: runner.os == 'macOS'
+        run: |
+          cd native/comb-gateway/src
+          blood pkg fetch
+          cd ..
+          sh build.sh
+      - name: Compare gateway behavior and revocations
+        if: runner.os == 'macOS'
+        run: sh native/comb-gateway/tests/ci-parity.sh
+
   merge:
     name: Can this merge?
     if: ${{ always() }}

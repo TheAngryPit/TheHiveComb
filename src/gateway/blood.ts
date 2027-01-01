@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { userInfo } from "node:os";
+import { trustedAccountHome } from "../home.js";
 import { scanRegistry } from "./registry.js";
 import type { InstallResult } from "./install-common.js";
 
@@ -21,7 +21,8 @@ function below(root: string, child: string): boolean {
 }
 
 async function ownerHomeVault(gateway: string, vault: string): Promise<boolean> {
-  const home = userInfo().homedir;
+  const home = trustedAccountHome();
+  if (!home) return false;
   if (!below(home, gateway) || !below(home, vault) || below(vault, gateway) || below(gateway, vault)) return false;
   for (let dir = vault; ; dir = path.dirname(dir)) {
     const stat = await fs.lstat(dir).catch(() => null);

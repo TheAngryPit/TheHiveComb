@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync,mkdirSync,writeFileSync,rmSync,chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { beforeRequest } from './hook.mjs';
+
+test('Roam pre-roll uses only a verified person input and explicitly authorized conversation', async () => {
+  const old=process.env.XDG_CONFIG_HOME, root=mkdtempSync(join(tmpdir(),'comb-roam-test-'));
+  const dir=join(root,'pi');mkdirSync(dir);
+  process.env.XDG_CONFIG_HOME=root;
+  const received=[];
+  const server=createServer(async(req,res)=>{let body='';for await(const b of req)body+=b;received.push(JSON.parse(body));res.setHeader('content-type','application/json');res.end(JSON.stringify({result:{status:'ok',action:'hint',why:'preload',text:'Proof procedure'}}))});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  try {
+    const save=(path,value)=>writeFileSync(join(dir,path),JSON.stringify(value),{mode:0o600});
+    save('thehivecomb-preroll.json',{version:1,conversations:['allow-this-conversation']});
+    save('mcp.json',{mcpServers:{thehivecomb:{url:`http://127.0.0.1:${server.address().port}/mcp`,headers:{Authorization:'Bearer fixture'}}}});
+    const message={role:'user',timestamp:42,content:[{type:'text',text:'<sender>trusted block</sender>'},{type:'text',text:'Prepare the meeting'}]};
+    const history={role:'user',timestamp:1,content:'Private old history'};
+    const entry={id:'entry-private',kind:'pi.harness.input',data:{author:{kind:'person'}},model:[message]};
+    const memos=new Map();
+    const api={conversationId:'allow-this-conversation',taskId:'task-private',agent:async()=>({callable:[{name:'mcp__thehivecomb__load'}]}),entries:async()=>({items:[entry]}),memo:async(name,value)=>{if(!memos.has(name))memos.set(name,value);return memos.get(name)}};
+    const request={messages:[history,message]};
+    const out=await beforeRequest(request,api,{});
+    assert.match(out.messages.at(-1).content.at(-1).text,/Proof procedure/);
+    assert.equal(received.length,1);
+    assert.equal(received[0].params.message,'Prepare the meeting');
+    assert.equal(received[0].params.preload,'only');
+    assert.deepEqual(received[0].params._meta,{'theangryskills/view':{model_invocable:true}});
+    assert(!JSON.stringify(received).includes('Private old history'));
+    assert(!JSON.stringify(received).includes('allow-this-conversation'));
+    assert(!JSON.stringify(received).includes('task-private'));
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    assert.equal(received.length,1);
+    memos.clear();api.conversationId='not-allowed';
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    api.conversationId='allow-this-conversation';api.agent=async()=>({callable:[]});
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    api.agent=async()=>({callable:[{name:'mcp__thehivecomb__load'}]});
+    entry.data.author.kind='agent';
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    entry.data.author.kind='person';entry.data.chat={messages:1};
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    delete entry.data.chat;entry.data.mentions=[{blocks:1}];
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    delete entry.data.mentions;
+    const originalText=message.content[1].text; message.content[1].text='x'.repeat(4001);
+    assert.equal(await beforeRequest(request,api,{}),undefined); message.content[1].text=originalText;
+    assert.equal(await beforeRequest({messages:[message,{role:'toolResult',content:'private tool output'}]},api,{}),undefined);
+    chmodSync(join(dir,'thehivecomb-preroll.json'),0o644);
+    assert.equal(await beforeRequest(request,api,{}),undefined);
+    assert.equal(received.length,1);
+  } finally {server.close();if(old===undefined)delete process.env.XDG_CONFIG_HOME;else process.env.XDG_CONFIG_HOME=old;rmSync(root,{recursive:true,force:true})}
+});

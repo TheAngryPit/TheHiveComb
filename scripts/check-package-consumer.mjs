@@ -26,13 +26,13 @@ if (["darwin", "linux"].includes(process.platform)) {
   checkNativePaths(hook);
   checkNativePaths(path.join(nativeDir, "comb_engine.wasm"));
 }
-for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml"]) {
+for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs"]) {
   accessSync(path.join(installed, relative));
 }
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));
 }
-for (const page of ["README.md", "docs/README.md"]) {
+for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md"]) {
   const file = path.join(installed, page);
   const readme = readFileSync(file, "utf8");
   for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(path.dirname(file), target));

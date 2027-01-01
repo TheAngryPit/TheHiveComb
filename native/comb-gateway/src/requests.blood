@@ -184,11 +184,30 @@ priv fn candidates_generation(snap:Snapshot,ids:Vec<u64>) -> str needs {Local} {
     digest(std.json.encode(data))
 }
 priv fn preloaded_by(r:Request,request:RequestHint,rosetta:bool) -> bool {
-    if !request.started || request.mode=="skip" {return false}
-    match r.h.host {
+    preload_allowed(r.h.host,request.mode,request.started,rosetta)
+}
+priv fn preload_allowed(host:str,mode:str,started:bool,rosetta:bool) -> bool {
+    if !started || mode=="skip" {return false}
+    match host {
         "openclaw" | "claude" => true,
-        "codex" => request.mode=="auto",
-        "hermes" => rosetta && request.mode=="only",
+        "codex" => mode=="auto",
+        "hermes" => rosetta && mode=="only",
+        "pi" | "pi-roam" => mode=="only",
         _ => false,
+    }
+}
+
+test "Pi pre-roll requires an explicit request from a user turn" {
+    for host in ["pi","pi-roam"] {
+        assert preload_allowed(host,"only",true,false)
+        assert !preload_allowed(host,"only",false,true)
+        assert !preload_allowed(host,"auto",true,true)
+        assert !preload_allowed(host,"skip",true,true)
+    }
+    verify.property(seed: 925, trials: 100) { mut t =>
+        let started=t.draw<bool>()
+        let opt_in=t.draw<bool>()
+        let mode=if opt_in {"only"} else {"auto"}
+        preload_allowed("pi-roam",mode,started,t.draw<bool>())==(started && opt_in)
     }
 }
