@@ -8,6 +8,11 @@ class FakeTokenizer:
         return 'prompt'
 
 class AdapterTest(unittest.TestCase):
+    def test_required_call_rejects_prose(self):
+        for choice in ['required', {'type':'function','function':{'name':'check_number'}}]:
+            with self.assertRaisesRegex(ValueError,'Required tool call'):
+                gemma.parse_response('Done.',[self.tool],choice)
+
     def setUp(self):
         self.tokenizer=FakeTokenizer()
         self.patch=patch.object(gemma,'tokenizer',self.tokenizer)

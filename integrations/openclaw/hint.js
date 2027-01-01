@@ -284,7 +284,7 @@ const contains = (text, key) => key && (` ${text} `).includes(` ${key} `);
 export function jsonOnly(message) {
   const text = message.normalize("NFC").toLowerCase();
   if (/markdown|code[ -]?(?:fence|block)|```|~~~|bloco de código|bloque de código|bloc de code/u.test(text)) return false;
-  if (/\b(?:then|depois|ensuite|dann|luego)\s+(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds)\b/u.test(text)) return false;
+  if (/\b(?:then|depois|ensuite|dann|luego)\s+\p{L}/u.test(text)) return false;
   if (/\bjson(?:\s+object)?\s+(?:for|in|para|pour|für|fur)\s+[^.!?\n]{0,60}\b(?:section|part|seção|secção|seccion|partie|abschnitt)\b/u.test(text)) return false;
   if (/\b(?:not|never|não|no|nicht|pas|don[’']t)\s+(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds|json)\b/u.test(text)) return false;
   return /(?:^|[\s:;])(?:(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds)\s+(?:only|apenas|solo|nur|uniquement)\s+(?:(?:a|an|in|em|en|mit|un|um)\s+)?json\b|json only\b)/u.test(text);
@@ -360,7 +360,8 @@ export function compileMap(groups) {
       if (/^\s*\//u.test(projected)) return "";
       const paragraphs = projected.slice(0, 4000).split(/\r?\n\s*\r?\n/u);
       if (paragraphs.length > 1 && jsonOnly(paragraphs.at(-1))) {
-        paragraphs[paragraphs.length - 1] = paragraphs.at(-1).replace(/^(?:for (?:the |an? )?[\p{L} -]{1,60} )?(?:return|respond|reply|output|responde|devuelve|antworte|réponds)\s+(?:only|apenas|solo|nur|uniquement)\s+(?:(?:a|an|in|em|en|mit|un|um)\s+)?json\b/iu, "");
+        paragraphs[paragraphs.length - 1] = paragraphs.at(-1).replace(/^(?:for (?:the |an? )?[\p{L} -]{1,60} )?(?:return|respond|reply|output|responde|devuelve|antworte|réponds)\s+(?:only|apenas|solo|nur|uniquement)\s+(?:(?:a|an|in|em|en|mit|un|um)\s+)?json\b/iu, "")
+          .replace(/^\s*(?:object\s+)?with\s+(?:\d+\s+|three\s+)?fields:\s*(?:"[^"\n]+"(?:\s*\([^()\n]*\))?(?:,\s*(?:and\s+)?)?)+(?=\s*(?:[.!?]|$))/iu, "");
       }
       const source = paragraphs.join(" ");
       const task = phrase(source);

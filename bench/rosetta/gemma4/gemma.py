@@ -301,12 +301,16 @@ def parse_response(text, definitions, choice):
             if not isinstance(parsed, list):
                 parsed = [parsed]
             names = {f['function']['name'] for f in definitions}
-            if all(p['name'] in names and isinstance(p['arguments'], dict) for p in parsed):
+            if isinstance(choice, dict):
+                names.intersection_update({choice['function']['name']})
+            if parsed and all(p['name'] in names and isinstance(p['arguments'], dict) for p in parsed):
                 calls = [{'id': 'call_' + uuid.uuid4().hex, 'type': 'function',
                           'function': {'name': p['name'], 'arguments': json.dumps(p['arguments'], ensure_ascii=False)}} for p in parsed]
                 return {'role': 'assistant', 'content': None, 'tool_calls': calls}, 'tool_calls'
         except (ValueError, KeyError, TypeError):
             pass
+    if choice == 'required' or isinstance(choice, dict):
+        raise ValueError('Required tool call missing or invalid')
     return {'role': 'assistant', 'content': text}, 'stop'
 
 

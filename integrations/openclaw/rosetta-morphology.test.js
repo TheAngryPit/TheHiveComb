@@ -54,3 +54,10 @@ test('section-scoped JSON does not suppress other requested prose', () => {
  ]) assert.equal(jsonOnly(request),false,request);
  assert.equal(jsonOnly('Summarize the decision in a JSON object. Return only JSON.'),true);
 });
+
+test('JSON schemas do not add aliases or override a later task',()=>{
+ const map=compileMap([['delivery','livraison']]);
+ assert.equal(jsonOnly('Return only JSON, then explain how you chose the procedure.'),false);
+ assert.equal(map.discoveryTerms('Review the invoice.\n\nReturn only JSON with fields: "livraison" (the reference code).'),'');
+ assert.equal(map.discoveryTerms('Review the invoice.\n\nReturn only JSON with fields: "code". La livraison est bloquée.'),'delivery');
+});
