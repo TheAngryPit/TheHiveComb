@@ -141,3 +141,10 @@ test('CLI filters history by registration and reported agent, without changing s
     assert.ok(!raw.includes(first.token));
   });
 });
+
+test('a host without verified agent metadata keeps registration access', async () => {
+  await fixture(async ({ dir, first }) => {
+    await assert.rejects(guideShare(dir, first.entry.id, async () => '1', () => {}, 'one'), /no verified agent ID/);
+    assert.equal((await shareSnapshot(dir, first.entry.id)).scope, 'all');
+  });
+});

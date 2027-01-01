@@ -76,3 +76,23 @@ Choose the registration ID from the first command. Pass `--gateway-dir` to each 
 **Everyone using this registration is affected.** For independent sharing, choose a separate registration first. With unrestricted access the guide keeps only the folders you select, excluding new folders by default. With a restricted scope it adds your choices and preserves existing folders and categories. Review the preview and type the exact registration ID to save. Press Enter to cancel. Reopen the guide if the registration, scope or vault changed.
 
 The guide never copies a native skill or grants a session permission. Check a fresh request in the intended session after saving. Native filters and session grants can still narrow access.
+
+## Give OpenClaw agents different selections
+
+Use this when a trusted OpenClaw installation sends the agent ID on each call. Check the ID in `openclaw agents list --json`. Use a separate registration for callers that hold their own token or need independent authorization. The ID comes from the client. Anyone holding the shared token can claim another ID.
+
+**The first selection enables a closed list for the entire registration.** Plan for other agents to lose Comb access until you select their folders too. Try it on a separate dev registration first. Update the gateway and plugin together before configuring this feature. Older gateways cannot interpret the new scope.
+
+```sh
+thehivecomb onboard --access --harness-id "$ID"
+thehivecomb onboard --share --harness-id "$ID" --agent aegis
+thehivecomb onboard --share --harness-id "$ID" --agent scout
+thehivecomb onboard --access --harness-id "$ID" --agent aegis
+```
+
+- Enter all folder numbers to keep for that agent, separated by commas. Confirm the preview with the registration ID. Enter alone cancels. Use `none` to revoke an agent's entire selection.
+- Matching uses the exact folder. The registration's original folder and category limits still apply, followed by the host's own filters. Future revisions in a selected folder remain selected. New folders require a choice.
+- An absent or unknown agent ID gets no Comb skills. Already delivered instructions can remain in conversation history. Use a fresh session to check a revocation. Independently installed native copies remain under the host's control.
+- The other bundled adapters do not consistently send a verified agent ID. Continue to use separate registrations there.
+
+To leave individual mode, run `thehivecomb onboard --share --harness-id "$ID" --restore-registration`. This discards individual selections and restores the original rules for everyone, including unidentified clients. Review the preview before confirming. To change the parent rules without opening access during the transition, prepare a separate registration first.

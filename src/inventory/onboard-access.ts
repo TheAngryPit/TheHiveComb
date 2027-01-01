@@ -4,7 +4,7 @@ import { createInterface } from "node:readline/promises";
 import { hostHome } from "../home.js";
 import { scanRegistry } from "../gateway/registry.js";
 import { UsageStore } from "../gateway/usage.js";
-import { guideShare, shareSnapshot } from "./onboard-share.js";
+import { guideShare, restoreRegistration, shareSnapshot } from "./onboard-share.js";
 import { display } from "./onboard.js";
 
 async function evidence(file: string) {
@@ -23,7 +23,7 @@ function flags(args: string[], allowed: string[]) {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
-    const value = key === "--json" ? "yes" : args[++i];
+    const value = key === "--json" || key === "--restore-registration" ? "yes" : args[++i];
     if (!allowed.includes(key) || values.has(key) || !value?.trim() || value.startsWith("--")) {
       throw new Error("Invalid options. See thehivecomb onboard --help.");
     }
@@ -55,10 +55,14 @@ async function native(args: string[]) {
 }
 
 async function access(args: string[], sharing: boolean) {
-  const opts = flags(args, ["--gateway-dir", "--harness-id", ...(sharing ? [] : ["--json", "--history-agent"])]);
+  const opts = flags(args, ["--gateway-dir", "--harness-id", "--agent", ...(sharing ? ["--restore-registration"] : ["--json", "--history-agent"])]);
   const dir = path.resolve(opts.get("--gateway-dir") ?? path.join(hostHome(), ".theangryskills", "gateway"));
   const id = opts.get("--harness-id");
-  const agent = opts.get("--history-agent");
+  const target = opts.get("--agent");
+  const restore = opts.has("--restore-registration");
+  if (restore && (target || !id)) throw new Error("Restore requires a registration ID without --agent.");
+  if (target && opts.has("--history-agent")) throw new Error("Choose either --agent or --history-agent.");
+  const agent = target ?? opts.get("--history-agent");
   if (agent && (!id || !/^[A-Za-z0-9._-]{1,64}$/.test(agent))) throw new Error("Provide a registration and a valid agent for history.");
   if (!id) {
     const rows = await scanRegistry(dir);
@@ -76,12 +80,19 @@ async function access(args: string[], sharing: boolean) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Sharing requires an interactive terminal.");
     const terminal = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      const changed = await guideShare(dir, id, question => terminal.question(question), line => console.log(display(line)));
+      const ask = (question: string) => terminal.question(question);
+      const print = (line: string) => console.log(display(line));
+      const changed = restore ? await restoreRegistration(dir, id, ask, print) : await guideShare(dir, id, ask, print, target);
       console.log(changed ? "Scope saved. Verify a new request in the intended session." : "Nothing changed.");
     } finally { terminal.close(); }
     return;
   }
-  const report = await shareSnapshot(dir, id);
+  const report = await shareSnapshot(dir, id, target);
+  if (report.scope === "agents" && !target) {
+    if (opts.has("--json")) console.log(JSON.stringify({ id, scope: report.scope, configuredAgents: report.configuredAgents, requiresAgent: true }));
+    else console.log("Select --agent from: " + report.configuredAgents.join(", "));
+    return;
+  }
   const store = await UsageStore.openReadOnly(dir).catch(() => null);
   const loads = new Map<string, number>();
   let recorded = false;
@@ -95,7 +106,7 @@ async function access(args: string[], sharing: boolean) {
   const skills = report.skills.map(row => ({ ...row, historicalLoads: recorded ? loads.get(row.folder) ?? 0 : null }));
   if (opts.has("--json")) console.log(JSON.stringify({ ...report, skills, historyAgent: agent ?? null, agentAccess: "unverified" }));
   else {
-    console.log(`${id} · ${report.scope} · registration scope only. Agent filters can narrow access.`);
+    console.log(`${id} · ${report.scope} · Comb filter only. Session permissions can narrow access.`);
     if (agent) console.log("History filtered by reported agent " + agent);
     console.log("Past loads refer to this folder and registration, regardless of revision. They do not prove execution.");
     for (const row of skills) console.log(`${row.allowed ? "in scope" : "excluded"}  ${display(row.folder)}  model=${row.modelInvocable} user=${row.userInvocable} past loads=${row.historicalLoads ?? "unknown"}`);

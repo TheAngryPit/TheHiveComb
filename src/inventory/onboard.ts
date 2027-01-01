@@ -11,8 +11,8 @@ The default scan makes no changes. Other modes:
   onboard --native openclaw --agent <id> [--bin <path>] [--json]
   onboard --native codex [--project <dir>] [--bin <path>] [--json]
   onboard --native pi|pi-roam|hermes|claude --evidence <json-file> [--json]
-  onboard --access [--gateway-dir <dir>] [--harness-id <id> [--history-agent <id>]] [--json]
-  onboard --share [--gateway-dir <dir>] --harness-id <id>
+  onboard --access [--gateway-dir <dir>] [--harness-id <id> [--agent <id> | --history-agent <id>]] [--json]
+  onboard --share [--gateway-dir <dir>] --harness-id <id> [--agent <id> | --restore-registration]
 Native commands may initialize host state. Sharing changes a registration only after confirmation.
 `;
 

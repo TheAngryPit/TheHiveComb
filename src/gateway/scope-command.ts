@@ -43,6 +43,11 @@ async function resolveScope(options: ScopeOptions, entry: import("./registry.js"
   } catch {
     return { status: "blocked", reason: "scope_unreadable", note: "The gateway serves this harness nothing until the file is fixed or cleared with --action clear --apply." };
   }
+  if (current?.agents) {
+    if (options.action !== "show") return { status: "blocked", reason: "use_onboard_agent_scope" };
+    return { status: "ok", reason: "scope_shown", harness_id: entry.id, host: entry.host,
+      scope: "agents", agents: [...current.agents.keys()].sort() };
+  }
   const resolved = await resolveRequested(entry.vault_root, options.names, await vaultNames(entry.vault_root));
   const problems = [...resolved].filter(([, row]) => "problem" in row).map(([name, row]) => ({ name, problem: (row as { problem: string }).problem }));
   if (problems.length) return { status: "blocked", reason: "skill_names_unresolved", problems };

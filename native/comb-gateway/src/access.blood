@@ -60,6 +60,8 @@ priv struct Permission {
     scope:str=""
     scoped:bool=false
     folders:Names=Names {}
+    agent_scoped:bool=false
+    agent_folders:Names=Names {}
     categories:Vec<str>=[]
     only:Names=Names {}
     excluded:Names=Names {}
@@ -163,12 +165,16 @@ priv fn names(v:std.json.Value,mut out:Vec<str>) -> bool {
     }
     true
 }
+priv fn valid_agent(tag:str) -> bool {
+    if tag.len()==0 || tag.len()>64 {return false}
+    for i in 0..tag.len() {
+        if !name_char(tag.byte(i)) && tag.byte(i)!=45 && tag.byte(i)!=95 {return false}
+    }
+    true
+}
 priv fn agent_tag(v:std.json.Value) -> str {
     let tag=get(v,"agent")
-    if tag.len()>64 {return ""}
-    for i in 0..tag.len() {
-        if !name_char(tag.byte(i)) && tag.byte(i)!=45 && tag.byte(i)!=95 {return ""}
-    }
+    if !valid_agent(tag) {return ""}
     tag
 }
 priv fn permission(scope:str,meta:std.json.Value,catalog:Vec<Rule>,many:bool) -> Permission {
@@ -180,8 +186,35 @@ priv fn permission(scope:str,meta:std.json.Value,catalog:Vec<Rule>,many:bool) ->
         let selection=decode(scope)
         let folders:Vec<str>=[]
         let categories:Vec<str>=[]
-        if get(selection,"schema_version")!="theangryskills.harness-scope.v1" ||
+        let schema=get(selection,"schema_version")
+        if schema!="theangryskills.harness-scope.v1" && schema!="theangryskills.harness-scope.v2" ||
             !names(js(selection,"folders"),mut folders) || !names(js(selection,"categories"),mut categories) {return rejected}
+        if schema=="theangryskills.harness-scope.v1" && (has(selection,"all") || has(selection,"agents")) {return rejected}
+        if schema=="theangryskills.harness-scope.v2" {
+            let full=js(selection,"all")
+            let agents=js(selection,"agents")
+            if !full.is_bool() || !agents.is_array() || agents.len()>256 {return rejected}
+            if (full.as_bool() ?? false) && (folders.len()>0 || categories.len()>0) {return rejected}
+            let seen:Vec<str>=[]
+            for i in 0..agents.len() {
+                let row=agents.at(i) ?? std.json.Value.Null
+                let id=get(row,"id")
+                let selected:Vec<str>=[]
+                if !row.is_object() || !js(row,"id").is_str() || !valid_agent(id) || contains(seen,id) ||
+                    !names(js(row,"folders"),mut selected) {return rejected}
+                seen.push(id.clone())
+                for folder in selected {
+                    if !valid_folder(folder) {return rejected}
+                    if id==p.agent {p.agent_folders.list.push(folder.clone())}
+                }
+            }
+            for folder in folders {if !valid_folder(folder) {return rejected}}
+            for category in categories {if !known(catalog,category) {return rejected}}
+            p.scoped=!(full.as_bool() ?? false)
+            p.agent_scoped=true
+            p.restricted=true
+            index_names(mut p.agent_folders,many)
+        }
         for folder in folders {if valid_folder(folder) {p.folders.list.push(folder.clone())}}
         index_names(mut p.folders,many)
         for category in categories {if known(catalog,category) {p.categories.push(category.clone())}}
@@ -216,6 +249,7 @@ priv fn permission(scope:str,meta:std.json.Value,catalog:Vec<Rule>,many:bool) ->
 }
 priv fn permitted(p:Permission,folder:str,name:str,category:str,model:bool,user:bool,identity:str) -> bool {
     if !p.valid || p.model && !model || p.user && !user {return false}
+    if p.agent_scoped && position(p.agent_folders,folder).is_none() {return false}
     if p.scoped && position(p.folders,folder).is_none() && (category=="unclassified" || !contains(p.categories,category)) {return false}
     if position(p.excluded,name).is_some() || position(p.excluded,folder).is_some() {return false}
     if p.identities.len()>0 {
@@ -227,4 +261,49 @@ priv fn permitted(p:Permission,folder:str,name:str,category:str,model:bool,user:
 }
 priv fn authorized(dir:str,original:Enrollment,p:Permission) -> bool needs {Local} {
     unchanged(original,enrollment(dir,original.hash)) && p.scope==scope_text(dir,original.id) && p.scope!="!"
+}
+
+test "agent scope is an exact folder intersection and denies absent agents" {
+    let scope=r#"{"schema_version":"theangryskills.harness-scope.v2","all":true,"folders":[],"categories":[],"agents":[{"id":"aegis","folders":["alpha"]},{"id":"scout","folders":["beta"]}]}"#
+    let a=permission(scope,decode(r#"{"theangryskills/view":{"agent":"aegis"}}"#),[],false)
+    let b=permission(scope,decode(r#"{"theangryskills/view":{"agent":"scout"}}"#),[],false)
+    let unknown=permission(scope,decode(r#"{"theangryskills/view":{"agent":"other"}}"#),[],false)
+    let missing=permission(scope,decode("{}"),[],false)
+    assert permitted(a,"alpha","renamed","unclassified",true,true,"")
+    assert !permitted(a,"beta","alpha","unclassified",true,true,"")
+    assert permitted(b,"beta","beta","unclassified",true,true,"")
+    assert !permitted(b,"alpha","alpha","unclassified",true,true,"")
+    assert !permitted(unknown,"alpha","alpha","unclassified",true,true,"")
+    assert !permitted(missing,"alpha","alpha","unclassified",true,true,"")
+    verify.property(seed: 94151, trials: 100) { mut t =>
+        let choice=t.uint_span(0,1)
+        let folder=if choice==0 {"alpha"} else {"beta"}
+        permitted(a,folder,folder,"unclassified",true,true,"")== (choice==0) &&
+            permitted(b,folder,folder,"unclassified",true,true,"")== (choice==1)
+    }
+}
+
+test "agent scope cannot widen registration or malformed v2" {
+    let meta=decode(r#"{"theangryskills/view":{"agent":"aegis"}}"#)
+    let restricted=r#"{"schema_version":"theangryskills.harness-scope.v2","all":false,"folders":["beta"],"categories":[],"agents":[{"id":"aegis","folders":["alpha","beta"]}]}"#
+    let narrowed=permission(restricted,meta,[],false)
+    assert !permitted(narrowed,"alpha","alpha","unclassified",true,true,"")
+    assert permitted(narrowed,"beta","beta","unclassified",true,true,"")
+    let malformed:Vec<str>=[
+        r#"{"schema_version":"theangryskills.harness-scope.v2","all":true,"folders":["alpha"],"categories":[],"agents":[]}"#,
+        r#"{"schema_version":"theangryskills.harness-scope.v2","all":true,"folders":[],"categories":[],"agents":[{"id":"aegis","folders":["../bad"]}]}"#,
+        r#"{"schema_version":"theangryskills.harness-scope.v2","all":true,"folders":[],"categories":[],"agents":[{"id":"aegis","folders":[]},{"id":"aegis","folders":[]}]}"#,
+        r#"{"schema_version":"theangryskills.harness-scope.v2","all":true,"folders":[],"categories":[],"agents":[{"id":"Aegis","folders":["alpha"]}]}"#
+    ]
+    for value in malformed {
+        let p=permission(value,meta,[],false)
+        assert !p.valid
+        assert !permitted(p,"alpha","alpha","unclassified",true,true,"")
+    }
+    let v1_extra=r#"{"schema_version":"theangryskills.harness-scope.v1","folders":["alpha"],"categories":[],"agents":[]}"#
+    assert !permission(v1_extra,meta,[],false).valid
+    let old=r#"{"schema_version":"theangryskills.harness-scope.v1","folders":["alpha"],"categories":[]}"#
+    let before=permission(old,decode("{}"),[],false)
+    assert permitted(before,"alpha","alpha","unclassified",true,true,"")
+    assert !permitted(before,"beta","beta","unclassified",true,true,"")
 }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readRegistry } from './registry.js';
 import { allowOf, readScope, validHarnessId } from './scope.js';
-import { parseView, viewKey, narrow, narrowHermesHint } from './view.js';
+import { agentOf, parseView, viewKey, narrow, narrowHermesHint } from './view.js';
 import type { IndexResult } from './index-command.js';
 
 export type SelectiveRow = { folder: string; name: string; hash: string; description?: string; aliases: readonly string[] };
@@ -67,7 +67,7 @@ export async function reviewSelectiveIndex(gatewayDir: string, root: string, nam
   };
   const registration = await authorized().catch(() => undefined);
   if (registration === undefined) return blocked('unavailable_scope');
-  const scoped = allowOf(registration?.scope ?? null) ?? everything;
+  let agent: string | null = null;
   let parsedView: ReturnType<typeof parseView> = null;
   if (viewJson !== undefined) {
     let raw: unknown;
@@ -77,6 +77,7 @@ export async function reviewSelectiveIndex(gatewayDir: string, root: string, nam
     const view = parseView({ _meta: { [viewKey]: raw } });
     if (!view || view === 'invalid') return blocked('invalid_view');
     if (view.identities && registration?.host !== 'hermes') return blocked('invalid_view');
+    agent = agentOf({ _meta: { [viewKey]: raw } });
     parsedView = view;
   }
   const { readTerms } = await import('../vault/terms.js');
@@ -84,6 +85,7 @@ export async function reviewSelectiveIndex(gatewayDir: string, root: string, nam
   if (!store) return blocked('terms_store_unreadable');
   const vault = new OwnerVault(canonicalRoot, () => readStore(gatewayDir), async () => store, true);
   await vault.refresh(true);
+  const scoped = allowOf(registration?.scope ?? null, agent) ?? everything;
   const allow = registration?.host === 'hermes'
     ? narrowHermesHint(scoped, parsedView, vault.all(), vault.scanComplete())
     : narrow(scoped, parsedView);
