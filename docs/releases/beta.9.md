@@ -13,7 +13,7 @@ TheHiveComb gives agents access to a local skill vault across OpenClaw, Hermes, 
 
 Model-specific guidance and the search map are experimental. The test results below do not establish their reliability for other requests, models or catalogs.
 
-The guidance is enabled in the OpenClaw process with `COMB_MODEL_ADAPT=1` and `COMB_MODEL_PROFILE=gemma`, `haiku`, or `luna`. Start in a separate test profile. Remove both variables and restart the OpenClaw process when idle to return to the normal route. Check what the agent received and whether the outcome was correct. A successful load does not prove the skill helped.
+For inline procedure guidance, enable hints, gateway preload and `inlinePreload`. Set `COMB_MODEL_ADAPT=1` on the Blood gateway. Start OpenClaw with `COMB_MODEL_ADAPT=1` and `COMB_MODEL_PROFILE=gemma`, `haiku`, or `luna`. Start in a separate test profile. Remove the variables from both processes and restart them when idle to return to the normal route. Check what the agent received and whether the outcome was correct. A successful load does not prove the skill helped.
 
 ## Installation and updates
 
@@ -33,7 +33,7 @@ On 31 December 2026, an OpenClaw development setup ran 296 synthetic requests pe
 
 Across the three models, 600/600 procedure cases were identified, 880/888 answers were correct and 874/888 passed the strict criteria. A strict neutral pass required a correct answer without search, tool use, selection receipt or attempted Jev call. The same panel was used for each model. These counts describe requests in this test, not distinct skills or a guarantee for all languages.
 
-The test used experimental model profiles, search guidance and an additional Gemma adapter. It did not include a simultaneous native-only control. The next confirmation run was interrupted by HTTP 402 responses from TypeSafe and remained incomplete. The results above are historical development evidence, not a score for the final beta.9 package or evidence of a speed or token advantage.
+The test used experimental model profiles, search guidance and an additional Gemma adapter. The setup could compute some self-contained literal answers locally, so these are system results. It did not include a simultaneous native-only control. The next confirmation run was interrupted by HTTP 402 responses from TypeSafe and remained incomplete. The results above are historical development evidence, not a score for the final beta.9 package or evidence of a speed or token advantage.
 
 ## Help us test
 

@@ -23,7 +23,7 @@ if(Object.keys(glossary).length!==glossarySource.split(":").length-1||!glossary.
 const result = ["namespace comb","",
   line("pick_instructions",questions.pick_a.instructions),
   `priv fn any_fits(selective:bool) -> str {
-    if selective {return r###"{"type":"noul","instructions":"Is any skill in \`skills\` made for the work that \`request\` asks for?","criteria":{"true":"The request describes a concrete situation and asks how to handle it, what steps to take, or asks the agent to carry out a task, and a skill describes a procedure for that kind of task. This includes questions in any language. Finding a procedure does not authorize performing its actions.","false":"The request asks only for a general fact, definition, explanation, opinion or short text that needs no procedure, or no listed skill is made for the requested work."}}"###}
+    if selective {return r###"${JSON.stringify(buildPreloadRequest("",[],false,true).questions.any_fits)}"###}
     r###"${JSON.stringify(questions.any_fits)}"###
 }
 

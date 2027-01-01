@@ -39,7 +39,7 @@ try {
   console.log(cases.length,"invalid or occupied invocations matched");
 } finally {busy.close();}
 for(const [cmd,...prefix] of programs) {
-  const child=spawn(cmd,[...prefix,"v2","gateway","serve",...common,"--port","0"],config);
+  const child=spawn(cmd,[...prefix,"v2","gateway","serve",...common,"--port","0",...(prefix.length?["--engine","node"]:[])],config);
   const exit=once(child,"exit");
   const timer=setTimeout(()=>child.kill("SIGKILL"),8000);
   child.stdin.end();
@@ -51,7 +51,7 @@ for(const [cmd,...prefix] of programs) {
     const line=await lines[Symbol.asyncIterator]().next();
     const {port}=JSON.parse(line.value);
     const url="http://127.0.0.1:"+port+"/mcp";
-    expected=JSON.stringify({schema_version,status:"listening",reason:"gateway_started",url,port})+"\n";
+    expected=JSON.stringify({schema_version,status:"listening",reason:"gateway_started",...(prefix.length?{engine:"node"}:{}),url,port})+"\n";
     assert.equal(output,expected);
     const ping=await fetch(url,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+f.credentials.openclaw.token},
       body:JSON.stringify(rpc("ping")),redirect:"error",signal:AbortSignal.timeout(2500)});
@@ -65,4 +65,4 @@ for(const [cmd,...prefix] of programs) {
   }
   assert.equal(output,expected);
 }
-console.log("Matching listening envelopes, live URLs, EOF and graceful stop");
+console.log("Verified engine-specific listening envelopes, live URLs, EOF and graceful stop");

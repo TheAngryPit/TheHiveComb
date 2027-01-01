@@ -31,6 +31,10 @@ const defaultModel = "jev-latest";
 
 const pickInstructions = "Which of these skills is made for the work that `request` asks for?";
 const anyInstructions = "Is any skill in `skills` made for the work that `request` asks for?";
+const selectiveCriteria = {
+  "true": "The request describes a concrete situation and asks how to handle it, what steps to take, or asks the agent to carry out a task, and a skill describes a procedure for that kind of task. This includes questions in any language. Finding a procedure does not authorize performing its actions.",
+  "false": "The request asks only for a general fact, definition, explanation, opinion or short text that needs no procedure, or no listed skill is made for the requested work."
+};
 const anyCriteria = {
   true: "`request` asks the agent to carry out a task, and one of the skills in `skills` describes the procedure for that kind of task.",
   false: "`request` asks for a fact, a definition, an explanation, an opinion or a short piece of text that needs no procedure, or for work that none of the skills in `skills` is made for.",
@@ -67,7 +71,7 @@ const underspecifiedReview = (message: string): boolean => {
     || /^review (?:this|it|that)[.!? ]*$/u.test(request);
 };
 
-export function buildPreloadRequest(message: string, skills: PreloadSkill[], compact = false) {
+export function buildPreloadRequest(message: string, skills: PreloadSkill[], compact = false, selective = false) {
   const options = (list: PreloadSkill[]) => Object.fromEntries(list.map((skill) => [skill.name, structuredDescription(skill.full)]));
   const descriptions = options(skills);
   const choices = compact ? Object.fromEntries(skills.map(skill => [skill.name, skill.name])) : descriptions;
@@ -76,7 +80,7 @@ export function buildPreloadRequest(message: string, skills: PreloadSkill[], com
     questions: {
       pick_a: { type: "choice", instructions: pickInstructions, criteria: choices },
       pick_b: { type: "choice", instructions: pickInstructions, criteria: Object.fromEntries([...skills].reverse().map(skill => [skill.name, choices[skill.name]])) },
-      any_fits: { type: "noul", instructions: anyInstructions, criteria: anyCriteria },
+      any_fits: { type: "noul", instructions: anyInstructions, criteria: selective ? selectiveCriteria : anyCriteria },
     },
   };
 }
@@ -259,7 +263,7 @@ export async function answerPreload(message: string, skills: PreloadSkill[], bod
   }
   let key: string;
   try { key = await readKey(config.key_file); } catch (error) { return { status: "error", reason: failure(error) }; }
-  const request = buildPreloadRequest(message, candidates, config.compact || config.progressive);
+  const request = buildPreloadRequest(message, candidates, config.compact || config.progressive, process.env.THEHIVECOMB_ROSETTA_SELECTIVE === "1");
   const routing = options.routing;
   if (config.progressive && new Set(candidates.map(skill => skill.name)).size === candidates.length) {
     const index = routing?.index ?? new BranchIndex();
