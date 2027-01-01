@@ -132,6 +132,9 @@ const agentPattern = /^[A-Za-z0-9._-]{1,64}$/;
 const revisionPattern = /^sha256:[0-9a-f]{64}$/;
 const activationPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hostIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+export const receiptCallId = (host: string, value: unknown): string | null =>
+  typeof value === "string" && value.length <= 128 && (hostIdPattern.test(value)
+    || (host === "openclaw" && /^[A-Za-z0-9._:-]+\|[A-Za-z0-9._:-]+$/.test(value))) ? value : null;
 export const usagePath = (gatewayDir: string) => path.join(gatewayDir, usageFileName);
 
 /** The file must be ours, a regular file, private, and not reached through a symlink. */
@@ -301,7 +304,7 @@ export class UsageStore {
     if (activation.revisionStatus === "complete" && revision === null) return;
     const run = activation.run && hostIdPattern.test(activation.run) ? activation.run : null;
     const fromPrompt = activation.source === "preload" || activation.source === "shortcut";
-    const toolCall = !fromPrompt && activation.toolCall && hostIdPattern.test(activation.toolCall) ? activation.toolCall : null;
+    const toolCall = fromPrompt ? null : receiptCallId(activation.host, activation.toolCall);
     const session = activation.session && hostIdPattern.test(activation.session) ? activation.session : null;
     const revisionStatus = activation.revisionStatus ?? "unknown";
     const recipientHash = activation.recipientHash && /^[a-f0-9]{64}$/.test(activation.recipientHash) ? activation.recipientHash : null;
