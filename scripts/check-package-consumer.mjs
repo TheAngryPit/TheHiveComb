@@ -12,6 +12,10 @@ const installed = path.join(consumer, "node_modules", "thehivecomb");
 const run = (bin, ...args) => execFileSync(path.join(consumer, "node_modules", ".bin", bin), args, { cwd: consumer, env, encoding: "utf8" });
 
 assert.match(run("thehivecomb", "--help"), /thehivecomb init/);
+const existing = JSON.parse(run("thehivecomb", "onboard", "--root", "dev=" + path.join(work.path, "absent"), "--json"));
+assert.deepEqual(existing.skills, []);
+assert.equal(existing.roots[0].status, "missing");
+assert.equal(existing.incomplete, true);
 const version = JSON.parse(readFileSync(path.join(installed, "integrations/openclaw/package.json"), "utf8")).version;
 assert.equal(run("thehivecomb", "--version").trim(), version);
 assert.ok(readFileSync(path.join(installed, "integrations/hermes/plugin.yaml"), "utf8").includes(`version: "${version}"`));

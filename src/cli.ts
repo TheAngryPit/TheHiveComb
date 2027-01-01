@@ -75,6 +75,10 @@ async function main(argv: string[]): Promise<number> {
     catch (error) { process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n"); return 1; }
   }
 
+  if (command === "onboard") {
+    return (await import("./inventory/onboard.js")).runOnboard(rest);
+  }
+
   if (command === "init") {
     const { runInit } = await import("./init.js");
     return runInit(rest);
@@ -414,7 +418,9 @@ function parseHandoffArgs(argv: string[]): ParsedHandoffArgs {
 }
 
 const usage = [
-  "Usage: thehivecomb init [--dry-run] [--json] [--vault-root <dir>] [--gateway-dir <dir>] [--port <n>]",
+  "Usage: thehivecomb onboard [--list | --json] [--vault-root <dir>] [--project <dir> | --root <label=skills-dir> ...]",
+  "         Find existing skill folders locally without starting a gateway or changing access.",
+  "       thehivecomb init [--dry-run] [--json] [--vault-root <dir>] [--gateway-dir <dir>] [--port <n>]",
   "         Start the gateway, make a sample vault if you have none, connect Claude Code and Codex, and prove a skill loads.",
   "       thehivecomb advise <query> [--native-root <dir>] [--vault-root <dir>]",
   "       thehivecomb audit [--native-root <dir>] [--vault-root <dir>]",

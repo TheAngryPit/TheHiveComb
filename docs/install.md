@@ -6,6 +6,8 @@ Use Terminal in your logged-in macOS desktop session, as yourself and without su
 
 The MCP server and plugin use the ID `theangry-skills`, the router skill is `theangry-skills-router`, the default gateway folder is `~/.theangryskills/gateway`, and JSON replies use `theangryskills.*`. These are TheHiveComb components.
 
+If you already maintain skills, [check your existing folders](onboarding.md) before choosing a vault. The preview runs without starting a service.
+
 ## Choose how to install
 
 | If you use… | First step | What to expect |

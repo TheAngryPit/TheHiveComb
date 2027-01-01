@@ -43,6 +43,7 @@
     "integrations/pi/roam/package.json",
     "integrations/pi/roam/tsconfig.json",
     "docs/rosetta.md",
+    "docs/onboarding.md",
     "scripts/set-typesafe-key.sh",
     "CONTRIBUTING.md",
     "SECURITY.md",

@@ -16,6 +16,10 @@ A bigger library shouldn’t mean a bigger prompt on every turn. Discovery still
 
 **[Try the Hermes beta](docs/hermes.md)** · [The Bloody Beta · how the gateway starts](docs/blood.md) · [Documentation](docs/README.md) · [Report a test](https://github.com/TheAngryPit/TheHiveComb/issues/new?template=tester.yml)
 
+## Already have skills?
+
+In a build of this branch, run `thehivecomb onboard` before connecting an agent. It lists existing skill folders, groups links to the same folder and leaves access unchanged. [Check a dev profile or compare an existing vault](docs/onboarding.md). This command is newer than beta.9.3.
+
 ## Get started
 
 On Apple silicon or Linux x86_64, install the gateway with Homebrew.
