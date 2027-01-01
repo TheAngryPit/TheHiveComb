@@ -156,7 +156,7 @@ priv fn correlation(r:Request,data:std.json.Value) -> Correlation needs {Local} 
     let session=run_id(data,"session_id")
     let run=run_id(data,"run")
     let first=run_id(data,"claudecode/toolUseId")
-    let call=if first.is_some() {first} else {run_id(data,"tool_call_id")}
+    let call=if first.is_some() {first} else {comb.db.receipt_call_id(r.h.host,get(data,"tool_call_id"))}
     let value=run_id(data,"context_id")
     let delegate=run_id(data,"delegate_id")
     if (has(data,"context_id") && value.is_none()) || (has(data,"delegate_id") && delegate.is_none()) {
