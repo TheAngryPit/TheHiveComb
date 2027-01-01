@@ -8,7 +8,7 @@ Node remains available for rollback and for profiles that Blood cannot serve. Ke
 
 ## Pi preview
 
-[Pi CLI](../../integrations/pi/README.md) can request an optional pre-roll from the loopback gateway. Existing MCP users can add or remove that extension independently of their registration. Review the data sent to the configured provider before enabling it. Pi Roam supports MCP search and load. Its separate worker experiment remains outside the distribution.
+[Pi CLI](../../integrations/pi/README.md) can request an optional pre-roll from the loopback gateway. Existing MCP users can add or remove that extension independently of their registration. Review the data sent to the configured provider before enabling it. Pi Roam starts a local MCP adapter over stdio. Its machine configuration rejects HTTP authorization headers. If you already ran the preview installer, [upgrade that connection](../../integrations/pi/README.md#upgrade-a-pi-roam-connection) to keep the same vault and registration. Roam can search and load skills on request. Automatic pre-roll remains off in Roam.
 
 ## Verification scope
 

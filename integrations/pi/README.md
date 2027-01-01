@@ -1,10 +1,12 @@
 # TheHiveComb for Pi and Pi Roam · local preview
 
-Connect to an existing trusted local Comb v2 gateway over HTTP MCP on macOS. Tested with Pi CLI 1.12.0 and the MCP client bundled with Pi Roam 1.12.0. Pi CLI installs a pre-roll extension in its default profile. Pi Roam supports MCP search and load, but pre-roll has not been verified there. Neither integration mirrors skills or runs a background service. This preview supports fresh default profiles only. It refuses to overwrite an existing mcp.json, receipt or extension.
+Pi CLI connects directly to the local gateway and can preload a procedure before the first reply. Pi Roam starts a local stdio adapter for MCP search and load. Automatic pre-roll in Roam stays off because the request hook cannot verify which server the conversation can use.
+
+Both clients share the vault without copying skills. Each gets its own registration. Start with a fresh default profile or upgrade a previous Comb-managed connection. The installer leaves unrelated configurations alone.
 
 ## Scope
 
-Choose a dedicated trusted vault. This is owner-vault access to the whole selected folder. Use a single-user machine. Pi Roam applies its machine configuration to all agent folders on that machine. Install on the execution host. Do not copy tokens to a phone or another computer. The local mcp.json contains a bearer token in a mode 0600 file. Keep both files out of repositories, logs and shared folders.
+Choose a dedicated trusted vault. This is owner-vault access to the whole selected folder. Use a single-user machine. Pi Roam applies its machine configuration to all agent folders on that machine. Install on the execution host. Do not copy tokens to a phone or another computer. Pi CLI keeps its token in its private mcp.json. Roam rejects headers in that file, so its entry contains only the Node command and the path to the adapter. The adapter reads the token from `~/.config/pi/thehivecomb-connection.json` (mode 0600) on each request. Keep these files out of repositories, logs and shared folders.
 
 ## Connect
 
@@ -23,6 +25,16 @@ node connect.mjs pi-roam install
 ```
 
 Pi uses ~/.pi/agent/mcp.json with deferred tools and loads its pre-roll extension from ~/.pi/agent/extensions. The extension sends the current user request to the local gateway when pre-roll is configured there. Depending on the gateway settings, Jev may receive the request and skill descriptions. Pi can mark RPC and extension messages as user input too. Enable this only in a dedicated profile where those sources are trusted. It leaves native slash commands alone and never grants permissions. A Pi --agent-dir override disables this extension until that profile has its own integration. Roam uses ~/.config/pi/mcp.json. Open a new session and ask it to search for a known procedure and read its first instruction. Check the actual search and load results. Model calls may send the contents to the provider.
+
+## Upgrade a Pi Roam connection
+
+If you ran the earlier installer and Roam refused the server, keep the same gateway directory and port. From the new package, run:
+
+```sh
+node connect.mjs pi-roam upgrade
+```
+
+This migrates the original Comb-managed entry to stdio without another enrollment. It also refreshes the Node path after a Node upgrade. Restart the Roam session and ask it to search for a known skill and read the first instruction. If you have edited the configuration, keep those edits and review the receipt before changing anything.
 
 ## Upgrade an existing Pi connection
 

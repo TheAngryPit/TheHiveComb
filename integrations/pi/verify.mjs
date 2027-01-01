@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath,pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-const {McpClient,StreamableHttpTransport} = await import(pathToFileURL(process.env.ROAM_MCP));
+const {McpClient,StdioTransport,StreamableHttpTransport} = await import(pathToFileURL(process.env.ROAM_MCP));
 const cli=process.env.COMB_BIN, pi=process.env.PI_BIN;
 assert(cli && pi);
 const local=createServer().listen(0,'127.0.0.1');
@@ -35,7 +35,7 @@ try{
     const path=join(home,host==='pi'?'.pi/agent':'.config/pi','mcp.json');
     assert.equal(statSync(path).mode & 511,384);
     const raw=readFileSync(path,'utf8');
-    writeFileSync(path,raw.replace('Bearer ','Bearer modified'));
+    writeFileSync(path,raw.replace('thehivecomb','modified'));
     assert.throws(()=>connect(host,'remove'));
     writeFileSync(path,raw);
     if(host==='pi'){
@@ -61,10 +61,17 @@ try{
       assert(list.includes('thehivecomb'));
       console.log('Pi CLI recognized server');
     }
-    const {url,headers}=JSON.parse(raw).mcpServers.thehivecomb;
+    const endpoint=JSON.parse(raw).mcpServers.thehivecomb;
+    if(host==='pi-roam'){
+      assert.equal(endpoint.command,process.execPath);
+      assert.equal(endpoint.args.length,1);
+      assert(!raw.includes('Bearer ') && !('headers' in endpoint));
+    }
     const client=new McpClient({name:'checks',version:'1.0.0'});
     clients.push(client);
-    await client.connect(new StreamableHttpTransport({url,headers}));
+    await client.connect(host==='pi-roam'
+      ? new StdioTransport({...endpoint,inheritEnv:false,env:opts.env,cwd:home})
+      : new StreamableHttpTransport(endpoint));
     const tools=await client.listTools();
     assert(tools.some(t=>t.name==='load'));
     const query=await client.callTool('search',{query:'meeting'});
