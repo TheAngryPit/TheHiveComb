@@ -16,6 +16,7 @@
     }
   },
   "files": [
+    "assets/icon.png",
     "index.js",
     "hint.js",
     "concepts.js",
