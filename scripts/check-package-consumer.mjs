@@ -36,7 +36,7 @@ for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/herme
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));
 }
-for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md"]) {
+for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md", "docs/releases/beta.9.4.md", "docs/onboarding.md"]) {
   const file = path.join(installed, page);
   const readme = readFileSync(file, "utf8");
   for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(path.dirname(file), target));
