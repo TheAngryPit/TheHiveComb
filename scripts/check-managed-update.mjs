@@ -12,6 +12,13 @@ const { runUpdate } = await import(pathToFileURL(updater));
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'managed-proof-'));
 const realFetch = globalThis.fetch;
 const assets = [after, after + '.sig'];
+const archiveVersion = (file) => {
+  const match = /^thehivecomb-(.+)-(?:darwin-arm64|linux-x64)\.(?:tar\.gz|dmg)$/.exec(path.basename(file));
+  assert.ok(match, 'Expected a versioned TheHiveComb archive');
+  return match[1];
+};
+const beforeVersion = archiveVersion(before), afterVersion = archiveVersion(after);
+
 const version = () =>
   execFileSync(path.join(root, 'current/bin/thehivecomb'), ['--version'], { encoding: 'utf8' }).trim();
 let mode = 'ready';
@@ -21,14 +28,14 @@ globalThis.fetch = async (url, options) => {
   const target = new URL(url);
   if (target.hostname === '127.0.0.1') {
     probes++;
-    if (mode === 'fail-on-active' && version() === '0.1.0-beta.9') return Response.json({ result: {} });
+    if (mode === 'fail-on-active' && version() === afterVersion) return Response.json({ result: {} });
     return realFetch(url, options);
   }
   if (target.hostname === 'api.github.com') {
     if (mode === 'offline') throw new Error('offline');
     return Response.json([
       {
-        tag_name: 'v0.1.0-beta.9',
+        tag_name: 'v' + afterVersion,
         draft: false,
         prerelease: true,
         assets: assets.map((f) => ({ name: path.basename(f), state: 'uploaded' })),
@@ -101,38 +108,38 @@ async function automaticStart() {
 }
 const auto = () => runUpdate(['--auto', root, '--channel', 'beta']);
 try {
-  await runUpdate(['--apply', root, '--version', '0.1.0-beta.8', '--archive', before]);
-  assert.equal(version(), '0.1.0-beta.8');
+  await runUpdate(['--apply', root, '--version', beforeVersion, '--archive', before]);
+  assert.equal(version(), beforeVersion);
   mode = 'offline';
   await assert.rejects(auto, /offline/);
   mode = 'corrupt';
   await assert.rejects(auto, /signature_verification_failed/);
-  assert.equal(version(), '0.1.0-beta.8');
+  assert.equal(version(), beforeVersion);
   mode = 'fail-on-active';
   await assert.rejects(auto, /update_health_check_failed/);
-  assert.equal(version(), '0.1.0-beta.8');
+  assert.equal(version(), beforeVersion);
   assert.equal((await fs.readdir(path.join(root, 'releases'))).length, 1);
   const launch = path.join(root, 'current/bin/thehivecomb');
   const modeBits = (await fs.stat(launch)).mode;
   await fs.chmod(launch, 0o600);
   await assert.rejects(auto, /release_changed/);
   await fs.chmod(launch, modeBits);
-  console.log('AUTO_RESTORED_8');
+  console.log('AUTO_RESTORED', beforeVersion);
   mode = 'ready';
   await auto();
-  assert.equal(version(), '0.1.0-beta.9');
+  assert.equal(version(), afterVersion);
   await automaticStart();
   const loaded = hits.length;
   await auto();
   assert.equal(hits.length, loaded);
   await runUpdate(['--rollback', root]);
-  assert.equal(version(), '0.1.0-beta.8');
+  assert.equal(version(), beforeVersion);
   await auto();
   assert.equal(hits.length, loaded);
-  assert.equal(version(), '0.1.0-beta.8');
+  assert.equal(version(), beforeVersion);
   await fs.appendFile(path.join(root, 'previous', 'README.txt'), 'local change');
   await assert.rejects(runUpdate(['--rollback', root]), /release_changed/);
-  assert.equal(version(), '0.1.0-beta.8');
+  assert.equal(version(), beforeVersion);
   console.log('MANAGED_PASS', process.platform, process.arch, { probes });
 } finally {
   globalThis.fetch = realFetch;

@@ -415,6 +415,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const selectionOnly = work.host === "openclaw" && request.selectionOnly;
         const seen = selectionOnly ? undefined : request.seen;
         const preloadMeter = measure(observe, work.host, work.skills.length, "preload", slot(work.harness, work.agent));
+        const piPreload = (work.host === "pi" || work.host === "pi-roam") && request.preloadOnly;
         const hermesPreload = work.host === "hermes" && work.vault.rosetta && request.preloadOnly;
         const resourceCalls = hermesPreload ? claudeHintCalls(defaultMcpName.replaceAll("-", "_")) : calls;
         const loadHandle = (handle: string) => resourceCalls?.loadHandle(handle) ?? `vault_load ${JSON.stringify({ handle })}`;
@@ -437,7 +438,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
           ? await work.vault.revisionEvidence(top.skill).catch(() => unknownRevision) : unknownRevision;
         const preliminary = eligible && preliminaryEvidence.revisionStatus === "complete" && preliminaryEvidence.revision
           ? { name: top.skill.name, revision: preliminaryEvidence.revision, ...(selective && indexDigest ? { indexDigest } : {}) } : undefined;
-        const preloaded = (preloadHosts.has(work.host) || hermesPreload) && personStarted(work.trigger) && !request.preloadSkip
+        const preloaded = (preloadHosts.has(work.host) || hermesPreload || piPreload) && personStarted(work.trigger) && !request.preloadSkip
           && (work.host !== "codex" || request.preloadAuto === true)
           ? await runPreload({
             preliminary, scanComplete: work.scanComplete, ranked: work.ranked.map(({ skill, score, hits, rareHits }) => ({ name: skill.name, score, hits, rareHits })), count: preloadMeter?.count, shortlistIndex: work.shortlistIndex, rosetta: work.vault.rosetta, focus: work.focus,

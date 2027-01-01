@@ -18,7 +18,7 @@ const dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=n
 const json = (file) => JSON.parse(readFileSync(path.join(root, file), "utf8"));
 const version = json("package.json").version;
 if (json("integrations/openclaw/package.json").version !== version) throw new Error("OpenClaw plugin version mismatch");
-if (!/^\d+\.\d+\.\d+-beta\.\d+$/.test(version)) throw new Error("Expected a beta version");
+if (!/^\d+\.\d+\.\d+-beta\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?$/.test(version)) throw new Error("Expected a beta version");
 const locked = json("package-lock.json").packages["node_modules/yaml"].version;
 if (json("node_modules/yaml/package.json").version !== locked || json("package.json").dependencies.yaml !== locked) throw new Error("Installed yaml does not match the lockfile");
 const scratch = process.env.COMB_BUILD_DIR || path.join(root, ".scratch");
@@ -42,6 +42,7 @@ for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-types
 writeFileSync(path.join(stage, "README.txt"), `TheHiveComb ${version} for ${linux ? "Linux x86_64" : "macOS"}
 Source base commit ${revision}${dirty ? " (working tree contains uncommitted changes)" : ""}
 OpenClaw plugin ${version} included. Requires Node.js 26.15.1 or later in the 26.x series.
+Pi users can start with integrations/pi/README.md. Pi Roam supports MCP search and load only.
 Hermes users can start with docs/hermes.md. The optional CLI adapter stays off until you enable it.
 See docs/upgrade.md for upgrades and rollback.
 Start with a sample vault and grant access only to trusted skills.
@@ -72,6 +73,7 @@ if (bloodRuntime) {
   }
   for (const relative of ["bin/comb-gateway", "lib", "notices", ...(linux ? ["libexec"] : [])]) copy(relative, sourceRoot);
 }
+for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "docs/releases/beta.9.2.md", "docs/managed-updates.md"]) copy(file);
 for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md", "docs/blood.md"]) copy(file);
 if (linux) copy("docs/linux.md");
 built("dist/src");

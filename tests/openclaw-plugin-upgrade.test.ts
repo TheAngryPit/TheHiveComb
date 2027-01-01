@@ -84,10 +84,25 @@ test('packaged gateway uses Node to update an old plugin before starting Blood',
   });
 });
 
-async function oldPlugin(env: Env) {
+test('local plugin accepts an earlier patch and refuses newer or invalid versions', async () => {
+  await withEnv(async (env) => {
+    assert.equal(install(env).exit, 0);
+    for (const version of ['0.1.0-beta.9', '0.1.0-beta.9.1']) {
+      await oldPlugin(env, version);
+      assert.equal((await refreshOpenclaw(env.gateway, 'auto', false)).reason, 'plugin_update_available');
+    }
+    for (const version of ['0.1.0-beta.999.10', '0.1.0-beta.9.01', '0.1.0-alpha.1']) {
+      const before = await oldPlugin(env, version);
+      assert.equal((await refreshOpenclaw(env.gateway, 'auto', true)).reason, 'plugin_version_conflict');
+      assert.deepEqual(await pluginBytes(env), before);
+    }
+  });
+});
+
+async function oldPlugin(env: Env, version = '0.1.0-beta.4') {
   const pkg = path.join(env.plugin, 'package.json');
   const old = await readJson(pkg);
-  old.version = '0.1.0-beta.4';
+  old.version = version;
   await fs.writeFile(pkg, `${JSON.stringify(old, null, 2)}\n`);
   const receipt = await readJson(env.receipt);
   receipt.plugin_sha256 = hashPluginFiles(await pluginBytes(env));

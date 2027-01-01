@@ -72,12 +72,45 @@ priv fn provider(dir:str,stage:str) -> Provider needs {Local} {
     }
     config
 }
+priv fn key_location(dir:str,path:str,hosted:bool) -> (str,str) {
+    let name=std.text.strip_prefix(path,"$dir/") ?? ""
+    if name!="" && !name.contains("/") {return (dir.clone(),name)}
+    if hosted && path.ends_with(".key") {
+        let bytes:[u8]=dir
+        let n=bytes.len()
+        while n>0 {
+            n-=1
+            if bytes[n]==47 {
+                if n==0 {break}
+                let parent=std.bytes.to_str(bytes[..n]) ?? ""
+                let file=std.text.strip_prefix(path,"$parent/") ?? ""
+                if parent!="" && file!="" && !file.contains("/") {return (parent,file)}
+                break
+            }
+        }
+    }
+    ("","")
+}
+
+test "only owner mode reads a direct private profile key" {
+    let dir="/profile/gateway"
+    assert key_location(dir,"/profile/jev.key",true).0=="/profile"
+    assert key_location(dir,"/profile/jev.key",false).0==""
+    assert key_location(dir,"/profile/gateway/old",false).1=="old"
+    assert key_location(dir,"/profile/private",true).0==""
+    verify.property(seed: 9041, trials: 100) { mut t =>
+        let part=t.uint_span(1,10000)
+        key_location(dir,"/profile/$part/jev.key",true).0=="" &&
+            key_location(dir,"/profile/../$part.key",true).0==""
+    }
+}
+
 priv fn read_key(dir:str,path:str) -> (str,str) needs {Local} {
     let failure=("","hint_key_unreadable")
-    let name=std.text.strip_prefix(path,"$dir/") ?? ""
-    if name=="" || name.contains("/") {return failure}
+    let (root,name)=key_location(dir,path,Local.hosted()==1)
+    if name=="" {return failure}
     let buf=[0u8;4096]
-    let n=Local.read(dir,"",name,mut buf)
+    let n=Local.read(root,"",name,mut buf)
     if n == -4 {return ("","hint_key_not_private")}
     if n<=0 {return failure}
     let key=std.text.trim(std.bytes.to_str(buf[..n.to_u64()]) ?? "")

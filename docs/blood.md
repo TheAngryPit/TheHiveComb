@@ -6,6 +6,16 @@ A fresh setup can start on Node while the first host connects. At the next resta
 
 If a locally managed OpenClaw plugin needs a refresh, automatic startup uses Node for that run. It binds the port before touching the plugin. Check the returned plugin status and restart OpenClaw when idle if required. A later gateway restart can use Blood. A held rollback remains in place. An explicit Blood start refuses a pending refresh.
 
+## Check an existing installation
+
+Run `thehivecomb v2 gateway doctor --gateway-dir "$GATEWAY_DIR" --json` with the candidate CLI. It previews the next automatic start without restarting the service or calling a model. Check `next_engine` and any `engine_fallback`. The running process reports `engine` in its own `gateway_started` event after restart.
+
+Each enrollment keeps its own vault. A registered owner vault such as `~/.agents/skills` can stay outside the gateway profile when both are inside the same OS account's home. Use a canonical directory owned by that account. The vault and its ancestors through the home directory must be free of group and other write access. Keep the gateway and vault separate. No folders are enrolled by discovery.
+
+The provider can keep a configured `.key` file directly in the private parent of the gateway directory. The folder and file must be owned by the account and private. The key must be a regular file with one link. Existing in-gateway key paths still work.
+
+If the check reports an incompatible layout, keep the existing Node service while reviewing the paths. Do not copy secrets into the vault, loosen permissions or convert managed registrations to owner registrations. To revert engine selection on this version, add `--engine node` to the existing serve command when the service is idle.
+
 ## First run
 
 Start with a separate private directory and a trusted sample skill. Keep the gateway and vault folders side by side. Run as the account that owns both. Choose a free loopback port. The enrollment command displays a token once. Keep it private.

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
+import { compareVersions } from "../update-channel.js";
+import { isReleaseVersion } from "../update.js";
 import { hostHome } from "../home.js";
 import { fileURLToPath } from "node:url";
 import { resolveHostBinary } from "./host-binary.js";
@@ -531,10 +533,10 @@ async function verifiedCopy(dir: string, digest: string) {
   return files && hashPluginFiles(files) === digest ? files : null;
 }
 
-function betaNumber(files: PluginFile[]) {
+function pluginBetaVersion(files: PluginFile[]): string | null {
   const pkg = JSON.parse(files.find(file => file.name === "package.json")?.bytes.toString() ?? "{}");
-  const version = pkg.name === "thehivecomb" && typeof pkg.version === "string" && /^0\.1\.0-beta\.(\d+)$/.exec(pkg.version);
-  return version ? Number(version[1]) : NaN;
+  return pkg.name === "thehivecomb" && typeof pkg.version === "string"
+    && pkg.version.startsWith("0.1.0-beta.") && isReleaseVersion(pkg.version) ? pkg.version : null;
 }
 
 async function managed(dir: string, r: Receipt) {
@@ -625,7 +627,9 @@ async function refreshLinked(dir: string, action: Refresh, apply: boolean): Prom
     digest = hashPluginFiles(source.files);
     if (digest === r.plugin_sha256) return { status: "ok", reason: "plugin_current" };
     if (action === "auto" && r.held_sha256 === digest) return { status: "ok", reason: "plugin_held" };
-    if (!(betaNumber(source.files) > betaNumber(installed))) return blocked("plugin_version_conflict");
+    const next = pluginBetaVersion(source.files);
+    const current = pluginBetaVersion(installed);
+    if (!next || !current || compareVersions(next, current) <= 0) return blocked("plugin_version_conflict");
     if (apply && !await stageCopy(slot(r, digest), source.files, digest)) return blocked("plugin_stage_changed");
   }
   if (await exists(slot(r, r.plugin_sha256))) return blocked("plugin_backup_exists");

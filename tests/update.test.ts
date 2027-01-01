@@ -8,10 +8,11 @@ import { runUpdate, updatePlan, verifySignature } from '../src/update.js';
 
 test('preview fixes the origin and detects unsupported systems or malformed releases', () => {
   assert.equal(updatePlan('0.1.0-beta.8', 'linux', 'x64').url, 'https://github.com/TheAngryPit/TheHiveComb/releases/download/v0.1.0-beta.8/thehivecomb-0.1.0-beta.8-linux-x64.tar.gz');
+  assert.equal(updatePlan('0.1.0-beta.9.2', 'linux', 'x64').asset, 'thehivecomb-0.1.0-beta.9.2-linux-x64.tar.gz');
   assert.match(updatePlan('0.1.0-beta.8', 'darwin', 'arm64').asset, /darwin-arm64\.dmg$/);
   assert.match(updatePlan('0.1.0-beta.7', 'darwin', 'arm64', 'tar.gz').asset, /darwin-arm64\.tar\.gz$/);
   assert.throws(() => updatePlan('0.1.0', 'linux', 'x64', 'dmg'), /unsupported_platform/);
-  for (const v of ['../latest', '0.1.0-beta.8?redirect=x', '01.1.0', '0.1.0-beta.01', '0.1.0/../../secrets']) assert.throws(() => updatePlan(v, 'linux', 'x64'));
+  for (const v of ['../latest', '0.1.0-beta.8?redirect=x', '01.1.0', '0.1.0-beta.01', '0.1.0-beta.9.02', '0.1.0-beta.9.2.3', '0.1.0/../../secrets']) assert.throws(() => updatePlan(v, 'linux', 'x64'));
   assert.throws(() => updatePlan('0.1.0', 'linux', 'arm64'), /unsupported_platform/);
 });
 
