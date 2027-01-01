@@ -1,6 +1,4 @@
-![TheHiveComb — Public beta](docs/brand/banner.png)
-
-<img align="right" src="docs/brand/bloody-beta.png" width="125" alt="TheHiveComb Bloody Beta">
+![TheHiveComb — Bloody Beta](docs/brand/bloody-banner.jpg)
 
 # TheHiveComb
 
