@@ -29,6 +29,8 @@ test("uses only the selected profiles and respects explicit directory overrides"
   assert.equal(find({ ...env, OPENCLAW_STATE_DIR: "~/claw-work" }, "openclaw"), path.join(home, "claw-work/skills"));
   assert.equal(find({ OPENCLAW_PROFILE: "DEFAULT" }, "openclaw"), path.join(home, ".openclaw/skills"));
   assert.equal(find({ OPENCLAW_PROFILE: "../other" }, "openclaw"), undefined);
+  assert.equal(find({ OPENCLAW_PROFILE: "-dev" }, "openclaw"), undefined);
+  assert.equal(find({ OPENCLAW_PROFILE: "a".repeat(65) }, "openclaw"), undefined);
   assert.equal(find({ OPENCLAW_PROFILE: "../other", OPENCLAW_STATE_DIR: "/tmp/explicit" }, "openclaw"), "/tmp/explicit/skills");
 });
 
@@ -47,5 +49,15 @@ test("OpenClaw workspace follows the selected state unless explicitly overridden
   const env = { OPENCLAW_PROFILE: "dev" };
   assert.equal(find(env, "openclaw", "workspace"), path.join(home, ".openclaw-dev/workspace/skills"));
   assert.equal(find({ ...env, OPENCLAW_STATE_DIR: "~/test" }, "openclaw", "workspace"), path.join(home, "test/workspace/skills"));
-  assert.equal(find({ ...env, OPENCLAW_WORKSPACE_DIR: "~/custom" }, "openclaw", "workspace"), path.join(home, "custom/skills"));
+  assert.equal(find({ ...env, OPENCLAW_WORKSPACE_DIR: "~/custom" }, "openclaw", "workspace"), path.resolve("~/custom/skills"));
+});
+
+test("OpenClaw uses its effective home and overrides without affecting other harnesses", () => {
+  const env = { OPENCLAW_HOME: "~/claw-home", OPENCLAW_PROFILE: "dev" };
+  assert.equal(find(env, "openclaw"), path.join(home, "claw-home/.openclaw-dev/skills"));
+  assert.equal(find(env, "openclaw", "workspace"), path.join(home, "claw-home/.openclaw-dev/workspace/skills"));
+  assert.equal(find(env, "claude"), path.join(home, ".claude/skills"));
+  assert.equal(find({ ...env, OPENCLAW_STATE_DIR: "~/state" }, "openclaw"), path.join(home, "claw-home/state/skills"));
+  assert.equal(find({ ...env, OPENCLAW_STATE_DIR: "/tmp/state", OPENCLAW_WORKSPACE_DIR: "/tmp/work" }, "openclaw", "workspace"), "/tmp/work/skills");
+  assert.equal(find({ OPENCLAW_HOME: "null" }, "openclaw"), path.join(home, ".openclaw/skills"));
 });

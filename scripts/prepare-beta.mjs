@@ -75,8 +75,10 @@ if (bloodRuntime) {
 }
 for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam-vault.mjs", "integrations/pi/roam/binding.mjs", "integrations/pi/roam/binding.d.mts", "integrations/pi/roam/tools.mjs", "integrations/pi/roam/tools.d.mts", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md", "docs/managed-updates.md"]) copy(file);
 for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md", "docs/blood.md"]) copy(file);
+for (const suite of ["v1", "v2"]) copy(`bench/suite/${suite}`);
 if (linux) copy("docs/linux.md");
 built("dist/src");
+execFileSync(process.execPath, [path.join(root, "scripts/check-beta-bench.mjs"), stage], { stdio: "inherit" });
 if (reuse) {
   if (!["darwin-arm64", "linux-x64"].includes(target)) throw new Error("No pinned beta.7 artifacts for this target");
   if (execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", "rust"], { cwd: root, encoding: "utf8" }).trim() || execFileSync("git", ["diff", "v0.1.0-beta.7", "--", "rust"], { cwd: root, encoding: "utf8" }).trim()) throw new Error("Rust tree differs from beta.7");
