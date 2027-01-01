@@ -1,3 +1,5 @@
+![TheHiveComb — Bloody Beta](https://raw.githubusercontent.com/TheAngryPit/TheHiveComb/b8c2750731dd60e0703819edc0058ebda984caf5/docs/brand/bloody-banner.jpg)
+
 # TheHiveComb for OpenClaw
 
 **Your agent can know where to find a skill without carrying the entire catalogue into every conversation.** TheHiveComb gives OpenClaw a searchable local vault. Keep your usual shortcuts and choose which agents can see each skill.
