@@ -8,10 +8,11 @@ native_units() (
   blood test --list
   BLOOD_NO_VERDICT_CACHE=1 blood test --release > "$COMB_EVIDENCE/verdict.log" 2>&1 || { cat "$COMB_EVIDENCE/verdict.log"; exit 1; }
   cat "$COMB_EVIDENCE/verdict.log"
-  grep -E '^ok .*picked=40 executed=40 passed=40 failed=0 skipped=0 refused=0$' "$COMB_EVIDENCE/verdict.log" > /dev/null
+  grep -E '^ok .*picked=45 executed=45 passed=45 failed=0 skipped=0 refused=0$' "$COMB_EVIDENCE/verdict.log" > /dev/null
 )
 run units native_units
 run owner-layout node tests/owner-layout.mjs
+run agent-scope node tests/agent-scope.mjs
 for t in compact compact-plugin inline visibility-bitmap full-view; do
   run "$t" node "tests/$t.mjs"
 done
@@ -35,7 +36,7 @@ for t in lifecycle interoperability lock cap concurrent opening waiting interrup
   run "storage-$t" node "tests/storage-$t.mjs"
 done
 run storage-stream node tests/storage-idle.mjs --stream
-for t in launcher rebind contract scope membership categories files refresh details markers cross-views usage parallel metadata-parity complex-keys long-flow-keys yaml-presentation yaml-alias-occurrences yaml-collisions yaml-variations yaml-timestamps yaml-fallback yaml-hostile locale limits ranking history renewal approvals deferred disconnect fallback-abort; do
+for t in launcher rebind contract scope membership categories files refresh details markers cross-views usage composite-call parallel metadata-parity complex-keys long-flow-keys yaml-presentation yaml-alias-occurrences yaml-collisions yaml-variations yaml-timestamps yaml-fallback yaml-hostile locale limits ranking history renewal approvals deferred disconnect fallback-abort; do
   run "$t" node "tests/$t.mjs"
 done
 run rank-protocol node tests/rank-protocol.mjs

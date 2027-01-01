@@ -244,13 +244,13 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
       while (vaults.size > maxVaults) vaults.delete(vaults.keys().next().value as string);
       // the harness's scope, read on every call so a change from the CLI applies at once; an unreadable one shows nothing, never everything
       const scope = await readScope(options.gatewayDir, current.id).catch(() => undefined);
-      const scoped = scope === undefined ? nothing : allowOf(scope);
       // the calling agent's own view, when its harness sends one, narrows the scope further
       const carriedParams = message && typeof message === "object" && "params" in message ? message.params : undefined;
+      const agent = agentOf(carriedParams);
+      const scoped = scope === undefined ? nothing : allowOf(scope, agent);
       const view = parseView(carriedParams);
       const allow = view && view !== "invalid" && view.identities
         ? nothing : view === null ? scoped : narrow(scoped ?? everything, view);
-      const agent = agentOf(carriedParams);
       const trigger = triggerOf(carriedParams);
       const stillAuthorized = async () => {
         const latest = await findHarness(options.gatewayDir, token);

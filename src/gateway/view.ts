@@ -42,7 +42,7 @@ export function parseView(params: unknown): View | null | "invalid" {
 
 const agentPattern = /^[a-z0-9_-]{1,64}$/;
 
-/** The agent a view belongs to, when the harness names one (OpenClaw does); null otherwise. Used only to attribute use. */
+/** The agent a view belongs to, when the harness names one (OpenClaw does); null otherwise. A client-supplied filter, not an authenticated principal. */
 export function agentOf(params: unknown): string | null {
   const meta = params && typeof params === "object" && !Array.isArray(params) ? (params as { _meta?: unknown })._meta : undefined;
   const raw = meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as Record<string, unknown>)[viewKey] : undefined;

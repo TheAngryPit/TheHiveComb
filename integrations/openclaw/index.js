@@ -179,7 +179,6 @@ const hintRecordMethod = "theangryskills/hint_record";
 const skillChangedMethod = "theangryskills/skill_changed";
 const skillReadMethod = "theangryskills/skill_read";
 const viewKey = "theangryskills/view";
-const libraryMaxAgeMs = 60_000;
 const hintTimeoutMs = 8_000;
 const startHint = "Start the local gateway using the macOS install guide (docs/install.md).";
 
@@ -516,12 +515,7 @@ async function rpcCall(config, method, params, signal = AbortSignal.timeout(requ
   return body;
 }
 
-/** The library the hint chooses from: every skill this agent may see, cached for a minute per view (the gateway applies both). */
-const libraries = new Map();
-async function librarySnapshot(config, signal, view, fresh = false, namesOnly = false) {
-  const key = `${config.gatewayUrl}\0${config.tokenFile}\0${JSON.stringify(view ?? null)}\0${namesOnly ? "names" : "full"}`;
-  const held = libraries.get(key);
-  if (!fresh && held && Date.now() - held.at < libraryMaxAgeMs) return held;
+async function librarySnapshot(config, signal, view, namesOnly = false) {
   let result;
   try {
     result = (await rpcCall(config, libraryMethod, namesOnly ? { projection: "names" } : {}, signal, view))?.result;
@@ -536,11 +530,7 @@ async function librarySnapshot(config, signal, view, fresh = false, namesOnly = 
   } else if (Array.isArray(result.skills)) entries = result.skills;
   else throw new VaultError("The gateway returned no skill library.");
   const skills = entries.filter((s) => typeof s?.name === "string" && typeof s?.description === "string" && (!view?.only || view.only.includes(s.name)) && !view?.except?.includes(s.name));
-  const snapshot = { at: Date.now(), skills, selectionOnly: result.openclaw_selection_only === true };
-  libraries.delete(key);
-  libraries.set(key, snapshot);
-  while (libraries.size > 32) libraries.delete(libraries.keys().next().value);
-  return snapshot;
+  return { skills, selectionOnly: result.openclaw_selection_only === true };
 }
 
 async function readLibrary(config, signal, view) {
@@ -895,7 +885,7 @@ async function skillHint(api, event, ctx) {
     const replay = priorHint?.preload && priorHint.fingerprint === fingerprint;
     const preload = config.preload && viaGateway;
     const inline = preload && config.inlinePreload && !replay && session && runId && !!ctx.sessionId;
-    let selection = preload && !inline ? await librarySnapshot(config, signal, view, true, true) : null;
+    let selection = preload && !inline ? await librarySnapshot(config, signal, view, true) : null;
     if (selection && !contextIsCurrent()) return undefined;
     if (inline || selection?.selectionOnly) {
       try {
@@ -919,7 +909,7 @@ async function skillHint(api, event, ctx) {
           inlineReceipt = item.receipt;
         } else if (inline && preloaded?.action === "hint") {
           if (preloaded.inline_preload !== undefined || preloaded.inline !== undefined || preloaded.selection_only !== true) return undefined;
-          selection = await librarySnapshot(config, signal, view, true, true);
+          selection = await librarySnapshot(config, signal, view, true);
           if (!contextIsCurrent() || !selection.selectionOnly) return undefined;
         }
         if (preloaded?.status === "ok" && preloaded.action === "quiet" && ["already_preloaded", "arithmetic_only", "no_fit"].includes(preloaded.why)) return undefined;
@@ -979,6 +969,10 @@ async function skillHint(api, event, ctx) {
       const chosen = await chooseSkill({ message: message.slice(0, 4_000), previous, skills, evaluate, seen });
       if (chosen.error) failures.push(`decision model: ${chosen.error}`);
       else {
+        if (chosen.decision.action !== "quiet") {
+          const current = await readLibrary(config, signal, view);
+          if (!contextIsCurrent() || !validatedDecision(chosen.decision, current)) return undefined;
+        }
         decision = chosen.decision; text = hintText(decision); via = "native";
         rpcCall(config, hintRecordMethod, { ...decision, rubric_version: rubricVersion, model: chosen.model ?? null, calls: chosen.calls, ms: Date.now() - started, ...(chosen.signals ? { signals: chosen.signals } : {}), ...origin, ...hostIds(ctx) }, AbortSignal.timeout(2_000), view).catch(() => {});
       }
@@ -987,7 +981,7 @@ async function skillHint(api, event, ctx) {
       // The gateway's own hint (theangry-skills v2 gateway hint): the same rubric, asked by the gateway with the operator's key.
       const answer = (await callHint({ message: message.slice(0, 4_000), ...(previous ? { previous } : {}), ...(seen ? { seen } : {}), ...hostIds(ctx), context_id: session?.context, preload: "skip", ...origin }))?.result;
       if (answer?.status === "ok") {
-        const skills = answer.action === "quiet" ? [] : (selection ?? await librarySnapshot(config, signal, view, true)).skills;
+        const skills = answer.action === "quiet" ? [] : (selection ?? await librarySnapshot(config, signal, view)).skills;
         decision = validatedDecision(answer, skills);
         if (decision) { text = hintText(decision); via = "gateway"; preserveSteps = answer.preserve_steps === true; }
         else failures.push("gateway: invalid_decision");

@@ -16,7 +16,9 @@ import { assertTrustedGatewayDir, prepareGatewayDir } from "./registry.js";
  * reclassified; "unclassified" is never matched by a category, only by naming the folder.
  */
 export const scopeSchema = "theangryskills.harness-scope.v1";
-export type Scope = { folders: Set<string>; categories: Set<string> };
+const agentSchema = "theangryskills.harness-scope.v2";
+export const validAgent = (id: string) => /^[a-z0-9_-]{1,64}$/.test(id);
+export type Scope = { folders: Set<string>; categories: Set<string>; agents?: Map<string, Set<string>>; all?: boolean };
 
 const idPattern = /^[a-z][a-z0-9-]{0,31}-[0-9a-f]{16}$/;
 const maxScopeBytes = 256 * 1024;
@@ -30,11 +32,25 @@ export function validHarnessId(id: string): boolean {
 }
 
 function parseScope(text: string): Scope {
-  const row = JSON.parse(text) as { schema_version?: unknown; folders?: unknown; categories?: unknown };
-  const list = (value: unknown) => Array.isArray(value) && value.length <= maxEntries && value.every((item) => typeof item === "string");
-  if (row.schema_version !== scopeSchema || !list(row.folders) || !list(row.categories)) throw new Error("scope_invalid");
-  const folders = (row.folders as string[]).filter((name) => folderNamePattern.test(name));
-  const categories = (row.categories as string[]).filter((id) => categoryIds.includes(id));
+  const row = JSON.parse(text) as Record<string, unknown>;
+  const list = (value: unknown): value is string[] => Array.isArray(value) && value.length <= maxEntries && value.every((item) => typeof item === "string");
+  if (!list(row.folders) || !list(row.categories)) throw new Error("scope_invalid");
+  if (row.schema_version === agentSchema) {
+    const folders = row.folders, categories = row.categories;
+    if (typeof row.all !== "boolean" || (row.all && (folders.length || categories.length)) ||
+        !folders.every(name => folderNamePattern.test(name)) || !categories.every(id => categoryIds.includes(id)) ||
+        !Array.isArray(row.agents) || row.agents.length > 256) throw new Error("scope_invalid");
+    const agents = new Map<string, Set<string>>();
+    for (const item of row.agents) {
+      if (typeof item?.id !== "string" || !validAgent(item.id) || agents.has(item.id) ||
+          !list(item.folders) || !item.folders.every((name: string) => folderNamePattern.test(name))) throw new Error("scope_invalid");
+      agents.set(item.id, new Set(item.folders));
+    }
+    return { folders: new Set(folders), categories: new Set(categories), all: row.all, agents };
+  }
+  if (row.schema_version !== scopeSchema || "agents" in row || "all" in row) throw new Error("scope_invalid");
+  const folders = (row.folders).filter((name) => folderNamePattern.test(name));
+  const categories = (row.categories).filter((id) => categoryIds.includes(id));
   return { folders: new Set(folders), categories: new Set(categories) };
 }
 
@@ -77,7 +93,13 @@ export async function writeScope(gatewayDir: string, harnessId: string, scope: S
     return;
   }
   if (scope.folders.size + scope.categories.size > maxEntries) throw new Error("scope_too_large");
-  const text = `${JSON.stringify({ schema_version: scopeSchema, folders: [...scope.folders].sort(), categories: [...scope.categories].sort() }, null, 2)}\n`;
+  const policy = scope.agents ? {
+    schema_version: agentSchema, all: scope.all,
+    agents: [...scope.agents].map(([id, names]) => ({ id, folders: [...names].sort() })),
+  } : { schema_version: scopeSchema };
+  const text = JSON.stringify({ ...policy, folders: [...scope.folders].sort(), categories: [...scope.categories].sort() }) + "\n";
+  if (Buffer.byteLength(text) > maxScopeBytes) throw new Error("scope_too_large");
+  parseScope(text);
   const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(temporary, text, { mode: 0o600, flag: "wx" });
   try {
@@ -89,11 +111,27 @@ export async function writeScope(gatewayDir: string, harnessId: string, scope: S
 }
 
 /** What a scope lets a harness see. No scope: everything. */
-export function allowOf(scope: Scope | null): Allow | undefined {
-  if (!scope) return undefined;
+export function allowOf(scope: Scope | null, agent?: string | null): Allow | undefined {
+  const parent = registrationAllow(scope);
+  if (!scope?.agents) return parent;
+  const folders = agent && scope.agents.get(agent);
+  if (!folders) return nothing;
+  return skill => folders.has(skill.folder) && (!parent || parent(skill));
+}
+
+export function registrationAllow(scope: Scope | null): Allow | undefined {
+  if (!scope || scope.all) return undefined;
   return (skill: VaultSkill) => scope.folders.has(skill.folder)
     || (skill.category.category !== unclassified && scope.categories.has(skill.category.category));
 }
 
 /** Nothing at all: what an unreadable scope comes to. */
 export const nothing: Allow = () => false;
+
+export async function withScopeLock<T>(dir: string, id: string, work: () => Promise<T>): Promise<T> {
+  if (!validHarnessId(id)) throw new Error("scope_invalid");
+  const { lockFile } = await import("./lock.js");
+  const lock = await lockFile(dir, `scope-${id}.lock`);
+  try { return await work(); }
+  finally { await lock.release(); }
+}

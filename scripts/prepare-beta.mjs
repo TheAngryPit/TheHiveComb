@@ -44,6 +44,7 @@ Source base commit ${revision}${dirty ? " (working tree contains uncommitted cha
 OpenClaw plugin ${version} included. Requires Node.js 26.15.1 or later in the 26.x series.
 Pi users can start with integrations/pi/README.md. For Pi Roam per-session vaults and optional pre-roll, see integrations/pi/roam/README.md.
 Hermes users can start with docs/hermes.md. The optional CLI adapter stays off until you enable it.
+Run thehivecomb onboard to inventory existing skills. See docs/onboarding.md for sharing.
 See docs/upgrade.md for upgrades and rollback.
 Start with a sample vault and grant access only to trusted skills.
 Your agent may send loaded content to its model provider. Optional Jev hints can send prompt text, conversation excerpts and skill information to TypeSafe.
@@ -73,10 +74,12 @@ if (bloodRuntime) {
   }
   for (const relative of ["bin/comb-gateway", "lib", "notices", ...(linux ? ["libexec"] : [])]) copy(relative, sourceRoot);
 }
-for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam-vault.mjs", "integrations/pi/roam/binding.mjs", "integrations/pi/roam/binding.d.mts", "integrations/pi/roam/tools.mjs", "integrations/pi/roam/tools.d.mts", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md", "docs/managed-updates.md"]) copy(file);
+for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam-vault.mjs", "integrations/pi/roam/binding.mjs", "integrations/pi/roam/binding.d.mts", "integrations/pi/roam/tools.mjs", "integrations/pi/roam/tools.d.mts", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md", "docs/releases/beta.9.4.md", "docs/managed-updates.md"]) copy(file);
 for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md", "docs/blood.md"]) copy(file);
-if (linux) copy("docs/linux.md");
+for (const suite of ["v1", "v2"]) copy(`bench/suite/${suite}`);
+for (const guide of ["onboarding", "install", "install-agent", "clawhub", "large-preload", "linux"]) copy(`docs/${guide}.md`);
 built("dist/src");
+execFileSync(process.execPath, [path.join(root, "scripts/check-beta-bench.mjs"), stage], { stdio: "inherit" });
 if (reuse) {
   if (!["darwin-arm64", "linux-x64"].includes(target)) throw new Error("No pinned beta.7 artifacts for this target");
   if (execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", "rust"], { cwd: root, encoding: "utf8" }).trim() || execFileSync("git", ["diff", "v0.1.0-beta.7", "--", "rust"], { cwd: root, encoding: "utf8" }).trim()) throw new Error("Rust tree differs from beta.7");

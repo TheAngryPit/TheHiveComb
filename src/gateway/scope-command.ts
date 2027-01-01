@@ -3,7 +3,7 @@ import { resolveRequested, vaultNames } from "../vault/names.js";
 import { OwnerVault } from "../vault/skills.js";
 import { readStore } from "../vault/type-store.js";
 import { readRegistry } from "./registry.js";
-import { allowOf, readScope, validHarnessId, writeScope, type Scope } from "./scope.js";
+import { allowOf, readScope, validHarnessId, withScopeLock, writeScope, type Scope } from "./scope.js";
 import { UsageStore } from "./usage.js";
 import { windowOf } from "./usage-command.js";
 
@@ -30,11 +30,23 @@ export async function scopeCommand(options: ScopeOptions): Promise<ScopeResult> 
   const entry = (await readRegistry(options.gatewayDir)).find((row) => row.id === options.harnessId);
   if (!entry) return { status: "blocked", reason: "harness_not_enrolled" };
 
+  if (options.apply && (editing || options.action === "clear")) {
+    return withScopeLock(options.gatewayDir, entry.id, () => resolveScope(options, entry));
+  }
+  return resolveScope(options, entry);
+}
+
+async function resolveScope(options: ScopeOptions, entry: import("./registry.js").VaultEntry): Promise<ScopeResult> {
   let current: Scope | null;
   try {
     current = await readScope(options.gatewayDir, entry.id);
   } catch {
     return { status: "blocked", reason: "scope_unreadable", note: "The gateway serves this harness nothing until the file is fixed or cleared with --action clear --apply." };
+  }
+  if (current?.agents) {
+    if (options.action !== "show") return { status: "blocked", reason: "use_onboard_agent_scope" };
+    return { status: "ok", reason: "scope_shown", harness_id: entry.id, host: entry.host,
+      scope: "agents", agents: [...current.agents.keys()].sort() };
   }
   const resolved = await resolveRequested(entry.vault_root, options.names, await vaultNames(entry.vault_root));
   const problems = [...resolved].filter(([, row]) => "problem" in row).map(([name, row]) => ({ name, problem: (row as { problem: string }).problem }));

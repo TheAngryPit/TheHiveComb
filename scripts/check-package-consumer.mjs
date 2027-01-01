@@ -12,6 +12,10 @@ const installed = path.join(consumer, "node_modules", "thehivecomb");
 const run = (bin, ...args) => execFileSync(path.join(consumer, "node_modules", ".bin", bin), args, { cwd: consumer, env, encoding: "utf8" });
 
 assert.match(run("thehivecomb", "--help"), /thehivecomb init/);
+const existing = JSON.parse(run("thehivecomb", "onboard", "--root", "dev=" + path.join(work.path, "absent"), "--json"));
+assert.deepEqual(existing.skills, []);
+assert.equal(existing.roots[0].status, "missing");
+assert.equal(existing.incomplete, true);
 const version = JSON.parse(readFileSync(path.join(installed, "integrations/openclaw/package.json"), "utf8")).version;
 assert.equal(run("thehivecomb", "--version").trim(), version);
 assert.ok(readFileSync(path.join(installed, "integrations/hermes/plugin.yaml"), "utf8").includes(`version: "${version}"`));
@@ -32,7 +36,7 @@ for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/herme
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));
 }
-for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md"]) {
+for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md", "docs/releases/beta.9.4.md", "docs/onboarding.md"]) {
   const file = path.join(installed, page);
   const readme = readFileSync(file, "utf8");
   for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(path.dirname(file), target));

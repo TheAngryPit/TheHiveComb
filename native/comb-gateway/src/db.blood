@@ -52,6 +52,14 @@ priv fn bind_opt(mut db:Connection, index:i32, value:Option<str>) needs {Sqlite}
 priv fn clean_harness(s:Option<str>) -> Option<str> {match s {.Some(v) => if harness(v) {.Some(v.clone())} else {.None}, .None => .None}}
 priv fn clean_agent(s:Option<str>) -> Option<str> {match s {.Some(v) => if agent(v) {.Some(v.clone())} else {.None}, .None => .None}}
 priv fn clean_id(s:Option<str>) -> Option<str> {match s {.Some(v) => if id(v) {.Some(v.clone())} else {.None}, .None => .None}}
+pub fn receipt_call_id(host:str,s:str) -> Option<str> {
+ if id(s) {return .Some(s.clone())}
+ if host!="openclaw" || !ascii(s,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._:-|",3,128) || s.byte(0)==124 || s.byte(s.len()-1)==124 {return .None}
+ let separators:u64=0
+ for c in s.chars() {if c==124 {separators=separators+1}}
+ if separators==1 {.Some(s.clone())} else {.None}
+}
+
 priv fn clean_revision(s:Option<str>) -> Option<str> {match s {.Some(v) => if revision(v) {.Some(v.clone())} else {.None}, .None => .None}}
 priv fn record_use_inner(mut db:Connection, u:Use, at:i64) needs {Sqlite} fails {std.Malformed} {
  if !use_valid(u) {return}
@@ -94,7 +102,7 @@ priv fn some(s:Option<str>) -> bool {match s {.Some(_) => true, .None => false}}
 priv fn activation_valid(a:Activation) -> bool {
  host(a.host) && folder(a.folder) && uuid(a.activation) && (a.source=="preload" || a.source=="shortcut" || a.source=="vault_load" || a.source=="native_read") && (a.revision_status=="complete" || a.revision_status=="partial" || a.revision_status=="unknown") && (a.revision_status!="complete" || some(clean_revision(a.revision)))
 }
-priv fn tool(a:Activation) -> Option<str> {if a.source=="preload" || a.source=="shortcut" {.None} else {clean_id(a.tool_call)}}
+priv fn tool(a:Activation) -> Option<str> {if a.source=="preload" || a.source=="shortcut" {.None} else {match a.tool_call {.Some(v) => receipt_call_id(a.host,v), .None => .None}}}
 priv fn identity(mut db:Connection,a:Activation) needs {Sqlite} fails {std.Malformed} {
  require(db.text(1,a.host)==0)?
  bind_opt(mut db,2,clean_harness(a.harness))?
@@ -480,4 +488,17 @@ pub fn bounded_change(c:Change) -> Change {
  item.content_sha256=clean_revision(c.content_sha256)
  if c.version is .Some(v) && slice16(v,64)!=v {item.version=.None}
  item
+}
+
+test "receipt identifiers remain host scoped" {
+ assert receipt_call_id("openclaw","call_read|fc_1").is_some()
+ assert receipt_call_id("codex","call_read|fc_1").is_none()
+ assert receipt_call_id("openclaw","call_read||fc_1").is_none()
+ assert receipt_call_id("openclaw","|fc_1").is_none()
+ assert receipt_call_id("openclaw","call_read|").is_none()
+ assert receipt_call_id("openclaw","normal-id").is_some()
+ verify.property(seed: 8431, trials: 100) { mut t =>
+  let bad=if t.draw<bool>() {"a||b"} else {"a|/b"}
+  receipt_call_id("openclaw",bad).is_none() && receipt_call_id("codex","a|b").is_none() && receipt_call_id("openclaw","a|b").is_some()
+ }
 }

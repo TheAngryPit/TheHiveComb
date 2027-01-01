@@ -14,7 +14,7 @@ type Tool = { name: string; execute: (callId: string, params: Record<string, unk
 type Use = { skillFile: string; skillName: string; skillSource: string };
 type Decide = (input: any, options: any) => Promise<any>;
 type Hook = (event: any, ctx: any) => Promise<any>;
-type Ctx = { tools: Record<string, Tool>; uses: Use[]; vault: string; tokenFile: string; registration: { names: string[]; promptGuidance: string }; stopGateway: () => Promise<void>; failRecording: () => void; pluginConfig: Record<string, unknown>; hooks: Record<string, { handler: Hook; options: any }>; decide: { set: (fn: Decide | null) => void; calls: Array<{ input: any; options: any }> }; port: number; gatewayDir: string; memory: Map<string, { useCount: number; lastUsedAtMs: number }>; untracked: () => void; runtimeSkills: any; toolsFor: (agentId: string, extra?: Record<string, unknown>) => Record<string, Tool>; setConfig: (config: unknown) => void };
+type Ctx = { tools: Record<string, Tool>; uses: Use[]; vault: string; tokenFile: string; registration: { names: string[]; promptGuidance: string }; stopGateway: () => Promise<void>; failRecording: () => void; pluginConfig: Record<string, unknown>; hooks: Record<string, { handler: Hook; options: any }>; decide: { set: (fn: Decide | null) => void; calls: Array<{ input: any; options: any }> }; port: number; gatewayDir: string; harnessId: string; memory: Map<string, { useCount: number; lastUsedAtMs: number }>; untracked: () => void; runtimeSkills: any; toolsFor: (agentId: string, extra?: Record<string, unknown>) => Record<string, Tool>; setConfig: (config: unknown) => void };
 
 const pluginUrl = pathToFileURL(path.resolve('integrations/openclaw/index.js')).href;
 const manifestPath = path.resolve('integrations/openclaw/openclaw.plugin.json');
@@ -76,7 +76,7 @@ async function withPlugin(run: (ctx: Ctx) => Promise<void>) {
   const toolsFor = (agentId: string, extra: Record<string, unknown> = {}) => Object.fromEntries(factory!({ agentId, ...extra }).map((tool) => [tool.name, tool]));
   const tools = toolsFor('agent-gamma');
   try {
-    await run({ tools, uses, vault, tokenFile, registration: registration!, stopGateway, failRecording: () => { recordingFails = true; }, pluginConfig: api.pluginConfig, hooks, decide: { set: (fn) => { decideFn = fn; }, calls: decideCalls }, port: daemon.port, gatewayDir: dir, memory, untracked: () => { tracked = false; }, runtimeSkills, toolsFor, setConfig: (config) => { api.config = config; } });
+    await run({ tools, uses, vault, tokenFile, registration: registration!, stopGateway, failRecording: () => { recordingFails = true; }, pluginConfig: api.pluginConfig, hooks, decide: { set: (fn) => { decideFn = fn; }, calls: decideCalls }, port: daemon.port, gatewayDir: dir, harnessId: enrolled.body.harness_id, memory, untracked: () => { tracked = false; }, runtimeSkills, toolsFor, setConfig: (config) => { api.config = config; } });
   } finally {
     await stopGateway();
     await fs.rm(base, { recursive: true, force: true });
@@ -462,6 +462,39 @@ test('a conversation is hinted a skill once, never one it already loaded, and a 
     const menu = await ask('s3');
     assert.match(menu.prependContext, /`beta-security`/, 'a menu keeps the leads not yet loaded');
     assert.doesNotMatch(menu.prependContext, /`alpha-design`/);
+  });
+});
+
+test('a revoked agent selection is removed from the native decision catalog on the next turn', async () => {
+  await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir, harnessId }) => {
+    const { writeScope } = await import('../src/gateway/scope.js');
+    const scope = (folders: string[]) => writeScope(gatewayDir, harnessId, { folders: new Set(), categories: new Set(), all: true, agents: new Map([['agent-gamma', new Set(folders)]]) });
+    pluginConfig.hintSource = 'native';
+    await scope(['folder-alpha', 'beta-security']);
+    decide.set(answering({ pick: 'alpha-design' }));
+    const ask = () => hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma' });
+    assert.match((await ask()).prependContext, /alpha-design/);
+    await scope(['beta-security']);
+    const before = decide.calls.length;
+    await ask();
+    const catalog = JSON.stringify(decide.calls.slice(before).map(call => call.input));
+    assert.doesNotMatch(catalog, /alpha-design|Polish landing page/);
+  });
+});
+
+test('a native decision in flight is discarded when its skill is revoked', async () => {
+  await withPlugin(async ({ hooks, decide, pluginConfig, gatewayDir, harnessId }) => {
+    const { writeScope } = await import('../src/gateway/scope.js');
+    const scope = (folders: string[]) => writeScope(gatewayDir, harnessId, { folders: new Set(), categories: new Set(), all: true, agents: new Map([['agent-gamma', new Set(folders)]]) });
+    pluginConfig.hintSource = 'native';
+    await scope(['folder-alpha', 'beta-security']);
+    let changed = false;
+    decide.set(async (input, options) => {
+      if (!changed) { changed = true; await scope(['beta-security']); }
+      return answering({ pick: 'alpha-design' })(input);
+    });
+    const out = await hooks.before_prompt_build!.handler(turn('check the landing page'), { agentId: 'agent-gamma' });
+    assert.equal(out, undefined);
   });
 });
 
