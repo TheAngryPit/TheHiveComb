@@ -344,3 +344,17 @@ test('a change during revision capture invalidates the hint before it reaches th
     assert.equal(answer.skill, undefined);
   });
 });
+
+test('OpenClaw composite call ids distinguish calls and deduplicate retries on both receipt paths', async () => {
+  await withGateway({ answer: sure, preload: false }, async (env) => {
+    for (const tool_call_id of ['call_read|fc_1', 'call_read|fc_1', 'call_read|fc_2', 'call_read||fc_2']) {
+      const meta = { session_id: 's', run: 'r', tool_call_id };
+      await env.call('theangryskills/skill_read', { name: 'alpha-design', ...meta }, 'openclaw');
+      await env.call('tools/call', { name: 'load', arguments: { name: 'alpha-design' }, _meta: meta }, 'openclaw');
+    }
+    const rows = await env.activations(6);
+    for (const source of ['native_read', 'vault_load']) {
+      assert.deepEqual(rows.filter(row => row.activation_source === source).map(row => row.tool_call_id), ['call_read|fc_1', 'call_read|fc_2', null]);
+    }
+  });
+});
