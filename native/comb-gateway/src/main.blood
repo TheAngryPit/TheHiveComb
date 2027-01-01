@@ -9,7 +9,8 @@ priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 ne
         std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"unavailable\",\"reason\":\"gateway_operation_failed\",\"cause\":\"unexpected_error\"}\n")?
         return 1
     }
-    std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"listening\",\"reason\":\"gateway_started\",\"url\":\"http://127.0.0.1:$assigned/mcp\",\"port\":$assigned}\n")?
+    let engine=if owner {",\"engine\":\"blood\""} else {""}
+    std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"listening\",\"reason\":\"gateway_started\"$engine,\"url\":\"http://127.0.0.1:$assigned/mcp\",\"port\":$assigned}\n")?
     let exit=0u8
     scope {
     let jobs:std.sync.Channel<RankJob>=std.sync.Channel.new(1)

@@ -50,6 +50,8 @@ const usage = [
   "  thehivecomb v2 gateway plugin-update|plugin-rollback --gateway-dir <dir> --json [--apply]",
   "  thehivecomb v2 gateway index --gateway-dir <dir> --vault-root <dir> --json [--apply | --skill <name> [--harness-id <id> [--view-json <view>]]]",
   "      Preview the index, build it with --apply, or inspect a selective pilot revision with --skill.",
+  "  thehivecomb v2 gateway doctor --gateway-dir <dir> --json",
+  "      Preview the next automatic start without restarting the gateway.",
   "  thehivecomb v2 gateway serve --gateway-dir <dir> --json [--port 4791] [--engine auto|node|blood]",
   "      Run the gateway in this terminal until you stop it.",
   "  thehivecomb v2 gateway autostart --gateway-dir <dir> --json [--port 4791] [--apply]",
@@ -83,7 +85,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
     process.stdout.write(usage);
     return operation === undefined ? 2 : 0;
   }
-  if (!["serve", "plugin-update", "plugin-rollback", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "shadow", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
+  if (!["serve", "doctor", "plugin-update", "plugin-rollback", "enroll", "list", "revoke", "install", "uninstall", "autostart", "autostart-remove", "stop", "classify", "index", "pins", "scope", "types", "usage", "replay", "shadow", "hint", "preload", "assign", "skills"].includes(operation ?? "")) return out("invalid_request", "unknown_operation");
   const flags = new Map<string, string>();
   for (let i = 0; i < args.length; i += 1) {
     const flag = args[i]!;
@@ -98,6 +100,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
   const gatewayDir = path.resolve(flags.get("--gateway-dir")!);
   if (flags.has("--mode") && flags.get("--mode") !== "owner-vault") return out("invalid_request", "invalid_arguments");
   const allowed: Record<string, string[]> = {
+    doctor: [],
     serve: ["--port", "--engine"],
     "plugin-update": ["--apply"],
     "plugin-rollback": ["--apply"],
@@ -391,7 +394,7 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
       const { status, reason, ...rest } = result;
       return out(status, reason, rest);
     }
-    if (operation === "serve") {
+    if (operation === "serve" || operation === "doctor") {
       if (!supportedGatewayNode(process.versions.node)) return out("blocked", "node_26_required", { note: "Install Node.js 26.15.1 or a newer 26.x release, then restart the gateway." });
       const port = flags.has("--port") ? Number(flags.get("--port")) : defaultPort;
       if (!Number.isInteger(port) || port < 0 || port > 65535) return out("invalid_request", "invalid_port");
@@ -404,10 +407,15 @@ export async function runGatewayCommand(argv: string[]): Promise<number> {
         fallback = await bloodReadiness(gatewayDir);
         if (!fallback) {
           const preview = await refreshOpenclaw(gatewayDir, "auto", false);
-          if (bloodPluginSafe(preview)) return await serveBlood(gatewayDir, port);
+          if (bloodPluginSafe(preview)) {
+            if (operation === "doctor") return out("ok", "startup_preview", { next_engine: "blood" });
+            return await serveBlood(gatewayDir, port);
+          }
+          if (operation === "doctor") return out("ok", "startup_preview", { next_engine: "node", engine_fallback: "blood_plugin_refresh_required", plugin_reason: preview.reason });
           fallback = "blood_plugin_refresh_required";
           if (engine === "blood") return out("blocked", fallback, { plugin: preview });
         }
+        if (operation === "doctor") return out("ok", "startup_preview", { next_engine: "node", engine_fallback: fallback });
         if (engine === "blood") throw new Error(fallback);
       }
       const gateway = await startGateway({ gatewayDir, port, decisionOrigin: process.env.THEHIVECOMB_DECISION_RECEIPTS === "1" ? "unknown" : undefined });

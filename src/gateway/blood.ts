@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { readRegistry } from "./registry.js";
+import { userInfo } from "node:os";
+import { scanRegistry } from "./registry.js";
 import type { InstallResult } from "./install-common.js";
 
 const executable = path.resolve(import.meta.dirname, "../../../bin/comb-gateway");
@@ -13,6 +14,31 @@ function loopback(value: unknown, paths = false): boolean {
   if (/[^\x21-\x7e]|[\\#?]/.test(value)) return false;
   const match = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d{1,5})(\/[^?#]*)?\/*$/.exec(value);
   return !!match && Number(match[1]) > 0 && Number(match[1]) <= 65535 && (paths || !match[2] || /^\/*$/.test(match[2]));
+}
+
+function below(root: string, child: string): boolean {
+  return root !== "/" && child.startsWith(root + "/");
+}
+
+async function ownerHomeVault(gateway: string, vault: string): Promise<boolean> {
+  const home = userInfo().homedir;
+  if (!below(home, gateway) || !below(home, vault) || below(vault, gateway) || below(gateway, vault)) return false;
+  for (let dir = vault; ; dir = path.dirname(dir)) {
+    const stat = await fs.lstat(dir).catch(() => null);
+    if (!stat?.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o022)) return false;
+    if (dir === home) return true;
+  }
+}
+
+async function providerKey(dir: string, file: unknown): Promise<boolean> {
+  if (typeof file !== "string" || !path.isAbsolute(file) || path.normalize(file) !== file) return false;
+  if (path.dirname(file) === dir) return true;
+  const parent = path.dirname(dir);
+  if (parent === "/" || path.dirname(file) !== parent || !path.basename(file).endsWith(".key")) return false;
+  const folder = await fs.lstat(parent).catch(() => null);
+  const key = await fs.lstat(file).catch(() => null);
+  return !!folder?.isDirectory() && folder.uid === process.getuid?.() && !(folder.mode & 0o077)
+    && !!key?.isFile() && key.uid === process.getuid?.() && !(key.mode & 0o077) && key.nlink === 1;
 }
 
 async function providerCompatible(dir: string, stage: "hint" | "preload"): Promise<boolean> {
@@ -30,7 +56,7 @@ async function providerCompatible(dir: string, stage: "hint" | "preload"): Promi
     const data: unknown = JSON.parse(raw);
     if (!isRecord(data)) return false;
     const p = data;
-    if ((p.provider ?? "typesafe") !== "typesafe" || typeof p.key_file !== "string" || path.dirname(p.key_file) !== dir || !path.isAbsolute(p.key_file)) return false;
+    if ((p.provider ?? "typesafe") !== "typesafe" || !await providerKey(dir, p.key_file)) return false;
     if (p.model !== undefined && (typeof p.model !== "string" || p.model.length > 100 || !/^[A-Za-z0-9._-]+$/.test(p.model))) return false;
     if (p.base_url !== undefined && p.base_url !== "https://api.typesafe.ai" && p.base_url !== "https://api.typesafe.ai/" && !loopback(p.base_url)) return false;
     if (stage === "preload") {
@@ -39,7 +65,7 @@ async function providerCompatible(dir: string, stage: "hint" | "preload"): Promi
       if (!isRecord(p.predict)) return false;
       const predict = p.predict;
       if (!loopback(predict.base_url, true) || typeof predict.model !== "string" || predict.model.length > 200 || !/^[A-Za-z0-9._:/@-]+$/.test(predict.model)) return false;
-      if (predict.key_file !== undefined && (typeof predict.key_file !== "string" || path.dirname(predict.key_file) !== dir)) return false;
+      if (predict.key_file !== undefined && !await providerKey(dir, predict.key_file)) return false;
     }
     return true;
   } catch { return false; }
@@ -50,13 +76,15 @@ export async function bloodReadiness(dir: string, binary = executable): Promise<
   if (!file?.isFile() || !(file.mode & 0o111) || (file.mode & 0o022) || !process.execve) return "blood_runtime_unavailable";
   const gateway = await fs.realpath(dir).catch(() => null);
   if (!gateway) return "blood_enrollment_required";
-  const entries = await readRegistry(dir);
+  const entries = await scanRegistry(dir);
   if (!entries.length) return "blood_enrollment_required";
   for (const entry of entries) {
+    if (!entry) return "blood_governed_profile";
     const vault = await fs.realpath(entry.vault_root).catch(() => null);
     if (!vault) return "blood_vault_outside_profile";
-    const relative = path.relative(path.dirname(gateway), vault);
-    if (vault !== entry.vault_root || vault === gateway || !relative || relative === ".." || relative.startsWith("../") || path.dirname(gateway) === "/") {
+    const profile = path.dirname(gateway);
+    if (vault !== entry.vault_root || vault === gateway || below(gateway, vault) || below(vault, gateway)
+      || (!below(profile, vault) && !await ownerHomeVault(gateway, vault))) {
       return "blood_vault_outside_profile";
     }
   }

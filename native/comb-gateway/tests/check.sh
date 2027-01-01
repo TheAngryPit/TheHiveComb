@@ -8,9 +8,10 @@ native_units() (
   blood test --list
   BLOOD_NO_VERDICT_CACHE=1 blood test --release > "$COMB_EVIDENCE/verdict.log" 2>&1 || { cat "$COMB_EVIDENCE/verdict.log"; exit 1; }
   cat "$COMB_EVIDENCE/verdict.log"
-  grep -E '^ok .*picked=39 executed=39 passed=39 failed=0 skipped=0 refused=0$' "$COMB_EVIDENCE/verdict.log" > /dev/null
+  grep -E '^ok .*picked=40 executed=40 passed=40 failed=0 skipped=0 refused=0$' "$COMB_EVIDENCE/verdict.log" > /dev/null
 )
 run units native_units
+run owner-layout node tests/owner-layout.mjs
 for t in compact compact-plugin inline visibility-bitmap full-view; do
   run "$t" node "tests/$t.mjs"
 done
