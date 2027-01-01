@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import { createHmac } from 'node:crypto';
 
 export async function preload({ url, token, session, context = session, query, signal }) {
@@ -12,20 +13,27 @@ export async function preload({ url, token, session, context = session, query, s
     const digest = (label, value) => createHmac('sha256', token).update(JSON.stringify([label, value])).digest('hex');
     const timeout = AbortSignal.timeout(5000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const response = await fetch(endpoint.href, {
-      method: 'POST', redirect: 'error', signal: requestSignal,
-      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'theangryskills/hint', params: {
+    requestSignal.throwIfAborted();
+    const response = await new Promise((resolve,reject) => {
+      const req = request(endpoint, {
+        method: 'POST', signal: requestSignal,
+        headers: { 'content-type': 'application/json', accept: 'application/json', authorization: 'Bearer ' + token },
+      },resolve);
+      req.on('error',reject);
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'theangryskills/hint', params: {
         trigger: 'user', preload: 'only', message: query,
         _meta: { 'theangryskills/view': { model_invocable: true } },
         session_id: digest('session', session), context_id: digest('context', [session, context]),
-      } }),
+      } }));
     });
-    if (!response.ok || !response.body || Number(response.headers.get('content-length')) > 65536
-      || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return;
+    if (response.statusCode !== 200 || Number(response.headers['content-length']) > 65536
+      || !/^application\/json(?:\s*;|$)/i.test(response.headers['content-type'] || '')) {
+      response.destroy();
+      return;
+    }
     const chunks = [];
     let size = 0;
-    for await (const chunk of response.body) {
+    for await (const chunk of response) {
       size += chunk.length;
       if (size > 65536) return;
       chunks.push(chunk);

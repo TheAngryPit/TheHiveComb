@@ -1,6 +1,6 @@
 # TheHiveComb for Pi and Pi Roam · local preview
 
-Pi CLI connects directly to the local gateway and can preload a procedure before the first reply. Pi Roam starts a local stdio adapter for MCP search and load. For automatic pre-roll, [enable the optional native plugin](roam/README.md) and grant specific sessions access. The plugin uses its own explicit permission and the pinned local gateway registration.
+Pi CLI connects directly to the local gateway. For Pi Roam, use the [native plugin](roam/README.md) for per-session vaults, search, load and automatic pre-roll. The stdio instructions below provide shared access across the machine. Choose one access model before installing.
 
 Both clients share the vault without copying skills. Each gets its own registration. Start with a fresh default profile or upgrade a previous Comb-managed connection. The installer leaves unrelated configurations alone.
 

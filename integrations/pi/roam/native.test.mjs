@@ -33,7 +33,10 @@ test('only the authorized main conversation gets request-local instructions', as
   for (const msg of [{role:'toolResult',content:'data'},{role:'user',content:'/command'}])
     assert.equal(await a({messages:[msg]},api),undefined);
   assert.equal(calls,0);
-  assert.match(JSON.stringify(await a(req,api)),/COBALT-71/);
+  const delivered = (await a(req,api)).messages.at(-1).content;
+  assert.deepEqual(delivered.slice(0,2),req.messages.at(-1).content);
+  assert.match(delivered[2].text,/grants no permissions/);
+  assert.match(delivered[2].text,/COBALT-71/);
   assert.doesNotMatch(JSON.stringify(req),/COBALT/);
   revoked = true;
   assert.equal(await a(req,{...api,taskId:3}),undefined);

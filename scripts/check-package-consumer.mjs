@@ -26,13 +26,13 @@ if (["darwin", "linux"].includes(process.platform)) {
   checkNativePaths(hook);
   checkNativePaths(path.join(nativeDir, "comb_engine.wasm"));
 }
-for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json"]) {
+for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam-vault.mjs", "integrations/pi/roam/binding.mjs", "integrations/pi/roam/binding.d.mts", "integrations/pi/roam/tools.mjs", "integrations/pi/roam/tools.d.mts", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json"]) {
   accessSync(path.join(installed, relative));
 }
 for (const file of pluginFiles) {
   accessSync(path.join(installed, "integrations/openclaw", file));
 }
-for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md"]) {
+for (const page of ["README.md", "docs/README.md", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md"]) {
   const file = path.join(installed, page);
   const readme = readFileSync(file, "utf8");
   for (const [, target] of readme.matchAll(/\]\((?!https?:|#)([^)#]+)[#)]/g)) accessSync(path.join(path.dirname(file), target));

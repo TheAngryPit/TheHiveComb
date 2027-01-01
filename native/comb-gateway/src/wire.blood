@@ -86,7 +86,7 @@ priv fn discover_fields() -> str { r###""capabilities":{"tools":{},"resources":{
 priv fn vault_label() -> str { r###""mode":"owner_vault","governed":false,"certified":false"### }
 priv fn vault_schema() -> str { r###"theangryskills.owner-vault.v1"### }
 priv fn vault_instructions() -> str { r###"Owner vault: read-only access to the operator's own skills. Ungoverned and uncertified: no policy or approval applies. Nothing here executes."### }
-priv fn server_info() -> str { r###"{"name":"theangry-skills-gateway","version":"0.1.0-beta.9.2"}"### }
+priv fn server_info() -> str { r###"{"name":"theangry-skills-gateway","version":"0.1.0-beta.9.3"}"### }
 priv fn categories_json() -> str { r###"["planning-specs","code-review-qa","git-ci-release","frontend-design","docs-writing","research-knowledge","agent-orchestration","office-integrations","mobile-native","browser-computer-use","models-benchmarks","infra-devops","security","workflow-habits","unclassified"]"### }
 priv fn supported_version(v:str) -> bool { v=="2025-06-18" || v=="2025-03-26" || v=="2024-11-05" }
 priv fn category_rules() -> Vec<(str,Vec<str>)> {

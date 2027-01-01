@@ -16,4 +16,5 @@ for test in contract scope metadata-parity jev live-hooks; do
 done
 
 node --test ../../integrations/pi/*.test.mjs ../../integrations/pi/roam/*.test.mjs
+node tests/roam-vaults.mjs
 node tests/owner-layout.mjs
