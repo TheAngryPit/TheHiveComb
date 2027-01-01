@@ -28,6 +28,31 @@ for (const delivered of [undefined, null, 'skill', 'other']) for (const loaded o
   assert.deepEqual(side.application, {yes:+(applied === true), no:+(applied === false), unknown:+(applied == null)});
   cases++;
 }
+for (const delivered of [undefined, null, 'skill', 'other']) for (const loaded of [undefined, null, 'skill', 'other']) for (const followed of [undefined, null, false, true]) {
+  const input = fixture(1);
+  const run = input.runs.find(r => r.caseId === 'target' && r.side === 'openclaw');
+  const other = input.runs.find(r => r.caseId === 'target' && r.side === 'control');
+  run.eligible = true; other.eligible = true;
+  for (const [k,v] of Object.entries({deliveredSkill:delivered, loadedSkill:loaded, procedureFollowed:followed})) if (v !== undefined) run[k] = v;
+  const outcome = followed == null ? null : followed === false ? false : (delivered !== undefined && delivered !== 'skill') || (loaded !== undefined && loaded !== 'skill') ? false : delivered === 'skill' && loaded === 'skill' ? true : null;
+  const expected = {yes:+(outcome === true),no:+(outcome === false),unknown:+(outcome === null)};
+  const result = evaluate(input).descriptive;
+  assert.deepEqual(result.sides.openclaw.procedureWithExpectedSkill, expected);
+  assert.deepEqual(result.commonEligibleExact.openclaw.procedureWithExpectedSkill, expected);
+  assert.deepEqual(result.sides.openclaw.procedure, {yes:+(followed === true),no:+(followed === false),unknown:+(followed == null)});
+  cases++;
+}
+{
+  const input = fixture(2);
+  for (const run of input.runs.filter(r => r.caseId === 'target')) {
+    run.eligible = run.repetition === 1;
+    Object.assign(run, {deliveredSkill:'skill', loadedSkill:'skill', procedureFollowed:true});
+  }
+  const out = evaluate(input).descriptive;
+  assert.deepEqual(out.sides.openclaw.procedureWithExpectedSkill, {yes:2,no:0,unknown:0});
+  assert.deepEqual(out.commonEligibleExact.openclaw.procedureWithExpectedSkill, {yes:1,no:0,unknown:0});
+  cases++;
+}
 for (const key of Object.keys(environment)) { const input = fixture(); input.runs[1].environment[key] += 'x'; assert.throws(() => evaluate(input)); cases++; }
 assert.equal(evaluate(fixture()).performance.eligible, true); cases++;
 assert.equal(evaluate(fixture(4)).performance.eligible, false); cases++;

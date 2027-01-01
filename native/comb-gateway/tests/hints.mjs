@@ -33,6 +33,8 @@ const provider=createServer(async(req,res)=>{
  let raw="";
  for await(const b of req)raw+=b;
  const data=JSON.parse(raw);
+ assert(!raw.includes("Ask who reported the bug."), "provider requests exclude skill body");
+ assert(!raw.includes("Check the VAT rules."), "provider requests exclude every skill body");
  const {questions={},model}=data;
  const predict=req.url==="/v1/chat/completions";
  if (questions.fits_0) {

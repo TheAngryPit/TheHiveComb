@@ -19,7 +19,7 @@ const refusedLabels = new Set(["prototype", "constructor", "__proto__", "toStrin
 export const labelFor = (name) => (refusedLabels.has(name) ? `${name}-skill` : name);
 
 const options = (skills) => Object.fromEntries(skills.map((s) => [labelFor(s.name), s.description]));
-const detail = (s) => [s.full ?? s.description, s.excerpt].filter(Boolean).join(" — ");
+const detail = (s) => s.full ?? s.description;
 
 function state(message, previous) {
   return { request: message, ...(previous ? { previous_reply: previous.slice(0, previousChars) } : {}) };
@@ -275,4 +275,124 @@ Candidates, from a fast first pass (p = its probability that the skill is the on
 ${candidates.map((c) => `- ${c.name} (p ${c.p.toFixed(2)}${typeof c.fits === "number" ? `, fits ${c.fits.toFixed(2)}` : ""}): ${c.description}`).join("\n")}
 
 Answer with JSON only: {"skill": "<name or null>", "menu": ["<up to 3 names worth showing the agent, best first, or empty>"], "why": "<one short sentence>"}`;
+}
+
+const words = (value) => typeof value === "string" ? value.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [] : [];
+const phrase = (value) => words(value).join(" ");
+const contains = (text, key) => key && (` ${text} `).includes(` ${key} `);
+
+export function jsonOnly(message) {
+  const text = message.normalize("NFC").toLowerCase();
+  if (/markdown|code[ -]?(?:fence|block)|```|~~~|bloco de código|bloque de código|bloc de code/u.test(text)) return false;
+  if (/\b(?:not|never|não|no|nicht|pas|don[’']t)\s+(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds|json)\b/u.test(text)) return false;
+  return /(?:^|[\s:;])(?:(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds)\s+(?:only|apenas|solo|nur|uniquement)\s+(?:(?:a|an|in|em|en|mit|un|um)\s+)?json\b|json only\b)/u.test(text);
+}
+
+const transportStamp = /^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]) (?:[01][0-9]|2[0-3]):[0-5][0-9] GMT[+-](?:[0-9]|1[0-4])\] /u;
+const inflections = new Set(['e','en','er','es','em','s']);
+const fillers = new Set(['a','an','the','ein','eine','einen','einem','einer','o','um','uma','un','une','el','la']);
+const absence = new Set(['fehlt','fehlen','missing','manquant','manquante','falta','faltan']);
+const negators = new Set(['not','never','nicht','nie','nao','não','nunca','non','jamais']);
+
+function aliasToken(alias, token) {
+  if (alias === token) return true;
+  if (alias.length < 5 || !token.startsWith(alias)) return false;
+  const ending = token.slice(alias.length);
+  return ending === 'e' || ending === 's' || (alias.startsWith('ge') && alias.endsWith('t') && inflections.has(ending));
+}
+function aliasInSentence(tokens, alias) {
+  if (!alias.length) return false;
+  for (let start=0; start<tokens.length; start++) {
+    const chosen=[];
+    for (let end=start; end<tokens.length && end<start+alias.length+2; end++) {
+      const token=tokens[end];
+      if (!alias.includes(token) && fillers.has(token)) continue;
+      chosen.push(token);
+      if (chosen.length>alias.length) break;
+      if (chosen.length!==alias.length) continue;
+      const same=alias.every((part,i)=>alias.length===1 ? aliasToken(part,chosen[i]) : part===chosen[i] || (part.length>=5 && chosen[i]===part+'s'));
+      const reversed=alias.length===2 && alias.some(part=>absence.has(part)) && alias.every((part,i)=>part===chosen[1-i]);
+      if (!same && !reversed) continue;
+      const context=tokens.slice(Math.max(0,start-2),start).concat(tokens.slice(end+1,end+3));
+      if (!context.some(word=>negators.has(word) && !alias.includes(word))) return true;
+    }
+  }
+  return false;
+}
+
+export function compileMap(groups) {
+  if (!Array.isArray(groups) || groups.length > 10000) throw new TypeError("Invalid search map");
+  const entries = groups.map((group) => {
+    if (!Array.isArray(group) || group.length < 2 || group.length > 100 || group.some((item) => typeof item !== "string" || !phrase(item) || item.length > 256)) throw new TypeError("Invalid search map group");
+    const aliases = new Set(group.map(phrase));
+    for (const item of group) {
+      if (/ de (?:l['’]|la )/iu.test(item)) aliases.add(phrase(item.replace(/ de (?:l['’]|la )/iu, " des ")));
+    }
+    return { canonical: group[0].trim(), key: phrase(group[0]), aliases: [...aliases] };
+  });
+  const anchors = new Map();
+  entries.forEach((entry,index) => {
+    for (const alias of entry.aliases) {
+      const head = alias.split(" ")[0];
+      if (!anchors.has(head)) anchors.set(head, new Set());
+      anchors.get(head).add(index);
+    }
+  });
+  const relevant = (query) => {
+    const segments = typeof query === "string" ? query.split(/[.!?;\n]/u).map(words) : [];
+    const candidates = new Set();
+    const add = (head) => { for (const index of anchors.get(head) ?? []) candidates.add(index); };
+    for (const tokens of segments) for (const token of tokens) {
+      add(token);
+      for (const suffix of inflections) {
+        if (token.endsWith(suffix) && token.length-suffix.length>=5) add(token.slice(0,-suffix.length));
+      }
+    }
+    return [...candidates].sort((a,b)=>a-b).map((index)=>entries[index]).filter((entry) =>
+      entry.aliases.some((alias) => segments.some((tokens) => aliasInSentence(tokens, alias.split(" ")))));
+  };
+  return {
+    discoveryTerms(message) {
+      if (typeof message !== "string") return "";
+      const projected = message.replace(transportStamp, "");
+      if (/^\s*\//u.test(projected)) return "";
+      const paragraphs = projected.slice(0, 4000).split(/\r?\n\s*\r?\n/u);
+      if (paragraphs.length > 1 && jsonOnly(paragraphs.at(-1))) {
+        paragraphs[paragraphs.length - 1] = paragraphs.at(-1).replace(/^(?:for (?:the |an? )?[\p{L} -]{1,60} )?(?:return|respond|reply|output|responde|devuelve|antworte|réponds)\s+(?:only|apenas|solo|nur|uniquement)\s+(?:(?:a|an|in|em|en|mit|un|um)\s+)?json\b/iu, "");
+      }
+      const source = paragraphs.join(" ");
+      const task = phrase(source);
+      const terms = new Set();
+      let length = 0;
+      for (const { key } of relevant(source)) {
+        if (contains(task, key) || terms.has(key) || length + key.length > 256) continue;
+        terms.add(key);
+        length += key.length + 1;
+      }
+      return [...terms].join(" ");
+    },
+    expand(query) {
+      if (typeof query !== "string" || query.length > 256 || !/\s/u.test(query.trim()) || /^\s*\//u.test(query)) return query;
+      let result = query;
+      const included = new Set();
+      for (const entry of relevant(query)) {
+        if (included.has(entry.key) || contains(phrase(result), entry.key)) continue;
+        const next = `${result} ${entry.canonical}`;
+        if (next.length <= 256) { result = next; included.add(entry.key); }
+      }
+      return result;
+    },
+    rank(query, candidates) {
+      if (!Array.isArray(candidates)) return candidates;
+      const entries = relevant(query);
+      if (!entries.length) return candidates.slice();
+      const exact = typeof query === "string" ? query.trim().normalize("NFC").toLowerCase() : "";
+      return candidates.map((candidate, index) => {
+        const name = phrase(candidate?.name), description = phrase(candidate?.description);
+        const score = entries.reduce((sum, entry) => sum + entry.key.split(" ").length * (3 * Number(contains(name, entry.key)) + Number(contains(description, entry.key))), 0);
+        const isExact = typeof candidate?.name === "string" && candidate.name.trim().normalize("NFC").toLowerCase() === exact;
+        return { candidate, index, score, isExact };
+      }).sort((a, b) => Number(b.isExact) - Number(a.isExact) || b.score - a.score || a.index - b.index).map((item) => item.candidate);
+    },
+  };
 }

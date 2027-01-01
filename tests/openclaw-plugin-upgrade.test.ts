@@ -11,7 +11,7 @@ import { bloodPluginSafe } from '../src/gateway/blood.js';
 import { fakeOpenclawSource } from './fixtures/fake-openclaw.js';
 import { startDaemon } from './fixtures/gateway.js';
 
-const files = ['LICENSE', 'README.md', 'hint.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
+const files = ['LICENSE', 'README.md', 'hint.js', 'concepts.js', 'literal-compositional.js', 'literal-portuguese.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
 type Env = { base: string; gateway: string; state: string; vault: string; bin: string; plugin: string; receipt: string; token: string };
 
 async function withEnv(run: (env: Env) => Promise<void>) {
@@ -249,6 +249,34 @@ test('updates a previous six-file install to include the standalone licence and 
     const rollback = command(env, 'plugin-rollback', ['--apply']);
     assert.equal(rollback.body.reason, 'plugin_rolled_back', rollback.stdout);
     await assert.rejects(fs.stat(path.join(env.plugin, 'LICENSE')), { code: 'ENOENT' });
+    assert.deepEqual(await snapshot(env), before);
+  });
+});
+
+test('beta.8 seven-file plugin gains new modules and rollback restores its exact contents', async () => {
+  await withEnv(async (env) => {
+    assert.equal(install(env).exit, 0);
+    const added = ['concepts.js', 'literal-compositional.js', 'literal-portuguese.js'];
+    for (const name of added) await fs.unlink(path.join(env.plugin, name));
+    const pkg = path.join(env.plugin, 'package.json');
+    const previousPackage = await readJson(pkg);
+    previousPackage.version = '0.1.0-beta.8';
+    await fs.writeFile(pkg, `${JSON.stringify(previousPackage, null, 2)}\n`);
+    const previous = await Promise.all(files.filter((name) => !added.includes(name)).map(async (name) => ({ name, bytes: await fs.readFile(path.join(env.plugin, name)) })));
+    const receipt = await readJson(env.receipt);
+    receipt.plugin_sha256 = hashPluginFiles(previous);
+    await fs.writeFile(env.receipt, JSON.stringify(receipt));
+    const before = await snapshot(env);
+
+    const update = command(env, 'plugin-update', ['--apply']);
+    assert.equal(update.body.reason, 'plugin_updated', update.stdout);
+    assert.deepEqual(await pluginBytes(env), await Promise.all(files.map(async (name) => ({ name, bytes: await fs.readFile(path.join('integrations/openclaw', name)) }))));
+    assert.deepEqual(await snapshot(env), before);
+
+    const rollback = command(env, 'plugin-rollback', ['--apply']);
+    assert.equal(rollback.body.reason, 'plugin_rolled_back', rollback.stdout);
+    for (const name of added) await assert.rejects(fs.lstat(path.join(env.plugin, name)), { code: 'ENOENT' });
+    for (const file of previous) assert.deepEqual(await fs.readFile(path.join(env.plugin, file.name)), file.bytes);
     assert.deepEqual(await snapshot(env), before);
   });
 });

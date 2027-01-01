@@ -53,9 +53,17 @@ priv fn deliver_vote(mut state:State,root:str,move job:Ticket,move vote:Vote,pin
         measured(mut state.journal,r,"preload","unavailable",job.meter,-1,bit(vote.cached),-1,false,false)
         return not_available(r,"skill_changed")
     }
-    let s=state.snapshots[n].data.skills[idx]
-    let evidence=comb.vault.revision_evidence(s)
-    if !comb.vault.still_current(r.h.vault,s) || vote.local && !still_approved(root,state.snapshots[n],job,evidence) {
+    let current=idx
+    let evidence=comb.vault.revision_evidence(state.snapshots[n].data.skills[current])
+    let adapting=state.config.adapt && r.h.host=="openclaw" && get(r.params,"delivery_profile")!=""
+    if adapting && evidence.status!="complete" {
+        let _=ensure_snapshot(mut state,root,job,true)
+        let .Some(updated)=selected_index(state.snapshots[n],job,vote.name) else {return not_available(r,"skill_changed")}
+        current=updated
+        evidence=comb.vault.revision_evidence(state.snapshots[n].data.skills[current])
+    }
+    let s=state.snapshots[n].data.skills[current]
+    if adapting && evidence.status!="complete" || !comb.vault.still_current(r.h.vault,s) || vote.local && !still_approved(root,state.snapshots[n],job,evidence) {
         measured(mut state.journal,r,"preload","unavailable",job.meter,-1,bit(vote.cached),-1,false,false)
         return not_available(r,"skill_changed")
     }
@@ -86,7 +94,7 @@ priv fn deliver_vote(mut state:State,root:str,move job:Ticket,move vote:Vote,pin
             state.journal.pending[r.slot.to_u64()].push(receipt_for(r,s,"preload",c,evidence))
         }
     }
-    preload_success(job,vote,s,text,ack)
+    preload_success(job,vote,s,text,ack,state.snapshots[n].extra[current].procedure)
 }
 priv fn begin_hint(mut state:State,root:str,r:Request) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
     let n=slot(mut state,r.h.vault)
@@ -94,6 +102,13 @@ priv fn begin_hint(mut state:State,root:str,r:Request) -> Reply needs {Local,Htt
     if !authorized(root,r.h,r.access) {return deny(401,"token_required")}
     let input=parse_input(r)
     if input.message=="" {return invalid(r.id,"message_required")}
+    if state.config.rosetta {
+        let content=comb.rank.transport_task(r.h.host,input.message) ?? input.message.clone()
+        input.discovery=comb.rank.discovery_task(content) ?? content
+    } else {
+        input.discovery=input.message.clone()
+        input.rosetta_terms=""
+    }
     if shortcut_hint(r,state.snapshots[n],input) is .Some(reply) {
         if get(js(decode(reply.text),"result"),"why")=="shortcut" {
             measured(mut state.journal,r,"shortcut","selected",Meter {},-1,0,-1,false,false)
@@ -105,7 +120,7 @@ priv fn begin_hint(mut state:State,root:str,r:Request) -> Reply needs {Local,Htt
     let ids=visible_for_hint(state.snapshots[n],r,rosetta && r.h.host=="hermes" && input.mode=="only")
     let menu=offers(state.snapshots[n],ids,rosetta)
     let generation=candidates_generation(state.snapshots[n],ids)
-    let ranked:Vec<comb.rank.Discovery>=if rosetta && input.started {native_rank(mut state.snapshots[n],menu,input.message)} else {[]}
+    let ranked:Vec<comb.rank.Discovery>=if rosetta && input.started {native_rank(mut state.snapshots[n],menu,discovery_query(input))} else {[]}
     let start=Local.mono()
     let config=if preloaded_by(r,input,rosetta) {provider(root,"preload")} else {Provider {}}
     let fast=rosetta && state.config.fast && config.progressive
@@ -116,7 +131,7 @@ priv fn begin_hint(mut state:State,root:str,r:Request) -> Reply needs {Local,Htt
         if job.input.mode=="only" {return not_available(r,"preload_not_configured")}
         return fallback(mut state,root,move job)
     }
-    let math=job.fast && (comb.rank.arithmetic_only(job.input.message) ?? false)
+    let math=job.fast && (comb.rank.arithmetic_only(job.input.discovery) ?? false)
     let approval=if math {Option<Vote>.None} else {approved_vote(root,state.snapshots[n],mut job)}
     let ids_for_model:Vec<u64>=[]
     if !math && approval.is_none() {

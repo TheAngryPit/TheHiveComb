@@ -16,7 +16,7 @@ try {
   assert.ok(Number(version.stdout.slice(1).split('.')[0]) >= 26, 'Node 26 or newer required');
   assert.ok(process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--live'), 'expected no arguments or --live');
   run('frozen-panels-and-bounded-verification', ['--test', 'bench/evolution/continuity.test.mjs', 'bench/evolution/evidence.test.mjs', 'bench/evolution/openclaw-live.test.mjs']);
-  const discoveryTests = ['dist/tests/openclaw-plugin.test.js', 'dist/tests/openclaw-discovery.test.js', 'dist/tests/unicode-search.test.js'];
+  const discoveryTests = ['integrations/openclaw/guidance.test.js', 'integrations/openclaw/adaptive.test.js', 'bench/rosetta/tiny.test.mjs', 'dist/tests/openclaw-plugin.test.js', 'dist/tests/openclaw-discovery.test.js', 'dist/tests/unicode-search.test.js'];
   for (const file of ['bench/outcomes/paired.mjs', 'bench/outcomes/codex-v1-usage.jsonl', 'bench/evolution/preroll.mjs', ...discoveryTests]) assert.ok(existsSync(file), `missing ${file}`);
   for (const arm of ['native', 'limited']) {
     const result = run(`paired-${arm}`, ['bench/outcomes/paired.mjs', 'bench/outcomes/codex-v1-usage.jsonl', arm, 'compact']);

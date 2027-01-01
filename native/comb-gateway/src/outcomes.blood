@@ -1,0 +1,144 @@
+namespace comb
+
+@derive(std.Json)
+priv struct OutcomeTrial {
+    model:str
+    reference:bool
+    case_id:str
+    check_id:str
+    revision:str
+    harness:str
+    config:str
+    with_run:str
+    without_run:str
+    with_outcome:str
+    without_outcome:str
+    outcome_verified:bool
+    delivery_verified:bool
+    use_verified:bool
+}
+
+@derive(std.Json)
+priv struct OutcomeEvidence {
+    case_id:str
+    check_id:str
+    revision:str
+    harness:str
+    config:str
+    trials:Vec<OutcomeTrial>
+}
+
+@derive(std.Json)
+priv struct OutcomeAssessment {
+    status:str
+    reason:str
+}
+
+priv fn outcome_assess(e:OutcomeEvidence) -> OutcomeAssessment {
+    let unknown=OutcomeAssessment {status:"inconclusive",reason:"insufficient_verified_evidence"}
+    if e.case_id=="" || e.check_id=="" || e.revision=="" || e.harness=="" || e.config=="" {return unknown}
+    let target:Option<OutcomeTrial>=.None
+    let refs:Vec<OutcomeTrial>=[]
+    let models:Vec<str>=[]
+    let runs:Vec<str>=[]
+    for t in e.trials {
+        if t.model=="" || models.contains(t.model) || t.case_id!=e.case_id || t.check_id!=e.check_id || t.revision!=e.revision || t.harness!=e.harness || t.config!=e.config {return unknown}
+        if t.with_run=="" || t.without_run=="" || t.with_run==t.without_run || runs.contains(t.with_run) || runs.contains(t.without_run) {return unknown}
+        if !t.outcome_verified || !t.delivery_verified || !t.use_verified {return unknown}
+        if (t.with_outcome!="pass" && t.with_outcome!="fail") || (t.without_outcome!="pass" && t.without_outcome!="fail") {return unknown}
+        models.push(t.model.clone())
+        runs.push(t.with_run.clone())
+        runs.push(t.without_run.clone())
+        if t.reference {refs.push(t.clone())} else {
+            if target.is_some() {return unknown}
+            target=.Some(t.clone())
+        }
+    }
+    if refs.len()<2 || target.is_none() {return unknown}
+    let .Some(subject)=target else {return unknown}
+    let all_pass=true
+    let all_fail_and_baseline_pass=true
+    for t in refs {
+        if t.with_outcome!="pass" {all_pass=false}
+        if t.with_outcome!="fail" || t.without_outcome!="pass" {all_fail_and_baseline_pass=false}
+    }
+    if all_fail_and_baseline_pass {return OutcomeAssessment {status:"review_skill",reason:"references_failed_with_skill_and_passed_without"}}
+    if all_pass && subject.with_outcome=="fail" {return OutcomeAssessment {status:"review_model_adaptation",reason:"reference_models_passed"}}
+    if all_pass && subject.with_outcome=="pass" {return OutcomeAssessment {status:"no_issue_observed",reason:"all_passed"}}
+    unknown
+}
+
+priv fn outcome_cli() -> u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
+    let raw=std.sys.Stdio.read_all_bytes(1048576)?
+    let text=raw.to_str() catch {std.Malformed {..} => return 2}
+    let input=std.json.decode<OutcomeEvidence>(text) catch {std.json.Bad {..} => return 2}
+    let output=std.json.encode(outcome_assess(input))
+    std.sys.Stdio.write_out(output)?
+    std.sys.Stdio.write_out("\n")?
+    0
+}
+
+priv fn example_trial(model:str,reference:bool) -> OutcomeTrial {
+    OutcomeTrial {model:model.clone(),reference,case_id:"case",check_id:"check",revision:"rev",harness:"host",config:"same",with_run:"${model}-with",without_run:"${model}-without",with_outcome:"pass",without_outcome:"fail",outcome_verified:true,delivery_verified:true,use_verified:true}
+}
+
+test "model adaptation requires complete matched and independent evidence" {
+    let a=example_trial("teacher-a",true)
+    let b=example_trial("teacher-b",true)
+    let target=example_trial("small",false)
+    target.with_outcome="fail"
+    let e=OutcomeEvidence {case_id:"case",check_id:"check",revision:"rev",harness:"host",config:"same",trials:[a,b,target]}
+    assert outcome_assess(e).status=="review_model_adaptation"
+    e.trials[0].revision="different"
+    assert outcome_assess(e).status=="inconclusive"
+    e.trials[0].revision="rev"
+    e.trials[0].harness="other"
+    assert outcome_assess(e).status=="inconclusive"
+    e.trials[0].harness="host"
+    e.trials[1].model="teacher-a"
+    assert outcome_assess(e).status=="inconclusive"
+    e.trials[1].model="teacher-b"
+    e.trials[2].use_verified=false
+    assert outcome_assess(e).status=="inconclusive"
+    e.trials[2].use_verified=true
+    e.trials[2].with_run=e.trials[1].with_run.clone()
+    assert outcome_assess(e).status=="inconclusive"
+}
+
+test "reviewing a skill requires failing reference outcomes and passing baselines" {
+    let a=example_trial("teacher-a",true)
+    let b=example_trial("teacher-b",true)
+    let target=example_trial("small",false)
+    a.with_outcome="fail"
+    b.with_outcome="fail"
+    target.with_outcome="fail"
+    a.without_outcome="pass"
+    b.without_outcome="pass"
+    let e=OutcomeEvidence {case_id:"case",check_id:"check",revision:"rev",harness:"host",config:"same",trials:[a,b,target]}
+    assert outcome_assess(e).status=="review_skill"
+    e.trials[2].with_outcome="pass"
+    assert outcome_assess(e).status=="review_skill"
+    e.trials[2].with_outcome="fail"
+    e.trials[1].without_outcome="fail"
+    assert outcome_assess(e).status=="inconclusive"
+    e.trials[1].without_outcome="pass"
+    e.trials[0].outcome_verified=false
+    assert outcome_assess(e).status=="inconclusive"
+    e.trials[0].outcome_verified=true
+    e.trials[0].with_outcome="unknown"
+    assert outcome_assess(e).status=="inconclusive"
+}
+
+test "unverified use cannot create either improvement recommendation" {
+    verify.property(seed: 7312, trials: 100) { mut t =>
+        let a=example_trial("teacher-a",true)
+        let b=example_trial("teacher-b",true)
+        let target=example_trial("small",false)
+        target.with_outcome="fail"
+        if t.draw<bool>() {a.with_outcome="fail"; a.without_outcome="pass"}
+        if t.draw<bool>() {b.with_outcome="fail"; b.without_outcome="pass"}
+        target.use_verified=false
+        let e=OutcomeEvidence {case_id:"case",check_id:"check",revision:"rev",harness:"host",config:"same",trials:[a,b,target]}
+        outcome_assess(e).status=="inconclusive"
+    }
+}

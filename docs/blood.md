@@ -23,7 +23,7 @@ Use the printed loopback URL and that host's token in a disposable client. See t
 
 ## Switch and reverse
 
-Keep the previous package intact. Stop its foreground process before switching. Use the same gateway directory, enrollment and port. Start the new package with the serve command above. Check a permitted load and a revoked token. If it fails, stop the candidate and run the previous package's serve command without the engine flag. Leave the gateway directory in place to preserve newer usage and revocations. Follow [the plugin rollback steps](upgrade.md) separately if you updated OpenClaw. To keep beta.8 and use Node, add `--engine node` to the serve command. Use `--engine blood` only to require Blood and refuse an incompatible setup.
+Keep the previous package intact. Stop its foreground process before switching. Use the same gateway directory, enrollment and port. Start the new package with the serve command above. Check a permitted load and a revoked token. If it fails, stop the candidate and run the previous package's serve command without the engine flag. Leave the gateway directory in place to preserve newer usage and revocations. Follow [the plugin rollback steps](upgrade.md) separately if you updated OpenClaw. To keep the current release and use Node, add `--engine node` to the serve command. Use `--engine blood` only to require Blood and refuse an incompatible setup.
 
 ## Limits
 

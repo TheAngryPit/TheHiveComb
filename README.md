@@ -1,5 +1,7 @@
 ![TheHiveComb — Public beta](docs/brand/banner.png)
 
+<img align="right" src="docs/brand/bloody-beta.png" width="125" alt="TheHiveComb Bloody Beta">
+
 # TheHiveComb
 
 [![CI](https://img.shields.io/github/actions/workflow/status/TheAngryPit/TheHiveComb/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/TheAngryPit/TheHiveComb/actions/workflows/ci.yml) [![License](https://img.shields.io/github/license/TheAngryPit/TheHiveComb?style=flat-square)](LICENSE)
@@ -25,7 +27,7 @@ brew install theangrypit/tap/thehivecomb
 thehivecomb --version
 ```
 
-Look for `0.1.0-beta.8`. You can also [verify a signed download](docs/upgrade.md#verify-a-signed-archive) from [GitHub Releases](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.8) or [build from source](docs/install.md#1-get-the-code-and-build). **Already installed?** [Upgrade or roll back](docs/upgrade.md) with your existing vault and history. Check that the matching plugin is available before updating a ClawHub installation.
+Look for `0.1.0-beta.9`. You can also [verify a signed download](docs/upgrade.md#verify-a-signed-archive) from [GitHub Releases](https://github.com/TheAngryPit/TheHiveComb/releases/tag/v0.1.0-beta.9) or [build from source](docs/install.md#1-get-the-code-and-build). **Already installed?** [Upgrade or roll back](docs/upgrade.md) with your existing vault and history. Check that the matching plugin is available before updating a ClawHub installation.
 
 On macOS, [enter the installed directory](docs/install.md#use-a-prebuilt-gateway) before following commands that start with `./bin/`. Installing the gateway leaves your agents alone. Connect **one host** to a sample vault first. Use trusted skills and non-sensitive data. [Check what can reach a model provider](#privacy-and-optional-costs).
 
@@ -40,7 +42,7 @@ Asking an agent to set it up? Give it the [installation guide for agents](docs/i
 
 > Set up TheHiveComb for Hermes in a fresh test profile with the sample vault. Leave automatic suggestions off. Show me what loaded and how to undo setup.
 
-[Rosetta](docs/rosetta.md) adds optional discovery across English, Portuguese and German. Its vocabulary is limited. The separate Hermes pre-roll trial requires one exact, preapproved test message and a skill Hermes can already see.
+[Rosetta](docs/rosetta.md) adds optional discovery across English, Portuguese and German. Its vocabulary is limited. Experimental model-specific guidance in OpenClaw must be enabled explicitly. The separate Hermes pre-roll trial requires one exact, preapproved test message and a skill Hermes can already see.
 
 ## Try it in a real conversation
 
@@ -57,6 +59,8 @@ Asking an agent to set it up? Give it the [installation guide for agents](docs/i
 In **beta.3**, we ran 540 read-only OpenClaw sessions with a library of 227 skills. Of the 73 requests with a shared target, Comb with Jev delivered the expected skill in 64 by the end of the turn. It took longer to finish a turn and used **11.4% more uncached Luna tokens** than native OpenClaw. We measured delivery only. The five-second cutoff was chosen after the run. The Executor result is specific to our bridge. These figures describe that OpenClaw run only. We have no equivalent beta.7 Hermes result.
 
 [How we scored the 540 sessions](docs/eval/openclaw-227/README.md) · [Anonymized CSV](docs/eval/openclaw-227/trials.csv) · [Check the numbers](docs/eval/openclaw-227/check.mjs)
+
+An experimental multilingual development run examined 296 synthetic requests per model, including follow-ups and neutral requests. It identified the intended procedure in all 600 procedure cases and produced 880 correct responses out of 888 requests. The run used a specialized test setup and simulated actions. It did not compare against native discovery in the same run and does not establish performance for this release. [Methods and limits](docs/releases/beta.9.md#development-evidence).
 
 ## Privacy and optional costs
 

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export const pluginFiles = ["package.json", "openclaw.plugin.json", "index.js", "hint.js", "README.md", "LICENSE", "skills/skill-vault/SKILL.md"];
+export const pluginFiles = ["package.json", "openclaw.plugin.json", "index.js", "hint.js", "concepts.js", "literal-compositional.js", "literal-portuguese.js", "README.md", "LICENSE", "skills/skill-vault/SKILL.md"];
 
 export function installConsumer(source, work) {
   const consumer = path.join(work, "consumer project");

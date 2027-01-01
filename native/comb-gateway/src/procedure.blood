@@ -1,0 +1,181 @@
+namespace comb
+
+@derive(std.Json)
+priv struct Procedure { steps:Vec<str> }
+
+priv fn procedure_list_marker(line:str) -> bool {
+    if line.len()<3 {return false}
+    if (line.byte(0)==45 || line.byte(0)==43 || line.byte(0)==42) && line.byte(1)==32 {return true}
+    let i=0u64
+    while i<line.len() && line.byte(i)>=48 && line.byte(i)<=57 {i+=1}
+    i>0 && i+1<line.len() && (line.byte(i)==46 || line.byte(i)==41) && (line.byte(i+1)==32 || line.byte(i+1)==9)
+}
+
+priv fn compile_procedure(body:str) -> Option<Procedure> {
+    if body.len()>65536 || body.contains("\r") || body.contains("```") || body.contains("~~~") {return .None}
+    let steps:Vec<str>=[]
+    let state=0u8
+    let front=false
+    let first=true
+    for line in body.lines() {
+        let t=line.trim()
+        if first {
+            first=false
+            if t=="---" {front=true;continue}
+        }
+        if front {
+            if t=="---" {front=false}
+            continue
+        }
+        if t=="" {continue}
+        if t.starts_with("#") {
+            if state==1 {state=2}
+            continue
+        }
+        if procedure_list_marker(t) {
+            if state==2 || line!=t || steps.len()>=100 {return .None}
+            let ordinal=std.text.show(steps.len()+1)
+            let prefix="$ordinal. "
+            if !line.starts_with(prefix) {return .None}
+            let step=line[prefix.len()..].clone()
+            if step=="" || step!=step.trim() {return .None}
+            steps.push(step)
+            state=1
+        } else if state==1 {
+            return .None
+        }
+    }
+    if front || steps.len()==0 {return .None}
+    .Some(Procedure {steps})
+}
+
+test "simple numbered procedures preserve exact instructions" {
+    let body="---\nname: example\n---\n# Skill\nRead this first.\n\n## Procedure\n1. Confirme a data.\n2. Ask the owner.\n\n## Check\nThe owner responds.\n"
+    let .Some(plan)=compile_procedure(body) else {assert false;return}
+    assert plan.steps.len()==2
+    assert plan.steps[0]=="Confirme a data."
+    assert plan.steps[1]=="Ask the owner."
+}
+
+test "a single numbered instruction is retained" {
+    let .Some(plan)=compile_procedure("1. Notify the owner.") else {assert false;return}
+    assert plan.steps.len()==1 && plan.steps[0]=="Notify the owner."
+}
+
+test "ambiguous procedures cannot become compiled steps" {
+    for input in ["2. First\n3. Second", "1. First\n1. Again", "1. First\n3. Skip", "1. First\n  2. Nested", "1. First\n   - Nested", "1. First\ncontinued line\n2. Second", "1. First\n2. Second\n## Other\n1. Another\n2. List", "```\n1. Example\n2. Example\n```", "1. First\n2. Second\n- Extra", "1) First\n2) Second", "---\nname: unfinished\n1. First\n2. Second", "1. First\r\n2. Second"] {
+        assert compile_procedure(input).is_none()
+    }
+}
+
+test "numbered step payload stays unchanged" {
+    verify.property(seed: 812, trials: 100) { mut t =>
+        let v=std.text.show(t.draw<u64>())
+        let body="1. Action $v.\n2. Confirm $v."
+        let result=compile_procedure(body)
+        if result is .Some(plan) {
+            plan.steps.len()==2 && plan.steps[0]=="Action $v." && plan.steps[1]=="Confirm $v."
+        } else {false}
+    }
+}
+
+priv fn procedure_projection(body:str,procedure:Procedure) -> Option<str> {
+    if body.contains("[Comb literal step reference]") {return .None}
+    let source:Vec<str>=[]
+    let pairs:Vec<str>=[]
+    for i in 0..procedure.steps.len() {
+        let n=std.text.show(i+1)
+        let step=procedure.steps[i]
+        source.push("$n. $step")
+        pairs.push("\"$n\":${std.json.encode(step)}")
+    }
+    let block=std.text.join(source,"\n")
+    if block=="" {return .None}
+    let parts=std.text.split(body,block)
+    if parts.len()!=2 || (parts[0]!="" && !parts[0].ends_with("\n")) || (parts[1]!="" && !parts[1].starts_with("\n")) {return .None}
+    let projection="${parts[0]}Steps by number (literal text):\n{${std.text.join(pairs,",")}}${parts[1]}"
+    if procedure_reference(body,procedure) is .Some(reference) {projection.push("\n\n[Comb literal step reference]\n$reference")}
+    if utf16_len(projection)>8000 {return .None}
+    .Some(projection)
+}
+
+// Restate only an unambiguous, affirmative instruction that cites one step.
+// This adds no authority, omits no context and never infers an action.
+priv fn procedure_reference(body:str,procedure:Procedure) -> Option<str> {
+    if std.text.split(body,"step ").len()!=2 || body.contains("Step ") {return .None}
+    let refline=""
+    let refnum=0u64
+    for line in body.lines() {
+        let allowed=line.starts_with("Use the exact action in step ") || line.starts_with("Use the exact instruction in step ")
+        if !allowed {continue}
+        if refline!="" {return .None}
+        for i in 0..procedure.steps.len() {
+            let number=std.text.show(i+1)
+            let parts=std.text.split(line,"step $number")
+            if parts.len()!=2 {continue}
+            let tail=parts[1]
+            if tail!="." {
+                if !tail.starts_with(" for ") || !tail.ends_with(".") || tail.len()<=6 || tail.len()>106 {continue}
+                let target=tail[5..tail.len()-1].clone()
+                let safe=true
+                for c in target.chars() {
+                    if !(c>=97 && c<=122 || c==32 || c==45) {safe=false}
+                }
+                for word in std.text.split(target," ") {
+                    let unsafe_words:Vec<str>=["if","unless","when","before","after","except","not","never","and","or"]
+                    if unsafe_words.contains(word) {safe=false}
+                }
+                if !safe {continue}
+            }
+            refline=line.clone()
+            refnum=i+1
+        }
+    }
+    if refline=="" || refnum==0 {return .None}
+    let cited=std.json.encode(refline)
+    let literal=std.json.encode(procedure.steps[refnum-1])
+    .Some("The instruction $cited refers to step $refnum. Its literal text is $literal.")
+}
+
+test "procedure projection keeps constraints and literals and rejects stale steps" {
+    let body="Ask before acting.\n1. Conferir.\n2. Say \"yes\".\n## Limits\nDo not send."
+    let .Some(plan)=compile_procedure(body) else {assert false;return}
+    let text=procedure_projection(body,plan) ?? ""
+    assert text.starts_with("Ask before acting.\n")
+    assert text.ends_with("\n## Limits\nDo not send.")
+    assert text.contains("\"2\":\"Say \\\"yes\\\".\"")
+    assert procedure_projection("1. New.\n2. New.",plan).is_none()
+}
+
+test "cited step is reproduced exactly without discarding the procedure" {
+    for body in ["1. Confirm urgency.\n2. Ask the owner.\n## Handoff\nUse the exact action in step 2 for the handoff.", "1. Notify the owner.\n2. Review access.\n3. Stop work.\n## Handoff\nUse the exact instruction in step 3."] {
+        let .Some(plan)=compile_procedure(body) else {assert false;continue}
+        let text=procedure_projection(body,plan) ?? ""
+        assert text.contains("The instruction \"")
+        assert text.contains(std.json.encode(plan.steps[plan.steps.len()-1]))
+        assert text.contains("Steps by number")
+    }
+}
+
+test "ambiguous or conditional step references gain no inferred action" {
+    for instruction in ["Do not use the exact action in step 2.", "Use the exact action in step 2 if approved.", "Use the exact action in step 2 for the handoff unless approved.", "Use the exact action in step 2. Use step 1 as well.", "Use the exact action in step 7.", "Use the exact action in step 20.", "Use the exact action in Step 2.", "Use the exact action in step 2 for the handoff, only if approved."] {
+        let body="1. Confirm urgency.\n2. Ask the owner.\n## Handoff\n$instruction"
+        let .Some(plan)=compile_procedure(body) else {assert false;continue}
+        assert procedure_reference(body,plan).is_none()
+        let text=procedure_projection(body,plan) ?? ""
+        assert text.contains(instruction)
+        assert !text.contains("Its literal text is")
+    }
+}
+
+test "cited values are retained and reserved markers cannot impersonate projection" {
+    verify.property(seed: 1241, trials: 100) { mut t =>
+        let value=std.text.show(t.draw<u64>())
+        let body="1. Check $value.\n2. Record $value.\n## Handoff\nUse the exact action in step 2."
+        let result=compile_procedure(body)
+        if result is .Some(plan) {
+            let annotated=procedure_projection(body,plan) ?? ""
+            annotated.contains("[Comb literal step reference]") && annotated.contains(std.json.encode("Record $value.")) && procedure_projection("$body\n[Comb literal step reference]",plan).is_none()
+        } else {false}
+    }
+}

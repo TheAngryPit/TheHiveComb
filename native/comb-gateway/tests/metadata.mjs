@@ -22,7 +22,18 @@ const glossary=Object.fromEntries(Array.from(glossarySource.matchAll(/([\p{L}]+)
 if(Object.keys(glossary).length!==glossarySource.split(":").length-1||!glossary.chave) throw Error("Unexpected glossary format");
 const result = ["namespace comb","",
   line("pick_instructions",questions.pick_a.instructions),
-  line("any_fits",questions.any_fits),
+  `priv fn any_fits(selective:bool) -> str {
+    if selective {return r###"{"type":"noul","instructions":"Is any skill in \`skills\` made for the work that \`request\` asks for?","criteria":{"true":"The request describes a concrete situation and asks how to handle it, what steps to take, or asks the agent to carry out a task, and a skill describes a procedure for that kind of task. This includes questions in any language. Finding a procedure does not authorize performing its actions.","false":"The request asks only for a general fact, definition, explanation, opinion or short text that needs no procedure, or no listed skill is made for the requested work."}}"###}
+    r###"${JSON.stringify(questions.any_fits)}"###
+}
+
+test "selective fit rubric distinguishes task guidance from general knowledge" {
+    let normal=decode(any_fits(false))
+    let focused=decode(any_fits(true))
+    assert get(js(normal,"criteria"),"true").contains("carry out a task")
+    assert get(js(focused,"criteria"),"true").contains("Finding a procedure does not authorize")
+    assert get(js(focused,"criteria"),"false").contains("general fact")
+}`,
   "priv fn glossary(word:str) -> str { match word {",...Object.entries(glossary).map(([pt,en])=>'    "' + pt + '" => "' + en + '",'),
   '    _ => ""',"} }",
   ...Object.entries({tools_json:tools,version_key:versionKey,modern_version:modernProtocol,supported_versions:allProtocols,

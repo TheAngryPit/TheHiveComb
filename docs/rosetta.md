@@ -4,7 +4,7 @@ A user can ask for a procedure in a different language from the one its author u
 
 ## Trial in an isolated gateway
 
-Set `THEHIVECOMB_ROSETTA=1` for the gateway process and its index command. The default stays off. Rust indexes names, descriptions, headings and usage sections in the first 8 KiB of each skill, with limited offline vocabulary for Portuguese, English and German. It rebuilds the in-memory index on demand after a vault revision or term change. Only skills visible to the caller and eligible for automatic use contribute to matching. Explicit loads still check the original scope.
+Set `THEHIVECOMB_ROSETTA=1` for the gateway process and its index command. The default stays off. The gateway indexes names, descriptions, headings and usage sections in the first 8 KiB of each skill, with limited offline vocabulary for Portuguese, English and German. It rebuilds the in-memory index on demand after a vault revision or term change. Only skills visible to the caller and eligible for automatic use contribute to matching. Explicit loads still check the original scope.
 
 For broader vocabulary use the existing indexing command. First review the preview for a trusted vault. This example uses the existing Claude CLI provider. Applying it can incur provider charges and sends eligible skill names and short descriptions. Search itself makes no translation request.
 
@@ -21,7 +21,7 @@ English, European Portuguese and German are the default targets. To experiment w
 
 The vault can hold more skills than the client can describe in a prompt. Listing a name, sending its description, returning the procedure and applying each required step are different events. Verify them separately. An activation receipt alone cannot establish that the answer was correct.
 
-The OpenClaw plugin and MCP clients share the gateway’s Rust search index. Progressive preload gives up to three in-scope matches more description space. For libraries over 200 entries, enable the shortlist option as well. An eligible multilingual candidate can then reach Jev even if English keywords miss. Generated phrases never become instructions or grant access.
+The OpenClaw plugin and MCP clients share the gateway’s search index. Progressive preload gives up to three in-scope matches more description space. For libraries over 200 entries, enable the shortlist option as well. An eligible multilingual candidate can then reach Jev even if English keywords miss. Generated phrases never become instructions or grant access.
 
 Set `THEHIVECOMB_ROSETTA_FAST=1` **only in an isolated pilot** to test a shorter list before the Jev request. It also requires Rosetta and progressive preload. With shortlist enabled, strong evidence can reduce the list. Weak evidence widens it. A tie at the boundary stays together. The multilingual extension declines a group beyond the 64-entry safety bound or a combined list above the provider limit. Jev still applies both existing confidence thresholds. A complete, definitive rejection can avoid a second selection pass. A partial shortlist is insufficient for this shortcut. Standalone arithmetic can skip selection. Arithmetic embedded in another task still goes through discovery.
 
@@ -56,7 +56,7 @@ cp "$BUNDLE/integrations/hermes/__init__.py" "$BUNDLE/integrations/hermes/plugin
 "$HERMES_BIN" plugins show thehivecomb
 ```
 
-Check for an enabled `thehivecomb` at version `0.1.0-beta.7`. Stop on any error. The adapter needs a private file containing just the trial’s MCP token. Create it inside this temporary profile without printing it or evaluating the environment file.
+Check for an enabled `thehivecomb` at version `0.1.0-beta.9`. Stop on any error. The adapter needs a private file containing just the trial’s MCP token. Create it inside this temporary profile without printing it or evaluating the environment file.
 
 ```sh
 export THEHIVECOMB_TOKEN_FILE="$HERMES_HOME/comb-trial.token"

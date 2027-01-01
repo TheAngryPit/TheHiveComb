@@ -81,6 +81,9 @@ priv fn listen_port(raw:str) -> i32 {
     port
 }
 pub fn main() -> u8 needs {std.sys.Env,std.sys.Stdio} fails {std.sys.IoError} {
+    if arg(0)=="v2" && arg(1)=="recovery" && (arg(2)=="learn" || arg(2)=="decide") && arg(3)=="" {return recovery_cli(arg(2))?}
+    if arg(0)=="v2" && arg(1)=="delivery" && arg(2)=="json" && arg(3)=="" {return json_response_cli()?}
+    if arg(0)=="v2" && arg(1)=="outcomes" && arg(2)=="assess" && arg(3)=="" {return outcome_cli()?}
     if arg(0)!="v2" || arg(1)!="gateway" || arg(2)!="serve" {return 2}
     let dir=""
     let port=0i32

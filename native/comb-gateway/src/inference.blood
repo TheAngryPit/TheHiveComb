@@ -36,11 +36,11 @@ priv fn fallback(mut state:State,root:str,move job:Ticket) -> Reply needs {Local
         let .Some(k)=snap.by_handle.get_cloned_str(item.handle) else {return not_available(job.r,"skill_changed")}
         let s=snap.data.skills[k]
         if s.name!=item.name || !allowed(snap,job.r.access,k) {return not_available(job.r,"skill_changed")}
-        choices.push(comb.hint.Skill {name:s.name.clone(),description:comb.vault.name_limit(item.description,280),full:item.description.clone(),excerpt:excerpt(s.body,700)})
+        choices.push(comb.hint.Skill {name:s.name.clone(),description:comb.vault.name_limit(item.description,280),full:item.description.clone(),excerpt:""})
     }
     let input=job.input
     let host=job.r.h.host
-    let session=comb.hint.start(host,input.message,input.previous,choices,input.hinted,input.loaded,config.predict_model!="")
+    let session=comb.hint.start(host,input.discovery,input.previous,choices,input.hinted,input.loaded,config.predict_model!="")
     let weak=job.ranked.len()==0 || job.ranked[0].hits<2 || job.ranked[0].rare_hits==0
     comb.hint.configure(mut session,config.model,config.predict_model)
     comb.hint.configure_batch(mut session,job.selective,job.gates_first || (host=="openclaw" && input.mode=="skip" && weak))

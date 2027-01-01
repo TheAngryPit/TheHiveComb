@@ -85,7 +85,7 @@ priv fn rerank(s:Session)->str {
  while i<s.order.len() && i<5 {
   let skill=if s.order[i].known {lookup(s.skills,s.order[i].name)} else {Skill {name:"undefined",description:"",full:"",excerpt:""}}
   let full=skill.full.clone()
-  let detail=if full=="" {skill.excerpt.clone()} else if skill.excerpt=="" {full.clone()} else {std.text.join([full.clone(),skill.excerpt.clone()]," — ")}
+  let detail=if full=="" {skill.description.clone()} else {full.clone()}
   let key=label(skill.name)
   let entry="${q(key)}:${q(detail)}"
   if positions.get_cloned_str(key) is .Some(pos) {options[pos]=move entry}
