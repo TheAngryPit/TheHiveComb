@@ -157,6 +157,8 @@ test('init run a second time changes nothing and still proves the skill loads, a
   assert.match(again.stdout, /Claude Code\s+already connected/);
   assert.match(again.stdout, /Codex\s+already connected/);
   assert.match(again.stdout, /meeting-checklist/);
+  assert.match(String(first.privacy), /prompt.*local gateway.*TypeSafe.*skill/);
+  assert.ok(again.stdout.includes(String(first.privacy)));
   const third = report(init(machine).stdout);
   assert.equal(field(third, 'vault', 'root'), field(first, 'vault', 'root'));
   assert.equal(field(third, 'vault', 'created'), false);
@@ -177,6 +179,7 @@ test('a repeat dry run records no usage and never claims a live host connection'
   const preview = report(init(machine, ['--dry-run']).stdout);
   assert.equal(store.count(), activity, 'preview does not issue a load with the installed identity');
   assert.equal(field(preview, 'check', 'status'), 'skipped');
+  assert.equal(preview.privacy, undefined);
   assert.equal(field(preview, 'check', 'query'), 'meeting checklist');
   assert.deepEqual(await calls(), before);
   for (const host of ['claude', 'codex']) assert.equal(field(preview, 'hosts', host, 'status'), 'unverified');
