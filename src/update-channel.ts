@@ -1,15 +1,15 @@
-import { updatePlan } from './update.js';
+import { isReleaseVersion, updatePlan } from './update.js';
 
 export function compareVersions(left: string, right: string): number {
   function parts(version: string) {
-    const [base, tag = 'stable.0'] = version.split('-');
-    const [phase, n] = tag.split('.');
-    return [...base.split('.').map(BigInt), BigInt(['alpha', 'beta', 'rc', 'stable'].indexOf(phase)), BigInt(n)];
+    if (!isReleaseVersion(version)) throw new Error('invalid_release_version');
+    const [base, tag = 'stable'] = version.split('-');
+    const [phase, ...numbers] = tag.split('.');
+    return [...base!.split('.').map(BigInt), BigInt(['alpha', 'beta', 'rc', 'stable'].indexOf(phase!)), ...numbers.map(BigInt)];
   }
-  const a = parts(left),
-    b = parts(right);
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
-  return 0;
+  const a = parts(left), b = parts(right);
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1;
+  return Math.sign(a.length - b.length);
 }
 
 function record(x: unknown): x is Record<string, unknown> {
@@ -28,7 +28,7 @@ export function chooseRelease(
   for (const row of rows) {
     if (!record(row) || typeof row.tag_name !== 'string' || typeof row.draft !== 'boolean')
       throw new Error('invalid_release_feed');
-    if (row.draft || !/^v\d+\.\d+\.\d+(-beta\.\d+)?$/.test(row.tag_name)) continue;
+    if (row.draft || !row.tag_name.startsWith('v') || !isReleaseVersion(row.tag_name.slice(1)) || /-(?!beta\.)/.test(row.tag_name)) continue;
     if (channel === 'stable' && (row.tag_name.includes('-') || row.prerelease !== false)) continue;
     const { version, asset } = updatePlan(row.tag_name.slice(1), platform, arch);
     if (latest && compareVersions(version, latest.version) <= 0) continue;

@@ -10,8 +10,12 @@ const maxArchive = 512 * 1024 * 1024;
 
 type Plan = { version: string; asset: string; url: string; current_version: string; automatic_install: false };
 
+export function isReleaseVersion(version: string): boolean {
+  return version.length <= 48 && /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))?)?$/.test(version);
+}
+
 export function updatePlan(version: string, platform = process.platform, arch = process.arch, format?: string): Plan {
-  if (!/^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9][0-9]*))?$/.test(version) || version.length > 48) throw new Error("invalid_release_version");
+  if (!isReleaseVersion(version)) throw new Error("invalid_release_version");
   if (format !== undefined && format !== "dmg" && format !== "tar.gz") throw new Error("unsupported_archive_format");
   const macFormat = format ?? (/^0\.1\.0-beta\.[1-7]$/.test(version) ? "tar.gz" : "dmg");
   const target = platform === "darwin" && arch === "arm64" ? `darwin-arm64.${macFormat}` : platform === "linux" && arch === "x64" && (format === undefined || format === "tar.gz") ? "linux-x64.tar.gz" : null;

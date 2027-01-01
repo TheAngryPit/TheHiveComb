@@ -1,1 +1,1 @@
-{"name":"thehive.comb","version":"0.1.0","title":"TheHiveComb","description":"Optional local skill pre-roll for explicitly authorized conversations.","requires":["pi.harness"],"default":"off"}
+{"name":"thehive.comb","version":"0.1.0","title":"TheHiveComb","description":"Inactive experiment pending verification of effective MCP enrollment.","requires":["pi.harness"],"default":"off"}
