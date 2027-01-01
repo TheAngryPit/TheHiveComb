@@ -38,6 +38,11 @@ async function load(profile='gemma', structured=true) {
   return response.json.result;
 }
 try {
+  await app.start({COMB_MODEL_ADAPT:'0'});
+  const disabled=await load();
+  assert.equal(disabled.delivery_plan, undefined);
+  assert.equal(disabled.inline.body,issue.body);
+  await app.stop();
   await app.start({COMB_MODEL_ADAPT:'1'});
   const first = await load();
   assert.equal(first.delivery_plan?.compiled, true);

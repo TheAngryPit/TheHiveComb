@@ -94,7 +94,7 @@ priv fn deliver_vote(mut state:State,root:str,move job:Ticket,move vote:Vote,pin
             state.journal.pending[r.slot.to_u64()].push(receipt_for(r,s,"preload",c,evidence))
         }
     }
-    preload_success(job,vote,s,text,ack,state.snapshots[n].extra[current].procedure)
+    preload_success(job,adapting,vote,s,text,ack,state.snapshots[n].extra[current].procedure)
 }
 priv fn begin_hint(mut state:State,root:str,r:Request) -> Reply needs {Local,Http,comb.db.Sqlite,comb.vault.Os,comb.rank.Unicode,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
     let n=slot(mut state,r.h.vault)

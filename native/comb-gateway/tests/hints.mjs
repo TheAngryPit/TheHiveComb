@@ -194,6 +194,11 @@ if(!reference && offList && !flags) {
   const expected=structuredClone(ref.data[i]);
   if(row.name==="unknown-finalist" || row.name==="out-of-scope" || (row.name==="unknown-triage" && expected.reply.json.result.signals?.pick==="undefined")) expected.reply.json.result.signals.pick=null;
   assert.deepEqual(row,expected,row.name);
+  if(literal && row.name!=="primary") {
+   const scores=row.reply.json.result.signals.candidates;
+   assert(scores.some(c=>c.name==="undefined" && c.rerank_p>0));
+   assert(scores.filter(c=>c.name===undefined).every(c=>c.rerank_p===0));
+  }
   assert(!JSON.stringify(row.reply).includes("not-in-library"));
   assert(!JSON.stringify(row.reply).includes("other-foreign"));
   if(row.name==="not-a-finalist" || row.name==="unknown-finalist" || row.name==="out-of-scope") {

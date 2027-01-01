@@ -27,3 +27,39 @@ test('Haiku separates the task from the sole requested output without affecting 
  assert.match(formatted,/one response/);
  assert.match(formatted,/silently/);
 });
+
+test('JSON follow-up supplies prior assistant context except for the Gemma profile', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { default: plugin } = await import('./index.js');
+  const dir = await mkdtemp(join(tmpdir(), 'comb-followup-'));
+  const token = join(dir, 'token');
+  await writeFile(token, 'test-token');
+  const old = { ...process.env };
+  const realFetch = globalThis.fetch;
+  try {
+    const calls = [];
+    globalThis.fetch = async (_url, options) => {
+      const call = JSON.parse(options.body);
+      if (call.method === 'theangryskills/hint') calls.push(call.params);
+      return { status: 200, json: async () => ({ result: { status: 'ok', action: 'quiet' } }) };
+    };
+    for (const profile of ['luna', 'haiku', 'gemma', 'off']) {
+      process.env.COMB_MODEL_ADAPT = profile === 'off' ? '0' : '1';
+      process.env.COMB_MODEL_PROFILE = profile;
+      let hook;
+      plugin.register({ pluginConfig: { gatewayUrl: 'http://localhost/mcp', tokenFile: token, hintSource: 'gateway' }, registerTool() {}, on(name, fn) { if (name === 'before_prompt_build') hook = fn; } });
+      const prompt = 'Use the same procedure for this case. Return only a JSON object.';
+      const previous = 'For cold storage deliveries, follow the thawing procedure.';
+      await hook({ prompt, currentUserMessage: prompt, messages: [{ role: 'assistant', content: previous }] }, { agentId: 'main', sessionId: profile, runId: profile });
+      assert.equal(calls.at(-1).previous, profile === 'gemma' ? undefined : previous, profile);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const key of ['COMB_MODEL_ADAPT', 'COMB_MODEL_PROFILE']) {
+      if (old[key] === undefined) delete process.env[key]; else process.env[key] = old[key];
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});

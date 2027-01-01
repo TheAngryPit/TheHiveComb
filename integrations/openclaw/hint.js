@@ -56,7 +56,7 @@ const triageQuestions = (skills) => ({
 });
 
 function rerankQuestions(candidates) {
-  const questions = { skill: { type: "choice", instructions: RERANK, criteria: Object.fromEntries(candidates.map((s) => [labelFor(s.name), detail(s)])) } };
+  const questions = { skill: { type: "choice", instructions: RERANK, criteria: Object.fromEntries(candidates.filter((s) => typeof s.name === "string").map((s) => [labelFor(s.name), detail(s)])) } };
   candidates.forEach((s, i) => {
     questions[`fits_${i}`] = { type: "boolean", instructions: `Does the skill \`${s.name}\` do the specific thing that \`request\` asks for? It is described as: ${s.full ?? s.description}` };
   });
@@ -225,7 +225,7 @@ export async function chooseSkill({ message, previous, skills, evaluate, predict
   if (reranked?.status !== "ok") return { error: failure(reranked), calls };
   const answers = reranked.result.answers;
   if (batch && (!validChoice(answers?.skill, shortlist) || shortlist.some((_, i) => !probability(p(answers[`fits_${i}`]))))) return incomplete();
-  const candidates = shortlist.map((c, i) => ({ name: c.name, p: c.p, rerank_p: answers.skill?.probabilities?.[labelFor(c.name)] ?? 0, fits: p(answers[`fits_${i}`]) ?? 0 }));
+  const candidates = shortlist.map((c, i) => ({ name: c.name, p: c.p, rerank_p: typeof c.name === "string" ? answers.skill?.probabilities?.[labelFor(c.name)] ?? 0 : 0, fits: p(answers[`fits_${i}`]) ?? 0 }));
   const pick = answers.skill?.choice ? nameOf(answers.skill.choice) : null;
 
   let predicted = null;

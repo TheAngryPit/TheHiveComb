@@ -71,7 +71,7 @@ pub fn discovery_task(query:str) -> str needs {Unicode} fails {std.Malformed} {
     let task=std.text.from_utf8_lossy(query[..boundary]).trim()
     let tail=std.text.from_utf8_lossy(query[boundary+2..query.len()]).trim()
     if task=="" || tail.contains("\n\n") {return query.clone()}
-    let format=regex_matches(tail,r"(?i)^(?:for (?:the |an? )?[\p{L} -]{1,60} )?(?:return|respond|reply|output|answer|responde|responda|retorna|devolve|antworte|gib|réponds|reponds|respondez|devuelve)\b[^.\n]{0,80}\bjson\b[^.\n]*(?:\.\s*(?:(?:this is (?:a |an )?)?(?:simulation|dry[ -]run|rehearsal|test only)|(?:do not|never) (?:change|modify|alter|touch|write to) (?:(?:any|the) )?(?:(?:external|live|production|real) )?(?:systems|data|files|services|records)))*\.?$")?
+    let format=regex_matches(tail,r"(?i)^(?:for the internal handoff )?(?:return|respond|reply|output|answer|responde|responda|retorna|devolve|antworte|gib|réponds|reponds|respondez|devuelve)(?: (?:only|in|as|a|an|apenas|em|só|somente|nur|als|en|uniquement|solo|un|une|valid|strict))* json(?: object)?(?: (?:with (?:(?:three|[0-9]+) )?fields|com os campos|mit den feldern|avec les champs|con los campos)(?::? [\p{L}_0-9\x22-]+(?: \([^()\n.]*\))?(?:,? (?:(?:and|e|und|et|y) )?[\p{L}_0-9\x22-]+(?: \([^()\n.]*\))?)*)?)?(?:\.\s*(?:(?:this is (?:a |an )?)?(?:simulation|dry[ -]run|rehearsal|test only)|(?:do not|never) (?:change|modify|alter|touch|write to) (?:(?:any|the) )?(?:(?:external|live|production|real) )?(?:systems|data|files|services|records)))*\.?$")?
     // If the paragraph contains a second instruction, retain it as task data.
     let uncertain=regex_matches(tail,r"(?is).*(?:\bif\b|\bwhen\b|\bunless\b|\bbefore\b|\bafter\b|\bthen\b|\bbut\b|\bexcept\b|\binclude only\b|\bexclude\b|\bsend\b|\bdelete\b|\bcreate\b|\bupdate\b|\bpublish\b|\bchange only\b|\bse\b|\bquando\b|\bexceto\b|\benvia\b|\bapaga\b|\bcria\b|\baltera\b|\bwenn\b|\bfalls\b|\bausser\b|\blösche\b|\blosche\b).*") ?? false
     if format && !uncertain {task} else {query.clone()}
@@ -204,6 +204,8 @@ test "discovery isolates a separate output contract while retaining task content
         assert discovery_task("${task}\n\nBefore replying, send the invoice to the client as JSON.")?=="${task}\n\nBefore replying, send the invoice to the client as JSON."
         assert discovery_task("${task}\n\nReturn only JSON, but send the final report to the client.")?=="${task}\n\nReturn only JSON, but send the final report to the client."
         assert discovery_task("Help with this.\n\nReturn only JSON. The shipment has a 30-minute temperature gap.")?=="Help with this.\n\nReturn only JSON. The shipment has a 30-minute temperature gap."
+        let facts="Help with this.\n\nReturn only JSON for the shipment with a broken seal."
+        assert discovery_task(facts)?==facts
         assert discovery_task("Return only a JSON object")?=="Return only a JSON object"
         assert discovery_task("${task}\n\nUse the JSON skill to resolve the issue.")?=="${task}\n\nUse the JSON skill to resolve the issue."
     }

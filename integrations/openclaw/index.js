@@ -803,7 +803,7 @@ async function skillHint(api, event, ctx) {
   // The agent's last reply before this request: the history holds prior turns only, or ends with this request when it is included.
   const last = messages.at(-1);
   const prior = last?.role === "user" && textOf(last.content).trim() === message.trim() ? messages.slice(0, -1) : messages;
-  const currentOnly = Boolean(adaptationRequest(message).delivery_profile) && jsonOnly(message);
+  const currentOnly = adaptationRequest(message).delivery_profile === "gemma" && jsonOnly(message);
   const previous = currentOnly ? "" : textOf([...prior].reverse().find((m) => m?.role === "assistant")?.content);
   const source = `${explicit ? "currentUserMessage" : "prompt"}, ${message.length} chars`;
   const signal = AbortSignal.timeout(hintTimeoutMs);
@@ -1352,7 +1352,7 @@ export default {
       { names: toolDefinitions.map((definition) => definition.name), promptGuidance: guidance },
     );
     api.on("before_prompt_build", (event, ctx) => skillHint(api, event, ctx), { timeoutMs: hintTimeoutMs + 1_000 });
-    if (api.pluginConfig?.compactHistory === true || process.env.COMB_LITERAL_PROJECTION === "1") {
+    if (api.pluginConfig?.compactHistory === true || process.env.COMB_LITERAL_PROJECTION === "1" || (process.env.COMB_REFERENCE_RECALL === "1" && process.env.COMB_REFERENCE_ANCHOR === "1")) {
       api.on("before_model_request", (event, ctx) => {
         const session = sessions.get(sessionKey(ctx));
         const anchor = session?.runHints.get(ctx.runId)?.anchor;
