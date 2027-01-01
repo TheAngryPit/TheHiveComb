@@ -130,9 +130,11 @@ export async function analyze(input, { manifestDir, gatewayDir, cli, harnessId }
       const receipt = summarizeReplay(rawReceipt, harnessId, run.runId);
       arms[arm] = { outcome: result.outcome, reason: result.reason ?? null, missingFields: result.missingFields ?? 0, receipt, composition: !receipt.evidenceComplete ? 'unknown' : receipt.skills > 1 ? 'multi-skill' : receipt.skills === 1 ? 'single-skill' : 'none' };
     }
+    for (const arm of ['native', 'comb']) Object.defineProperty(arms[arm], 'runId', { value: pairs.get(task.id + '/' + arm).runId });
     const comparison = arms.native.outcome === 'unknown' || arms.comb.outcome === 'unknown' ? 'inconclusive'
       : arms.native.outcome === arms.comb.outcome ? 'same' : arms.comb.outcome === 'pass' ? 'comb_pass_native_fail' : 'native_pass_comb_fail';
-    const row = { task: task.id, category: task.category, native: arms.native, comb: arms.comb, comparison };
+    const row = { task: task.id, checkId: createHash('sha256').update(JSON.stringify(task.check)).digest('hex'), category: task.category, native: arms.native, comb: arms.comb, comparison };
+    Object.defineProperty(row, 'harness', { value: harnessId });
     output.push(row);
     if (task.candidateSkill && comparison === 'native_pass_comb_fail' && arms.comb.receipt.evidenceComplete && !arms.comb.receipt.revisions.some((row) => row.skill === task.candidateSkill)) {
       const key = task.candidateSkill;
@@ -149,6 +151,43 @@ export async function analyze(input, { manifestDir, gatewayDir, cli, harnessId }
     comparisons: Object.fromEntries(['same', 'inconclusive', 'comb_pass_native_fail', 'native_pass_comb_fail'].map((key) => [key, output.filter((row) => row.comparison === key).length])),
   };
   return { schema, statement: 'Deterministic artifact results and replay receipts are observations. Pair differences do not establish that Comb caused them.', summary, tasks: output, skillGapDrafts: gapDrafts };
+}
+
+export function assessWithBlood(report, binary, evidence = []) {
+  const unknown = { status: 'inconclusive', reason: 'insufficient_verified_evidence' };
+  const allowed = new Map([
+    ['review_model_adaptation', 'reference_models_passed'],
+    ['review_skill', 'references_failed_with_skill_and_passed_without'],
+    ['no_issue_observed', 'all_passed'],
+    [unknown.status, unknown.reason],
+  ]);
+  return report.tasks.map(task => {
+    const unavailable = { task: task.task, ...unknown };
+    const receipt = task.comb.receipt;
+    if (!receipt.evidenceComplete || receipt.revisions?.length !== 1) return unavailable;
+    const { skill, revision } = receipt.revisions[0];
+    const baseline = task.native.receipt;
+    if (!baseline?.finished || baseline.state !== 'available' || baseline.activations !== 0 ||
+        baseline.revisions?.length !== 0 || !task.harness) return unavailable;
+    const matches = evidence.filter(row => row?.case_id === task.task);
+    if (!skill || !revision || matches.length !== 1) return unavailable;
+    const input = matches[0];
+    if (input.harness !== task.harness || input.skill !== skill || input.revision !== revision || !Array.isArray(input.trials)) return unavailable;
+    const subjects = input.trials.filter(row => row?.reference === false);
+    if (subjects.length !== 1 || subjects[0].with_outcome !== task.comb.outcome ||
+        subjects[0].without_outcome !== task.native.outcome ||
+        subjects[0].with_run !== task.comb.runId || subjects[0].without_run !== task.native.runId ||
+        input.check_id !== task.checkId || !task.checkId) return unavailable;
+    const result = spawnSync(binary, ['v2', 'outcomes', 'assess'], {
+      input: JSON.stringify(input), encoding: 'utf8', timeout: 5000,
+    });
+    if (result.error || result.status !== 0) throw new Error('blood_assessment_unavailable');
+    let assessment;
+    try { assessment = JSON.parse(result.stdout); } catch { throw new Error('blood_assessment_unavailable'); }
+    if (!allowed.has(assessment?.status) || allowed.get(assessment.status) !== assessment.reason)
+      throw new Error('blood_assessment_invalid');
+    return { task: task.task, status: assessment.status, reason: assessment.reason };
+  });
 }
 
 export async function writeWorkshopDraft(report, outDir) {
@@ -175,13 +214,20 @@ async function main(args) {
   let input;
   try { input = JSON.parse(await readFile(manifestFile, 'utf8')); } catch { throw new Error('manifest_unavailable_or_invalid'); }
   const report = await analyze(input, { manifestDir: path.dirname(manifestFile), gatewayDir: options['gateway-dir'], cli: options.cli, harnessId: options['harness-id'] });
+  const evidence = options['paired-evidence'] ? JSON.parse(await readFile(options['paired-evidence'], 'utf8')) : [];
+  if (!Array.isArray(evidence) || (options['paired-evidence'] && !options['blood-assessor'])) throw new Error('invalid_manifest');
+  const assessments = options['blood-assessor'] ? assessWithBlood(report, options['blood-assessor'], evidence) : null;
+  if (assessments) {
+    report.discoveryGaps = report.skillGapDrafts;
+    report.skillGapDrafts = [];
+  }
   const draft = options['workshop-dir'] ? await writeWorkshopDraft(report, path.resolve(options['workshop-dir'])) : null;
-  process.stdout.write(`${JSON.stringify({ ...report, workshopDraftWritten: Boolean(draft) }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ ...report, ...(assessments ? { modelAssessments: assessments } : {}), workshopDraftWritten: Boolean(draft) }, null, 2)}\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main(process.argv).catch((error) => {
-    const known = ['usage: node pilot.mjs --manifest <file> [--gateway-dir <dir> --cli <bin> --harness-id <id>] [--workshop-dir <dir>]', 'invalid_manifest', 'invalid_task_id', 'invalid_category', 'duplicate_task_id', 'invalid_check', 'invalid_json_check', 'invalid_sha256_check', 'invalid_candidate_skill', 'invalid_run', 'duplicate_run', 'invalid_artifact_path', 'invalid_run_id', 'duplicate_run_id', 'duplicate_artifact', 'incomplete_pair', 'invalid_harness_id', 'manifest_unavailable_or_invalid'];
+    const known = ['usage: node pilot.mjs --manifest <file> [--gateway-dir <dir> --cli <bin> --harness-id <id>] [--workshop-dir <dir>]', 'invalid_manifest', 'invalid_task_id', 'invalid_category', 'duplicate_task_id', 'invalid_check', 'invalid_json_check', 'invalid_sha256_check', 'invalid_candidate_skill', 'invalid_run', 'duplicate_run', 'invalid_artifact_path', 'invalid_run_id', 'duplicate_run_id', 'duplicate_artifact', 'incomplete_pair', 'invalid_harness_id', 'manifest_unavailable_or_invalid', 'blood_assessment_unavailable', 'blood_assessment_invalid'];
     process.stderr.write(`${known.includes(error.message) ? error.message : error.code === 'EEXIST' ? 'workshop_draft_already_exists' : 'pilot_failed'}\n`);
     process.exitCode = 2;
   });

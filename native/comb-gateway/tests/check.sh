@@ -8,7 +8,7 @@ native_units() (
   blood test --list
   BLOOD_NO_VERDICT_CACHE=1 blood test --release > "$COMB_EVIDENCE/verdict.log" 2>&1 || { cat "$COMB_EVIDENCE/verdict.log"; exit 1; }
   cat "$COMB_EVIDENCE/verdict.log"
-  grep -E '^ok .*picked=14 executed=14 passed=14 failed=0 skipped=0 refused=0$' "$COMB_EVIDENCE/verdict.log" > /dev/null
+  grep -E '^ok .*picked=39 executed=39 passed=39 failed=0 skipped=0 refused=0$' "$COMB_EVIDENCE/verdict.log" > /dev/null
 )
 run units native_units
 for t in compact compact-plugin inline visibility-bitmap full-view; do
@@ -17,11 +17,16 @@ done
 if [ "${COMB_CHECK_WATCH:-0}" = 1 ]; then
   run watch-events node tests/watch-events.mjs
 fi
+run outcomes node tests/outcomes.mjs
+for t in procedure alternate-query focused-discovery discovery-criteria; do
+  run "$t" node "tests/$t.mjs"
+done
+run gemma-delivery python3 -B ../../bench/rosetta/gemma4/test_delivery.py
 run file-race sh tests/reader.sh
 run metadata node tests/metadata.mjs
-run shutdown-build "$compiler" -O2 -Wall -Wextra -Werror tests/shutdown.c src/provider.c -lllhttp -lcurl -o "$proof/shutdown-test"
+run shutdown-build "$compiler" -O2 -Wall -Wextra -Werror tests/shutdown.c src/provider.c src/local.c -lllhttp -lcurl -lcrypto -o "$proof/shutdown-test"
 run shutdown "$proof/shutdown-test"
-run oversize-build "$compiler" -O2 -Wall -Wextra -Werror tests/oversize.c src/provider.c -lllhttp -lcurl -o "$proof/oversize-test"
+run oversize-build "$compiler" -O2 -Wall -Wextra -Werror tests/oversize.c src/provider.c src/local.c -lllhttp -lcurl -lcrypto -o "$proof/oversize-test"
 run oversize "$proof/oversize-test"
 run sqlite-build "$compiler" -Wall -Wextra -Werror -fsyntax-only src/sqlite.c
 run sqlite-wal sh tests/sqlite.sh

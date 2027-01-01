@@ -1,0 +1,54 @@
+namespace comb
+
+priv fn unique_fields(value:std.json.Value,depth:u64) -> bool {
+    if depth>32 {return false}
+    if value is .Object {keys,values} {
+        if keys.len()>128 {return false}
+        for i in 0..keys.len() {
+            for j in 0..i {if keys.get(j)==keys.get(i) {return false}}
+            if !unique_fields(values.get(i),depth+1) {return false}
+        }
+    }
+    if value is .List {items} {
+        for i in 0..items.len() {if !unique_fields(items.get(i),depth+1) {return false}}
+    }
+    true
+}
+
+priv fn json_response(raw:str) -> Option<str> {
+    if raw.len()>65536 {return .None}
+    let text=raw.trim()
+    let prefix=if text.starts_with("```json\n") {8u64} else if text.starts_with("```\n") {4u64} else {0u64}
+    if prefix>0 {
+        if !text.ends_with("\n```") || text.len()<=prefix+4 {return .None}
+        text=text[prefix..text.len()-4].trim()
+    }
+    if !text.starts_with("{") || !text.ends_with("}") {return .None}
+    let value=decode(text)
+    if value is .Object {keys,values} {
+        if keys.len()==values.len() && unique_fields(value,0) {return .Some(text.clone())}
+    }
+    .None
+}
+
+priv fn json_response_cli() -> u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
+    let raw=std.sys.Stdio.read_all_bytes(65537)?
+    let text=raw.to_str() catch {std.Malformed {..} => return 2}
+    let .Some(reply)=json_response(text) else {return 2}
+    std.sys.Stdio.write_out(reply)?
+    0
+}
+
+test "delivery rejects ambiguity and duplicate keys" {
+    for s in ["[]","{} {}","{} note","before\n```json\n{}\n```","{\"x\":[{\"id\":1,\"id\":2}]}","{\"x\":1,\"\\u0078\":2}","{invalid}"] {
+        assert json_response(s).is_none()
+    }
+}
+
+test "delivery keeps literal JSON values and numbers intact" {
+    verify.property(seed: 906, trials: 100) { mut t =>
+        let value=std.json.encode(t.utf8(48))
+        let body="{\"value\":$value,\"id\":9007199254740993}"
+        (json_response("```json\n$body\n```") ?? "")==body && (json_response(body) ?? "")==body
+    }
+}

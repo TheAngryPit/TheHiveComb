@@ -34,7 +34,7 @@ The script creates a private staging directory under `.scratch` or the directory
 
 ## macOS disk image
 
-For beta.8 use a signed, notarized DMG with a stapled ticket. Do not ship the staging tarball. Build the image from the stage directory so it contains the entire thehivecomb folder. Check every file against the inspected stage after mounting the final image read-only. Run the switch test from a quarantined image. Use the final stapled digest in the tap and detached signature.
+For beta.9 use a signed, notarized DMG with a stapled ticket. Do not ship the staging tarball. Build the image from the stage directory so it contains the entire thehivecomb folder. Check every file against the inspected stage after mounting the final image read-only. Run the switch test from a quarantined image. Use the final stapled digest in the tap and detached signature.
 
 ## Distribution checks
 
@@ -46,7 +46,7 @@ For beta.8 use a signed, notarized DMG with a stapled ticket. Do not ship the st
 
 ## Verify upgrades before distribution
 
-On each supported platform, extract the trusted beta.7 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
+On each supported platform, extract the trusted beta.8 release and the candidate into separate directories. Run this from the source checkout with the two absolute paths.
 
 ```sh
 node scripts/check-gateway-upgrade.mjs "$PREVIOUS/bin/thehivecomb" "$CANDIDATE/bin/thehivecomb"

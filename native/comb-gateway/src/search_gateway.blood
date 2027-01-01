@@ -53,5 +53,17 @@ priv fn search(mut snap:Snapshot,r:Request,args:std.json.Value,ranking:comb.db.R
         if !allowed(snap,r.access,entry.index) {return unavailable()}
         candidates.push(search_result(snap,entry))
     }
-    answer(r,"ok","\"candidates\":${array(candidates)},\"remaining\":${matches.len()-candidates.len()},\"total_skills\":${ids.len()},\"scope\":${q(scope_label(r.access))}${partial(snap)}")
+    let second=std.text.trim(get(js(r.params,"_meta"),"thehivecomb/alternateQuery"))
+    let extra:str=""
+    if snap.data.complete && second!="" && second!=text && utf16_len(second)<=256 {
+        let other=comb.rank.rank_search(snapshot,second,permitted,rosetta,true) catch {std.Malformed {..} => return unavailable()}
+        let alternate:Vec<str>=[]
+        for entry in other {
+            if alternate.len()>=limit {break}
+            if !allowed(snap,r.access,entry.index) {return unavailable()}
+            alternate.push(search_result(snap,entry))
+        }
+        extra=",\"alternate_candidates\":${array(alternate)}"
+    }
+    answer(r,"ok","\"candidates\":${array(candidates)},\"remaining\":${matches.len()-candidates.len()},\"total_skills\":${ids.len()},\"scope\":${q(scope_label(r.access))}${partial(snap)}$extra")
 }

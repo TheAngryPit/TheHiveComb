@@ -25,7 +25,7 @@ priv fn preload_text(job:Ticket,v:Vote,s:comb.vault.Skill) -> Option<str> {
     if !procedure && plain && header.len()>2500 {return .None}
     .Some(header)
 }
-priv fn preload_success(job:Ticket,v:Vote,skill:comb.vault.Skill,text:Option<str>,ack:str) -> Reply {
+priv fn preload_success(job:Ticket,adapting:bool,v:Vote,skill:comb.vault.Skill,text:Option<str>,ack:str,procedure:Option<str>) -> Reply {
     let selection=job.input.select_only
     let reference=text.is_none()
     let message=if selection {"null"} else if reference {
@@ -37,6 +37,19 @@ priv fn preload_success(job:Ticket,v:Vote,skill:comb.vault.Skill,text:Option<str
     if ack!="" {
         let body=std.text.from_utf8_lossy(skill.body)
         let resources=skill.resources.len()
+        let profile=if adapting {get(job.r.params,"delivery_profile")} else {""}
+        if delivery_plan(profile,resources,flag(job.r.params,"json_only")) is .Some(plan) {
+            if plan.structured && skill.resources_complete {
+                if procedure is .Some(projected) {
+                    if plan.profile=="gemma" || projected.contains("[Comb literal step reference]") {
+                        plan.compiled=true
+                        body=projected.clone()
+                    }
+                }
+            }
+            extra.push(r#","delivery_plan":"#)
+            extra.push(std.json.encode(plan))
+        }
         extra.push(r#","inline_preload":"comb-v1","inline":{"status":"ok","name":"#)
         extra.push(q(skill.name))
         extra.push(",\"handle\":${q(skill.handle)},\"resources_total\":$resources,\"body\":${q(body)},\"receipt\":${q(ack)}}")

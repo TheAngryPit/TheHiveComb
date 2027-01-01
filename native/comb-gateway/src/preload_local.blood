@@ -12,10 +12,49 @@ priv fn advisory_rows(snap:Snapshot,menu:Vec<Offer>) -> Vec<comb.rank.SelectiveR
 priv fn approval_text(root:str) -> str needs {Local} {
     private_text(root,"","rosetta-advisory.json",200000)
 }
+
+// The authenticated adapter asserts one full catalog description. This opt-in
+// never trusts a name, an incomplete index, or a description shared by offers.
+priv fn unique_concept(menu:Vec<Offer>,description:str) -> Option<u64> {
+    if description=="" || menu.len()==0 {return .None}
+    let selected:Option<u64>=.None
+    let count=0u64
+    for offer in menu {
+        if offer.description==description {selected=.Some(offer.index);count+=1}
+    }
+    if count!=1 {return .None}
+    let .Some(index)=selected else {return .None}
+    let name=""
+    for offer in menu {if offer.index==index {name=offer.name.clone()}}
+    let same=0u64
+    for offer in menu {if offer.name==name {same+=1}}
+    if name=="" || same!=1 {return .None}
+    .Some(index)
+}
+
+priv fn concept_vote(root:str,snap:Snapshot,mut job:Ticket,approval:str) -> Option<Vote> needs {Local,comb.rank.Unicode,comb.rank.AdvicePrimitives,comb.vault.Os,std.tasks.Tasks} {
+    if !job.fast || !job.selective || !job.local_preroll || !job.input.started || job.r.h.host!="openclaw" || !job.input.select_only || !snap.data.complete {return .None}
+    let .Some(index)=unique_concept(job.menu,job.input.concept_description) else {return .None}
+    let rows=advisory_rows(snap,job.menu)
+    if rows.len()!=job.menu.len() || rows.len()==0 {return .None}
+    let digest=comb.rank.selective_index_digest(rows) ?? ""
+    if digest=="" || std.text.trim(private_text(root,"","concept-index.txt",256))!=digest || !comb.rank.selective_index_content_allowed(approval,digest) {return .None}
+    let skill=snap.data.skills[index]
+    let evidence=comb.vault.revision_evidence(skill)
+    let .Some(revision)=evidence.revision else {return .None}
+    if evidence.status!="complete" || !comb.rank.advisory_content_allowed(approval,revision,.Some(digest.clone())) {return .None}
+    job.index_digest=digest
+    job.advisory_revision=revision.clone()
+    job.concept_approval=true
+    .Some(Vote {name:skill.name.clone(),local:true,why:"preload"})
+}
+
 priv fn approved_vote(root:str,snap:Snapshot,mut job:Ticket) -> Option<Vote> needs {Local,comb.rank.Unicode,comb.rank.AdvicePrimitives,comb.vault.Os,std.tasks.Tasks} {
-    if !job.fast || job.ranked.len()==0 {return .None}
+    if !job.fast {return .None}
     let approval=approval_text(root)
     if approval=="" || approval=="!" {return .None}
+    if concept_vote(root,snap,mut job,approval) is .Some(vote) {return .Some(vote)}
+    if job.ranked.len()==0 {return .None}
     let ranks:Vec<comb.rank.AdviceRank>=[]
     let skills:Vec<comb.rank.EligibilityRow>=[]
     for row in job.ranked {
@@ -50,5 +89,23 @@ priv fn still_approved(root:str,snap:Snapshot,job:Ticket,evidence:comb.vault.Rev
         if !snap.data.complete || current.len()==0 || current.len()!=rows.len() || (comb.rank.selective_index_digest(rows) ?? "")!=job.index_digest {return false}
         hash=.Some(job.index_digest.clone())
     }
+    if job.concept_approval && std.text.trim(private_text(root,"","concept-index.txt",256))!=job.index_digest {return false}
     comb.rank.advisory_content_allowed(approval_text(root),job.advisory_revision,hash)
+}
+
+test "unique concept requires a single visible description and name" {
+    let rows:Vec<Offer>=[Offer {index:4,name:"one",folder:"f1",handle:"",category:"",description:"first"},Offer {index:7,name:"two",folder:"f2",handle:"",category:"",description:"second"}]
+    assert unique_concept(rows,"first")==.Some(4u64)
+    assert unique_concept(rows,"").is_none()
+    assert unique_concept(rows,"missing").is_none()
+    let dup:Vec<Offer>=[Offer {index:4,name:"one",folder:"f1",handle:"",category:"",description:"first"},Offer {index:7,name:"two",folder:"f2",handle:"",category:"",description:"first"}]
+    assert unique_concept(dup,"first").is_none()
+    let names:Vec<Offer>=[Offer {index:4,name:"same",folder:"f",handle:"",category:"",description:"first"},Offer {index:7,name:"same",folder:"f",handle:"",category:"",description:"second"}]
+    assert unique_concept(names,"first").is_none()
+    verify.property(seed: 22441, trials: 100) { mut t =>
+        let index=t.uint_span(0,10000)
+        let value=t.uint_span(0,10000)
+        let options:Vec<Offer>=[Offer {index,name:"one",folder:"f1",handle:"",category:"",description:"alpha"},Offer {index:value,name:"two",folder:"f2",handle:"",category:"",description:"alpha"}]
+        unique_concept(options,"alpha").is_none()
+    }
 }

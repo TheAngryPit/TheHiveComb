@@ -2,17 +2,17 @@
 
 The optional launcher checks for updates **when the gateway starts**. It never installs a scheduled task or stops a running service. Keep using Homebrew for a Homebrew installation and ClawHub for a registry plugin.
 
-Keep the updater outside the gateway installation so recovery works even if a gateway fails. The signed beta.8 CLI only stages downloads. This separate launcher handles activation. Use Node 26.15.1 or later on the 26.x line and OpenSSH with signature verification. Before unpacking, verify the updater archive against the independently trusted Comb release key with fingerprint `SHA256:g8m2krEKjjPXM2ZLpgm8xq80+7YwGG/xWWo+2WiUuM4`.
+Keep the updater outside the gateway installation so recovery works even if a gateway fails. The signed beta.9 CLI only stages downloads. This separate launcher handles activation. Use Node 26.15.1 or later on the 26.x line and OpenSSH with signature verification. Before unpacking, verify the updater archive against the independently trusted Comb release key with fingerprint `SHA256:g8m2krEKjjPXM2ZLpgm8xq80+7YwGG/xWWo+2WiUuM4`.
 
 ## Set up
 
-Keep the original installation and back up the data. From the unpacked updater, create an empty private directory separate from both gateway and vault. Install your current supported version first to establish a rollback target. Here the example starts at beta.7.
+Keep the original installation and back up the data. From the unpacked updater, create an empty private directory separate from both gateway and vault. Install your current supported version first to establish a rollback target. Here the example starts at beta.8.
 
 ```sh
 UPDATER="$PWD/dist/src/update-launch.js"
 INSTALL="$HOME/.thehivecomb-managed"
 mkdir -m 700 "$INSTALL"
-node "$UPDATER" --apply "$INSTALL" --version 0.1.0-beta.7
+node "$UPDATER" --apply "$INSTALL" --version 0.1.0-beta.8
 "$INSTALL/current/bin/thehivecomb" --version
 ```
 

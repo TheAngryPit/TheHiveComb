@@ -1,4 +1,9 @@
 namespace comb
+priv fn discovery_query(input:RequestHint) -> str {
+    let query=input.discovery.clone()
+    if input.rosetta_terms!="" {query.push(" ");query.push(input.rosetta_terms)}
+    query
+}
 priv fn low_context(s:str) -> bool needs {comb.rank.Unicode} {
     let v=comb.rank.transform(s,2) ?? s.clone()
     let text=comb.rank.transform(v,0) ?? v.clone()
@@ -47,7 +52,7 @@ priv fn focused(snap:Snapshot,job:Ticket,ids:Vec<u64>) -> Vec<u64> {
 }
 priv fn menu_indices(mut snap:Snapshot,job:Ticket) -> (Vec<u64>,str) needs {comb.rank.Unicode} {
     if job.menu.len()==0 {return ([],"no_skills")}
-    if low_context(job.input.message) {return ([],"undecided_fit")}
+    if low_context(job.input.discovery) {return ([],"undecided_fit")}
     let ids:Vec<u64>=[]
     if job.menu.len()<=200 {
         for i in 0..job.menu.len() {ids.push(i)}
@@ -63,7 +68,7 @@ priv fn menu_indices(mut snap:Snapshot,job:Ticket) -> (Vec<u64>,str) needs {comb
         let .Some(index)=snap.shortlist else {return failed}
         let visible_ids:Vec<u64>=[]
         for row in job.menu {visible_ids.push(row.index)}
-        let cut=comb.rank.shortlist(index,job.input.message,visible_ids,200) catch {std.Malformed {..} => return failed}
+        let cut=comb.rank.shortlist(index,discovery_query(job.input),visible_ids,200,job.fast && job.selective) catch {std.Malformed {..} => return failed}
         if cut.why=="ambiguous_shortlist" {return failed}
         for v in cut.indices {
             for i in 0..job.menu.len() {if job.menu[i].index==v {ids.push(i);break}}
@@ -125,7 +130,7 @@ priv fn detailed(mut snap:Snapshot,job:Ticket,ids:Vec<u64>) -> Vec<str> needs {c
         for row in category_rules() {cats.push(comb.rank.BranchCategory {id:row.0.clone(),keywords:row.1.clone()})}
         comb.rank.extend_branches(mut snap.branches,snap.data.skills.len(),missing,sources,cats) catch {std.Malformed {..} => return []}
     }
-    let query=if job.config.portuguese {lookup_terms(job.input.message)} else {job.input.message.clone()}
+    let query=if job.config.portuguese {lookup_terms(discovery_query(job.input))} else {discovery_query(job.input)}
     for k in comb.rank.detail_indices(snap.branches,query,visible_ids,20) ?? [] {
         let name=snap.data.skills[k].name
         if names.len()>=20 {break}
@@ -225,7 +230,7 @@ priv fn preload_payload(mut snap:Snapshot,mut job:Ticket,ids:Vec<u64>) -> str ne
     let start="{\"type\":\"choice\",\"instructions\":${q(pick_instructions())},\"criteria\":{"
     let question_a="$start${std.text.join(a,",")}}}"
     let question_b="$start${std.text.join(b,",")}}}"
-    "{\"state\":{\"request\":${q(job.input.message)},\"skills\":{${std.text.join(skills,",")}}},\"questions\":{\"pick_a\":$question_a,\"pick_b\":$question_b,\"any_fits\":${any_fits()}},\"model\":${q(job.config.model)}}"
+    "{\"state\":{\"request\":${q(job.input.discovery)},\"skills\":{${std.text.join(skills,",")}}},\"questions\":{\"pick_a\":$question_a,\"pick_b\":$question_b,\"any_fits\":${any_fits(job.selective)}},\"model\":${q(job.config.model)}}"
 }
 priv fn cache_id(job:Ticket,payload:str,key:str) -> str needs {Local} {
     if !job.config.reuse {return ""}
