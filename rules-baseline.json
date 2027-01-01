@@ -15,7 +15,7 @@
     "src/gateway/install.ts": 9,
     "src/gateway/owned-file.ts": 2,
     "src/gateway/pins-command.ts": 2,
-    "src/gateway/registry.ts": 10,
+    "src/gateway/registry.ts": 9,
     "src/gateway/router-skill.ts": 1,
     "src/gateway/scope-command.ts": 1,
     "src/gateway/scope.ts": 1,

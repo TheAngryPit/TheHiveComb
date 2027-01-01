@@ -26,7 +26,8 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "compactHistory": {"type":"boolean","default":false,"description":"Only on embedded Responses turns with a new inline skill, omit exact prior injections of different skills from the outgoing request. Requires allowModelRequest. Stored history stays intact."},
+      "independentTasks": {"type":"boolean","default":false,"description":"For dedicated batch profiles only. With compactHistory, assume turns are independent. Do not enable for conversations that need earlier procedures."},
+      "compactHistory": {"type":"boolean","default":false,"description":"Only on explicitly independent embedded turns with a new inline skill, omit exact prior injections of different skills from the outgoing request. Requires allowModelRequest. Stored history stays intact."},
       "gatewayUrl": {
         "type": "string",
         "description": "The gateway MCP endpoint, for example http://127.0.0.1:4791/mcp."

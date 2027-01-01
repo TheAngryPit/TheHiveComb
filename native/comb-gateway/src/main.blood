@@ -9,7 +9,8 @@ priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 ne
         std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"unavailable\",\"reason\":\"gateway_operation_failed\",\"cause\":\"unexpected_error\"}\n")?
         return 1
     }
-    std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"listening\",\"reason\":\"gateway_started\",\"url\":\"http://127.0.0.1:$assigned/mcp\",\"port\":$assigned}\n")?
+    let engine=if owner {",\"engine\":\"blood\""} else {""}
+    std.sys.Stdio.write_out("{\"schema_version\":\"theangryskills.gateway.v1\",\"status\":\"listening\",\"reason\":\"gateway_started\"$engine,\"url\":\"http://127.0.0.1:$assigned/mcp\",\"port\":$assigned}\n")?
     let exit=0u8
     scope {
     let jobs:std.sync.Channel<RankJob>=std.sync.Channel.new(1)
@@ -26,8 +27,22 @@ priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 ne
         let event=Http.event(wait)
         if event<0 {if event == -2 {exit=5}; break}
         maintain_journal(mut state.journal)
-        if event==0 {finish_rank(mut state,root,results);schedule_rank(mut state,jobs);continue}
+        if event==0 {
+            finish_rank(mut state,root,results)
+            schedule_rank(mut state,jobs)
+            // FSEvents can block while opening streams. Batch new roots at idle,
+            // outside provider deadlines and consecutive requests.
+            if watching && state.routing.waiting.len()==0 && state.rank_jobs.active==0 {
+                bind_roots(mut monitors,mut roots,mut state.snapshots)
+            }
+            continue
+        }
         if watching && (event%256==2 || event%256==9) {observe_changes(mut monitors,mut roots,mut state.snapshots)}
+        if watching && event%256==9 {
+            for j in 0..state.snapshots.len() {
+                if j>=roots.len() || roots[j]!=state.snapshots[j].root {state.snapshots[j].scanned=0}
+            }
+        }
         let i=(event/256)%128
         let k=i.to_u64()
         match event%256 {
@@ -38,7 +53,6 @@ priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 ne
             5 => send(i,deny(413,"body_too_large")),
             _ => send(i,deny(400,"invalid_request")),
         }
-        if watching && event%256==2 {bind_roots(mut monitors,mut roots,state.snapshots)}
         finish_rank(mut state,root,results)
         schedule_rank(mut state,jobs)
     }
@@ -81,6 +95,9 @@ priv fn listen_port(raw:str) -> i32 {
     port
 }
 pub fn main() -> u8 needs {std.sys.Env,std.sys.Stdio} fails {std.sys.IoError} {
+    if arg(0)=="v2" && arg(1)=="recovery" && (arg(2)=="learn" || arg(2)=="decide") && arg(3)=="" {return recovery_cli(arg(2))?}
+    if arg(0)=="v2" && arg(1)=="delivery" && arg(2)=="json" && arg(3)=="" {return json_response_cli()?}
+    if arg(0)=="v2" && arg(1)=="outcomes" && arg(2)=="assess" && arg(3)=="" {return outcome_cli()?}
     if arg(0)!="v2" || arg(1)!="gateway" || arg(2)!="serve" {return 2}
     let dir=""
     let port=0i32

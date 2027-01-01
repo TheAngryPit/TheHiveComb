@@ -34,6 +34,49 @@ priv fn collapse_space(text: str) -> str needs { Unicode } {
     }
     out
 }
+// OpenClaw adds a transport timestamp before the actual submitted request.
+// Restrict this projection to its exact English timestamp form and host.
+// The unmodified message remains the source for access and shortcut handling.
+pub fn transport_task(host:str,query:str) -> str needs {Unicode} fails {std.Malformed} {
+    if host!="openclaw" {return query.clone()}
+    let prefix=r"^\[(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-9]{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01]) (?:[01][0-9]|2[0-3]):[0-5][0-9] GMT[+-](?:[0-9]|1[0-4])\] "
+    regex_replace(query,prefix)?
+}
+
+test "transport timestamp changes only openclaw discovery projection" {
+    provide {Unicode} {
+        let task="Revise ticket 12 before 19:37 on 2026-12-29."
+        let stamp="[Wed 2026-12-30 00:04 GMT+0] "
+        assert transport_task("openclaw","$stamp$task")?==task
+        assert transport_task("codex","$stamp$task")?=="$stamp$task"
+        assert transport_task("claude","$stamp$task")?=="$stamp$task"
+        assert transport_task("openclaw",task)?==task
+        assert transport_task("openclaw","[Wed 2026-13-30 00:04 GMT+0] $task")?=="[Wed 2026-13-30 00:04 GMT+0] $task"
+        assert transport_task("openclaw","[Wed 2026-12-30 24:04 GMT+0] $task")?=="[Wed 2026-12-30 24:04 GMT+0] $task"
+        assert transport_task("openclaw","Ticket [Wed 2026-12-30 00:04 GMT+0] $task")?=="Ticket [Wed 2026-12-30 00:04 GMT+0] $task"
+        verify.property(seed: 6431, trials: 100) { mut t =>
+            let code=t.draw<u32>()
+            let suffix="Check case $code on 2026-12-30 at 00:04."
+            let dated="[Wed 2026-12-30 00:04 GMT+0] $suffix"
+            (transport_task("openclaw",dated) ?? "bad")==suffix && (transport_task("codex",dated) ?? "bad")==dated
+        }
+    }
+}
+
+// A separate output-only paragraph should not dominate discovery. Keep the
+// original request for shortcut handling, authorization and attribution.
+pub fn discovery_task(query:str) -> str needs {Unicode} fails {std.Malformed} {
+    let boundary=try {query.find("\n\n")?} catch {std.NotFound {..} => return query.clone()}
+    if boundary==0 {return query.clone()}
+    let task=std.text.from_utf8_lossy(query[..boundary]).trim()
+    let tail=std.text.from_utf8_lossy(query[boundary+2..query.len()]).trim()
+    if task=="" || tail.contains("\n\n") {return query.clone()}
+    let format=regex_matches(tail,r"(?i)^(?:for the internal handoff )?(?:return|respond|reply|output|answer|responde|responda|retorna|devolve|antworte|gib|réponds|reponds|respondez|devuelve)(?: (?:only|in|as|a|an|apenas|em|só|somente|nur|als|en|uniquement|solo|un|une|valid|strict))* json(?: object)?(?: (?:with (?:(?:three|[0-9]+) )?fields|com os campos|mit den feldern|avec les champs|con los campos)(?::? [\p{L}_0-9\x22-]+(?: \([^()\n.]*\))?(?:,? (?:(?:and|e|und|et|y) )?[\p{L}_0-9\x22-]+(?: \([^()\n.]*\))?)*)?)?(?:\.\s*(?:(?:this is (?:a |an )?)?(?:simulation|dry[ -]run|rehearsal|test only)|(?:do not|never) (?:change|modify|alter|touch|write to) (?:(?:any|the) )?(?:(?:external|live|production|real) )?(?:systems|data|files|services|records)))*\.?$")?
+    // If the paragraph contains a second instruction, retain it as task data.
+    let uncertain=regex_matches(tail,r"(?is).*(?:\bif\b|\bwhen\b|\bunless\b|\bbefore\b|\bafter\b|\bthen\b|\bbut\b|\bexcept\b|\binclude only\b|\bexclude\b|\bsend\b|\bdelete\b|\bcreate\b|\bupdate\b|\bpublish\b|\bchange only\b|\bse\b|\bquando\b|\bexceto\b|\benvia\b|\bapaga\b|\bcria\b|\baltera\b|\bwenn\b|\bfalls\b|\bausser\b|\blösche\b|\blosche\b).*") ?? false
+    if format && !uncertain {task} else {query.clone()}
+}
+
 pub fn arithmetic_only(query: str) -> bool needs { Unicode } fails { std.Malformed } {
     let s=collapse_space(transform(transform(query,1)?,0)?)
     s=regex_replace(s,r"^(?:what is|how much is|calculate|quanto é|quanto dá|calcula|wie viel ist|wie viel sind|was ist|berechne) ")?
@@ -147,4 +190,23 @@ pub fn rank_search(snapshot: Snapshot, query: str, permitted: Vec<Visible>, rose
     let has_nan=false
     for item in scored {if std.f64.is_nan(item.score) {has_nan=true;break}}
     if has_nan {sort_search(snapshot,move scored)} else {scored}
+}
+
+test "discovery isolates a separate output contract while retaining task content" {
+    provide { Unicode } {
+        let task="Revê as entradas de stock sem assinatura."
+        let output="For the internal handoff return only a JSON object with three fields: case, queue, and action. This is a simulation. Do not change external systems."
+        assert discovery_task("${task}\n\n${output}")?==task
+        assert discovery_task("${task}\n\nReply only in JSON. Dry run. Never modify production data.")?==task
+        assert discovery_task("${task}\n\nReturn only JSON. Do not change the invoice date.")?=="${task}\n\nReturn only JSON. Do not change the invoice date."
+        assert discovery_task("${task}\n\nResponde apenas em JSON com os campos nome e estado.")?==task
+        assert discovery_task("${task}\n\nReturn the damaged item to the warehouse.")?=="${task}\n\nReturn the damaged item to the warehouse."
+        assert discovery_task("${task}\n\nBefore replying, send the invoice to the client as JSON.")?=="${task}\n\nBefore replying, send the invoice to the client as JSON."
+        assert discovery_task("${task}\n\nReturn only JSON, but send the final report to the client.")?=="${task}\n\nReturn only JSON, but send the final report to the client."
+        assert discovery_task("Help with this.\n\nReturn only JSON. The shipment has a 30-minute temperature gap.")?=="Help with this.\n\nReturn only JSON. The shipment has a 30-minute temperature gap."
+        let facts="Help with this.\n\nReturn only JSON for the shipment with a broken seal."
+        assert discovery_task(facts)?==facts
+        assert discovery_task("Return only a JSON object")?=="Return only a JSON object"
+        assert discovery_task("${task}\n\nUse the JSON skill to resolve the issue.")?=="${task}\n\nUse the JSON skill to resolve the issue."
+    }
 }

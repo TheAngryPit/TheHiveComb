@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { assessWithBlood } from '../../../bench/outcomes/pilot.mjs';
+
+const binary = process.env.COMB_BINARY ?? resolve('out/comb-gateway');
+function assess(input) {
+  const run = spawnSync(binary, ['v2','outcomes','assess'], { input: JSON.stringify(input), encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+const trial = (model, reference, result = 'pass') => ({ model, reference, case_id:'case', check_id:'check', revision:'revision', harness:'openclaw', config:'frozen', with_run:`${model}-with`, without_run:`${model}-without`, with_outcome:result, without_outcome:'pass', outcome_verified:true, delivery_verified:true, use_verified:true });
+const input = {case_id:'case', check_id:'check', revision:'revision', harness:'openclaw', config:'frozen', trials:[trial('reference-a',true),trial('reference-b',true),trial('target',false,'fail')]};
+assert.equal(assess(input).status, 'review_model_adaptation');
+input.trials[0].with_outcome = 'fail';
+input.trials[1].with_outcome = 'fail';
+assert.equal(assess(input).status, 'review_skill');
+input.trials[1].use_verified = false;
+assert.equal(assess(input).status, 'inconclusive');
+input.trials[1].use_verified = true;
+input.trials[1].model = 'reference-a';
+assert.equal(assess(input).status, 'inconclusive');
+const report = { tasks:[{task:'case', native:{outcome:'pass'}, comb:{outcome:'fail',receipt:{evidenceComplete:true,revisions:[{revision:'revision'}]}}}]};
+assert.deepEqual(assessWithBlood(report,binary),[{task:'case',status:'inconclusive',reason:'insufficient_verified_evidence'}]);
+console.log('Blood assessment and the real offline-pilot caller preserve uncertainty');
+const task = report.tasks[0];
+task.checkId = 'check';
+task.harness = 'openclaw';
+task.native.receipt = {state:'available',finished:true,activations:0,revisions:[]};
+task.comb.runId = 'target-with';
+task.native.runId = 'target-without';
+task.comb.receipt.revisions[0].skill = 'example';
+input.skill = 'example';
+input.trials = [trial('reference-a',true),trial('reference-b',true),trial('target',false,'fail')];
+const check = () => assessWithBlood(report,binary,[input])[0].status;
+assert.equal(check(), 'review_model_adaptation');
+input.trials[0].with_outcome = input.trials[1].with_outcome = 'fail';
+assert.equal(check(), 'review_skill');
+task.comb.runId = 'other';
+assert.equal(check(), 'inconclusive');
+task.comb.runId = 'target-with';
+task.checkId = 'other';
+assert.equal(check(), 'inconclusive');
+
+task.checkId = 'check';
+task.harness = 'other';
+assert.equal(check(), 'inconclusive');
+task.harness = 'openclaw';
+task.native.receipt = task.comb.receipt;
+assert.equal(check(), 'inconclusive');
+task.native.receipt = {state:'available',finished:true,activations:1,revisions:[{skill:'example'}]};
+assert.equal(check(), 'inconclusive');
+task.native.receipt = {state:'ambiguous',finished:true,activations:0,revisions:[]};
+assert.equal(check(), 'inconclusive');

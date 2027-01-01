@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, unlinkSync, symlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import extension from './preload.mjs';
+
+test('Pi hook sends only user turns to the enrolled loopback gateway, scoped without raw session identifiers', async () => {
+  const previous = process.env.HOME;
+  const home = mkdtempSync(join(tmpdir(), 'comb-pi-hook-'));
+  process.env.HOME = home;
+  try {
+    const folder = join(home, '.pi/agent');
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, 'mcp.json');
+    const save = (url = 'http://127.0.0.1:4791/mcp') => writeFileSync(file, JSON.stringify({mcpServers:{thehivecomb:{url,headers:{Authorization:'Bearer test-token'}}}}), { mode: 0o600 });
+    save();
+    let handler;
+    extension({ on: (name, fn) => { assert.equal(name, 'before_agent_start'); handler = fn; } });
+    const ctx = { sessionManager: { getSessionId: () => 'private-session', getLeafId: () => 'private-leaf' } };
+    const event = {messageType:'user', prompt:'Help prepare a meeting'};
+    let calls = 0, sent;
+    const request = async (url, options) => {
+      calls++;
+      assert.equal(url, 'http://127.0.0.1:4791/mcp');
+      assert.equal(options.redirect, 'error');
+      sent = JSON.parse(options.body);
+      assert(!options.body.includes('private-session'));
+      assert(!options.body.includes('private-leaf'));
+      return new Response(JSON.stringify({result:{status:'ok',action:'hint',why:'preload',text:'Prepare an agenda.'}}));
+    };
+    assert.equal(await handler({messageType:'custom'}, ctx, request), undefined);
+    assert.equal(await handler({...event, prompt:'/skill:meeting'}, ctx, request), undefined);
+    assert.equal(await handler({...event, prompt:'x'.repeat(4001)}, ctx, request), undefined);
+    assert.equal(calls, 0);
+    const out = await handler(event, ctx, request);
+    assert.equal(sent.params.preload, 'only');
+    assert.deepEqual(sent.params._meta, {'theangryskills/view': {model_invocable:true}});
+    assert.equal(sent.params.trigger, 'user');
+    assert.match(sent.params.session_id, /^[0-9a-f]{64}$/);
+    assert.match(sent.params.context_id, /^[0-9a-f]{64}$/);
+    assert.match(out.message.content, /Prepare an agenda/);
+    assert.equal(out.message.display, false);
+    const first = sent.params.context_id;
+    ctx.sessionManager.getLeafId = () => 'another-leaf';
+    await handler(event, ctx, request);
+    assert.notEqual(sent.params.context_id, first);
+    const quiet = async () => new Response(JSON.stringify({result:{status:'ok',action:'quiet',why:'no_fit',text:null}}));
+    assert.equal(await handler(event, ctx, quiet), undefined);
+    const revoked = async () => new Response('', {status:401});
+    assert.equal(await handler(event, ctx, revoked), undefined);
+    chmodSync(file, 0o644);
+    assert.equal(await handler(event, ctx, request), undefined);
+    chmodSync(file, 0o600);
+    save('http://example.com:4791/mcp');
+    assert.equal(await handler(event, ctx, request), undefined);
+    unlinkSync(file);
+    symlinkSync('/etc/passwd', file);
+    assert.equal(await handler(event, ctx, request), undefined);
+  } finally { process.env.HOME = previous; rmSync(home, {recursive:true,force:true}); }
+});

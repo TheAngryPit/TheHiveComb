@@ -1,5 +1,6 @@
 namespace comb
 priv struct Settings {
+    adapt:bool=false
     observe:bool
     rosetta:bool
     selective:bool
@@ -37,9 +38,10 @@ priv fn term_path(rosetta:bool,selective:bool) -> str needs {std.sys.Env} {
 priv fn settings() -> Settings needs {std.sys.Env} {
     let rosetta=env("THEHIVECOMB_ROSETTA")=="1"
     let selective=env("THEHIVECOMB_ROSETTA_SELECTIVE")=="1"
-    Settings {observe:env("THEHIVECOMB_DECISION_RECEIPTS")=="1",rosetta,selective,fast:env("THEHIVECOMB_ROSETTA_FAST")=="1",local_preroll:env("THEHIVECOMB_LOCAL_PREROLL")=="1",bitmaps:env("THEHIVECOMB_VISIBILITY_BITMAP")=="1",terms_file:term_path(rosetta,selective)}
+    Settings {adapt:env("COMB_MODEL_ADAPT")=="1",observe:env("THEHIVECOMB_DECISION_RECEIPTS")=="1",rosetta,selective,fast:env("THEHIVECOMB_ROSETTA_FAST")=="1",local_preroll:env("THEHIVECOMB_LOCAL_PREROLL")=="1",bitmaps:env("THEHIVECOMB_VISIBILITY_BITMAP")=="1",terms_file:term_path(rosetta,selective)}
 }
 priv struct Entry {
+    procedure:Option<str> = .None
     category:Category
     lower_name:str
     lower_folder:str
@@ -133,7 +135,19 @@ priv fn refresh(mut snap:Snapshot,dir:str,config:Settings,items:Vec<Rule>,force:
         let s=data.skills[i]
         by_handle.insert(s.handle.clone(),i)
         for res in s.resources {by_handle.insert(res.handle.clone(),i)}
-        extra.push(Entry {category:category(s,stored,items),lower_name:std.text.lower(s.name),
+        let procedure:Option<str> = .None
+        if config.adapt && s.resources_complete && s.resources.len()==0 && s.body.len()<=8000 && s.model_invocable {
+            let old=snap.by_handle.get_str(s.handle) ?? snap.extra.len()
+            if old<snap.extra.len() && old<snap.data.skills.len() &&
+                snap.data.skills[old].hash==s.hash && snap.data.skills[old].resources_complete &&
+                snap.data.skills[old].resources.len()==0 && snap.data.skills[old].model_invocable {
+                procedure=snap.extra[old].procedure.clone()
+            } else {
+                let content=std.text.from_utf8_lossy(s.body)
+                if compile_procedure(content) is .Some(plan) {procedure=procedure_projection(content,plan)}
+            }
+        }
+        extra.push(Entry {procedure,category:category(s,stored,items),lower_name:std.text.lower(s.name),
             lower_folder:std.text.lower(s.folder),aliases:aliases.get_str(s.hash) ?? []})
     }
     snap.retired=preserve_stale(snap,by_handle)

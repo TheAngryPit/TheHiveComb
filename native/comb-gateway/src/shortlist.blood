@@ -15,7 +15,9 @@ pub fn build_shortlist(rows: Vec<ShortlistRow>) -> ShortlistIndex needs { Unicod
     }
     ShortlistIndex {count:i,postings:move postings}
 }
-pub fn shortlist(index: ShortlistIndex, message: str, visible: Vec<u64>, limit: u64) -> ShortlistResult needs { Unicode } fails { std.Malformed } {
+// Broad words must not crowd out specific evidence. Count only the current
+// view, keep broad-only queries intact and never split an equal-score tier.
+pub fn shortlist(index: ShortlistIndex, message: str, visible: Vec<u64>, limit: u64, specific:bool) -> ShortlistResult needs { Unicode } fails { std.Malformed } {
     let positions:Map<u64,u64>=Map.new();let p:u64=0
     for row in visible {
         if row>=index.count || positions.contains(row) {fail std.Malformed {at:0}}
@@ -26,7 +28,18 @@ pub fn shortlist(index: ShortlistIndex, message: str, visible: Vec<u64>, limit: 
     let words:Vec<str>=[]
     for word in js_words(message)? {if !words.contains(word) {words.push(word.clone())}}
     let counts:Vec<u64>=Vec.filled(visible.len(),0)
+    let broad:Vec<str>=[]
+    let narrow=false
+    if specific {
+        for word in words {
+            let .Some(list)=index.postings.get_view_str(word) else {continue}
+            let count=0u64
+            for row in list.view_of() {if positions.contains(row) {count+=1}}
+            if count*3>visible.len() {broad.push(word.clone())} else if count>0 {narrow=true}
+        }
+    }
     for word in words {
+        if narrow && broad.contains(word) {continue}
         let .Some(list)=index.postings.get_view_str(word) else {continue}
         for row in list.view_of() {if positions.lookup(row) is .Some(pos) {counts[pos]+=1}}
     }
@@ -53,13 +66,29 @@ test "shortlist ranks visible matches once per term and refuses ties at 200" {
         let index=build_shortlist(rows)?
         let words=index.postings.get_view_str("photon")
         assert words.is_some()
-        let cut=shortlist(index,"aurora aurora photon",visible,200)?
+        let cut=shortlist(index,"aurora aurora photon",visible,200,false)?
         assert cut.indices.len()==2 && cut.indices[0]==1 && cut.indices[1]==2
-        let tie=shortlist(index,"entry",visible,200)?
+        let tie=shortlist(index,"entry",visible,200,false)?
         assert tie.indices.is_empty() && tie.why=="ambiguous_shortlist"
-        let exact=shortlist(index,"archive",visible,200)?
+        let exact=shortlist(index,"archive",visible,200,false)?
         assert exact.indices.len()==200 && exact.indices[0]==3 && exact.indices[199]==202
-        let absent=shortlist(index,"photon",visible.slice(1,202),200)?
+        let absent=shortlist(index,"photon",visible.slice(1,202),200,false)?
         assert absent.indices.is_empty() && absent.why=="no_shortlist_match"
+    }
+}
+
+test "common terms depend only on visible postings and cannot force a tied cut" {
+    provide {Unicode} {
+        let rows:Vec<ShortlistRow>=[]
+        for i in 0..15 {
+            rows.push(ShortlistRow {name:"entry",full:if i==0 {"contact"} else if i==1 {"absent"} else {"contact"}})
+        }
+        let index=build_shortlist(rows)?
+        let visible:Vec<u64>=[0,1,2,3,4,5]
+        let cut=shortlist(index,"entry absent",visible,3,true)?
+        assert cut.indices.len()==1 && cut.indices[0]==1
+        assert shortlist(index,"entry unknown",visible,3,true)?.why=="ambiguous_shortlist"
+        assert shortlist(index,"entry absent",visible,3,false)?.why=="ambiguous_shortlist"
+        assert shortlist(index,"entry contact",visible,3,true)?.why=="ambiguous_shortlist"
     }
 }

@@ -16,4 +16,5 @@ Package {
             libs: ["llhttp", "curl", "yaml", "crypto", "sqlite3"]
         }
     }
+    test_deps: [Dep { name: "verify", source: .Blood }]
 }

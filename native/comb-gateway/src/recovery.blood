@@ -1,0 +1,131 @@
+namespace comb
+
+@derive(std.Json)
+priv struct RecoveryExample {
+    key:str
+    failure:str
+    teacherRead:bool
+    teacherPassed:bool
+    studentFailed:bool
+}
+
+@derive(std.Json)
+priv struct RecoveryExamples { examples:Vec<RecoveryExample> }
+
+@derive(std.Json)
+priv struct RecoveryPolicy { version:u64, direct:u64, guide:u64 }
+
+@derive(std.Json)
+priv struct RecoveryEvent {
+    policy:RecoveryPolicy
+    event:str
+    available:bool
+    denied:bool
+    received:bool
+    attempts:u64
+}
+
+@derive(std.Json)
+priv struct RecoveryDecision { decision:str }
+
+priv fn recovery_learn(input:RecoveryExamples) -> RecoveryPolicy {
+    let direct=0u64
+    let guide=0u64
+    let keys:Vec<str>=[]
+    for e in input.examples {
+        if e.key.len()!=64 || !hex(e.key) || keys.contains(e.key) {continue}
+        keys.push(e.key.clone())
+        if !e.teacherRead || !e.teacherPassed || !e.studentFailed {continue}
+        if e.failure=="wrong_dispatch" {direct+=1}
+        if e.failure=="missed_read" {guide+=1}
+    }
+    RecoveryPolicy {version:1,direct,guide}
+}
+
+priv fn recovery_decide(e:RecoveryEvent) -> RecoveryDecision {
+    let decision="abstain"
+    if e.policy.version==1 && e.available && !e.denied && !e.received && e.attempts==0 {
+        if e.event=="wrong_dispatch" && e.policy.direct>=2 {decision="direct"}
+        if e.event=="missed_read" && e.policy.guide>=2 {decision="guide"}
+    }
+    RecoveryDecision {decision}
+}
+
+priv fn recovery_cli(mode:str) -> u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
+    let raw=std.sys.Stdio.read_all_bytes(1048576)?
+    let text=raw.to_str() catch {std.Malformed {..} => return 2}
+    let parsed=decode(text)
+    if !unique_fields(parsed,0) {
+        if mode=="decide" {std.sys.Stdio.write_out("{\"decision\":\"abstain\"}\n")?; return 0}
+        return 2
+    }
+    if mode=="learn" {
+        let input=std.json.decode<RecoveryExamples>(text) catch {std.json.Bad {..} => return 2}
+        std.sys.Stdio.write_out(std.json.encode(recovery_learn(input)))?
+        std.sys.Stdio.write_out("\n")?
+        return 0
+    }
+    let input=std.json.decode<RecoveryEvent>(text) catch {std.json.Bad {..} => {std.sys.Stdio.write_out("{\"decision\":\"abstain\"}\n")?; return 0}}
+    std.sys.Stdio.write_out(std.json.encode(recovery_decide(input)))?
+    std.sys.Stdio.write_out("\n")?
+    0
+}
+
+priv fn recovery_example(key:str,kind:str) -> RecoveryExample {
+    RecoveryExample {key:key.clone(),failure:kind.clone(),teacherRead:true,teacherPassed:true,studentFailed:true}
+}
+
+test "recovery learns only distinct validated examples" {
+    let a=recovery_example("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","wrong_dispatch")
+    let b=recovery_example("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","wrong_dispatch")
+    let c=recovery_example("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","missed_read")
+    let d=recovery_example("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","missed_read")
+    d.teacherPassed=false
+    let input=RecoveryExamples {examples:[a.clone(),b,a,c,d]}
+    let p=recovery_learn(input)
+    assert p.direct==2
+    assert p.guide==1
+    assert p.version==1
+}
+
+test "recovery denies unavailable, revoked, delivered and repeated actions" {
+    let e=RecoveryEvent {policy:RecoveryPolicy {version:1,direct:2,guide:2},event:"wrong_dispatch",available:true,denied:false,received:false,attempts:0}
+    assert recovery_decide(e).decision=="direct"
+    e.event="missed_read"
+    assert recovery_decide(e).decision=="guide"
+    e.denied=true
+    assert recovery_decide(e).decision=="abstain"
+    e.denied=false
+    e.received=true
+    assert recovery_decide(e).decision=="abstain"
+    e.received=false
+    e.available=false
+    assert recovery_decide(e).decision=="abstain"
+    e.available=true
+    e.attempts=1
+    assert recovery_decide(e).decision=="abstain"
+    e.attempts=0
+    e.policy.version=2
+    assert recovery_decide(e).decision=="abstain"
+}
+
+test "recovery never bypasses a revocation" {
+    verify.property(seed: 3821, trials: 100) { mut t =>
+        let e=RecoveryEvent {policy:RecoveryPolicy {version:1,direct:t.uint_span(0,100),guide:t.uint_span(0,100)},event:if t.draw<bool>() {"wrong_dispatch"} else {"missed_read"},available:t.draw<bool>(),denied:true,received:t.draw<bool>(),attempts:t.uint_span(0,5)}
+        recovery_decide(e).decision=="abstain"
+    }
+}
+
+test "recovery input rejects incomplete and mistyped events" {
+    assert (try std.json.decode<RecoveryEvent>("{\"policy\":{\"version\":1,\"direct\":2,\"guide\":2},\"event\":\"wrong_dispatch\",\"available\":true,\"received\":false,\"attempts\":0}")).is_err()
+    assert (try std.json.decode<RecoveryEvent>("{\"policy\":{\"version\":1,\"direct\":2,\"guide\":2},\"event\":\"wrong_dispatch\",\"available\":true,\"denied\":\"false\",\"received\":false,\"attempts\":0}")).is_err()
+    assert (try std.json.decode<RecoveryExamples>("{\"examples\":[{\"key\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"failure\":\"wrong_dispatch\",\"teacherRead\":true,\"teacherPassed\":true}]}")).is_err()
+}
+
+test "recovery needs two examples for each decision" {
+    verify.property(seed: 3822, trials: 100) { mut t =>
+        let event=if t.draw<bool>() {"wrong_dispatch"} else {"missed_read"}
+        let e=RecoveryEvent {policy:RecoveryPolicy {version:1,direct:t.uint_span(0,1),guide:t.uint_span(0,1)},event,available:true,denied:false,received:false,attempts:0}
+        recovery_decide(e).decision=="abstain"
+    }
+}

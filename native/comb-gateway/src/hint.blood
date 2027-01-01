@@ -85,11 +85,13 @@ priv fn rerank(s:Session)->str {
  while i<s.order.len() && i<5 {
   let skill=if s.order[i].known {lookup(s.skills,s.order[i].name)} else {Skill {name:"undefined",description:"",full:"",excerpt:""}}
   let full=skill.full.clone()
-  let detail=if full=="" {skill.excerpt.clone()} else if skill.excerpt=="" {full.clone()} else {std.text.join([full.clone(),skill.excerpt.clone()]," — ")}
-  let key=label(skill.name)
-  let entry="${q(key)}:${q(detail)}"
-  if positions.get_cloned_str(key) is .Some(pos) {options[pos]=move entry}
-  else {positions.insert(key,options.len());options.push(move entry)}
+  let detail=if full=="" {skill.description.clone()} else {full.clone()}
+  if s.order[i].known {
+   let key=label(skill.name)
+   let entry="${q(key)}:${q(detail)}"
+   if positions.get_cloned_str(key) is .Some(pos) {options[pos]=move entry}
+   else {positions.insert(key,options.len());options.push(move entry)}
+  }
   let described=if s.order[i].known {full.clone()} else {"undefined"}
   let instruction="Does the skill `${skill.name}` do the specific thing that `request` asks for? It is described as: $described"
   questions.push("\"fits_$i\":{\"type\":\"boolean\",\"instructions\":${q(instruction)}}")
@@ -326,7 +328,7 @@ pub fn accept(mut s:Session,model:str,answers:std.json.Value) {
   let i:u64=0
   while i<s.order.len() && i<5 {
    let name=if s.order[i].known {s.order[i].name.clone()} else {"undefined"}
-   let rerank=numeric(field(probabilities,label(name))) ?? 0.0
+   let rerank=if s.order[i].known {numeric(field(probabilities,label(name))) ?? 0.0} else {0.0}
    let fits=prob(field(answers,"fits_$i")) ?? 0.0
    s.candidates.push(Candidate {name:name.clone(),p:s.order[i].p,rerank,fits,known:s.order[i].known})
    i=i+1

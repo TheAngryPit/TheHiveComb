@@ -1,6 +1,6 @@
 {
   "name": "thehivecomb",
-  "version": "0.1.0-beta.8",
+  "version": "0.1.0-beta.9.3",
   "description": "Public beta for OpenClaw. Find and load skills from your local TheHiveComb gateway with per-agent controls. Requires a separate gateway setup.",
   "type": "module",
   "private": true,
@@ -16,8 +16,12 @@
     }
   },
   "files": [
+    "assets/icon.png",
     "index.js",
     "hint.js",
+    "concepts.js",
+    "literal-compositional.js",
+    "literal-portuguese.js",
     "openclaw.plugin.json",
     "skills",
     "README.md",

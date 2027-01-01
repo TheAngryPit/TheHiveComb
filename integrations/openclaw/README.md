@@ -1,3 +1,5 @@
+![TheHiveComb — Bloody Beta](https://raw.githubusercontent.com/TheAngryPit/TheHiveComb/b8c2750731dd60e0703819edc0058ebda984caf5/docs/brand/bloody-banner.jpg)
+
 # TheHiveComb for OpenClaw
 
 **Your agent can know where to find a skill without carrying the entire catalogue into every conversation.** TheHiveComb gives OpenClaw a searchable local vault. Keep your usual shortcuts and choose which agents can see each skill.
@@ -233,3 +235,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ```
+
+### Experimental JSON response delivery
+
+A local operator can opt in by setting `COMB_MODEL_ADAPT=1` and `COMB_DELIVERY_BINARY` to the absolute path of a compatible Blood gateway executable before starting OpenClaw. For an explicitly JSON-only request with a complete inline procedure and no companion resources, the plugin may remove a single enclosing Markdown fence from a final channel reply. It matches the agent session and run, sends the bounded text to `v2 delivery json`, and uses the returned content only when the gateway validates it and its bytes match the original fenced object. The procedure and values are unchanged. Missing correlation, invalid JSON, duplicate keys, attachments, other output, process failures and timeouts leave the reply unchanged. This channel delivery hook does not change the stored transcript and does not run on `openclaw agent --local` output. It does not evaluate whether an answer is correct.

@@ -48,7 +48,7 @@ const receiptFile = (env: Env) => path.join(env.gateway, 'installs', 'openclaw.j
 const configFile = (env: Env) => path.join(env.state, 'openclaw.json');
 const pluginDir = (env: Env) => path.join(env.gateway, 'installs', 'openclaw-plugin');
 const tokenFile = (env: Env) => path.join(env.gateway, 'installs', 'openclaw.token');
-const pluginFiles = ['LICENSE', 'README.md', 'hint.js', 'index.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
+const pluginFiles = ['LICENSE', 'README.md', 'concepts.js', 'hint.js', 'index.js', 'literal-compositional.js', 'literal-portuguese.js', 'openclaw.plugin.json', 'package.json', 'skills/skill-vault/SKILL.md'];
 /** The files under a folder, at any depth, as sorted "/" separated paths. */
 const filesUnder = async (dir: string) => (await fs.readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => !e.isDirectory()).map((e) => path.relative(dir, path.join(e.parentPath, e.name))).sort();
 const calls = async (env: Env) => (await fs.readFile(env.log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);

@@ -271,7 +271,7 @@ async function check(options: Options, vault: PreparedVault): Promise<Check> {
   }
 }
 
-function summary(result: { status: string; vault: Vault; gateway: Gateway; hosts: Record<string, Host>; check: Check; next: string }): string {
+function summary(result: { status: string; vault: Vault; gateway: Gateway; hosts: Record<string, Host>; check: Check; next: string; privacy?: string }): string {
   const lines = [`TheHiveComb init${result.status === "preview" ? " (dry run: nothing changed)" : ""}`];
   const vault = result.vault.plan ?? (result.vault.created ? `sample vault created at ${result.vault.root}` : `using ${result.vault.root}`);
   lines.push(`  Vault        ${vault}`);
@@ -294,6 +294,7 @@ function summary(result: { status: string; vault: Vault; gateway: Gateway; hosts
   const check = result.check.status === "ok" ? `searched "${result.check.query}" and loaded ${result.check.loaded}`
     : result.check.status === "skipped" ? `would search "${result.check.query}" and load the top match` : `failed (${result.check.reason})`;
   lines.push(`  Check        ${check}`);
+  if (result.privacy) lines.push(`  Privacy      ${result.privacy}`);
   lines.push("", result.next, "");
   return lines.join("\n");
 }
@@ -344,7 +345,9 @@ export async function runInit(argv: string[]): Promise<number> {
     : status === "preview" ? "Run again without --dry-run to do it."
     : reason === "no_host_connected" ? "No agent host was connected. Install Claude Code or Codex, then run thehivecomb init again."
     : "Fix the line marked above, then run thehivecomb init again. It only repeats what is missing.";
-  const result = { status, vault, gateway, hosts, check: proof, next };
+  const privacy = "When active, prompt hooks send prompt text to the local gateway. If you configure TypeSafe, Jev can receive prompt text and candidate skill details.";
+  const disclose = connected.some(target => hosts[target]?.status !== "would_connect");
+  const result = { status, vault, gateway, hosts, check: proof, next, ...(disclose ? { privacy } : {}) };
   process.stdout.write(options.json ? `${JSON.stringify({ schema_version: schema, reason, ...result })}\n` : summary(result));
   return status === "ok" || status === "preview" ? 0 : 1;
 }

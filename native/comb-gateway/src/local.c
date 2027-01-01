@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <pwd.h>
 #include <stdio.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -117,7 +118,26 @@ int32_t comb_sibling(const uint8_t *a,size_t na,const uint8_t *b,size_t nb) {
     if(!to_path(p,a,na) || !to_path(q,b,nb) || !realpath(p,x) || !realpath(q,y)) return 0;
     char *slash=strrchr(x,'/');
     if(!slash || slash==x || !strcmp(x,y) || strcmp(q,y)) return 0;
-    return !strncmp(x,y,(size_t)(slash-x)+1);
+    size_t nx=strlen(x),ny=strlen(y);
+    if((ny>nx && !memcmp(x,y,nx) && y[nx]=='/') ||
+       (nx>ny && !memcmp(x,y,ny) && x[ny]=='/')) return 0;
+    if(!strncmp(x,y,(size_t)(slash-x)+1)) return 1;
+    if(!owner_mode) return 0;
+    struct passwd account,*result=NULL;
+    char storage[16384];
+    if(getpwuid_r(getuid(),&account,storage,sizeof storage,&result) || !result) return 0;
+    const char *home=account.pw_dir;
+    size_t n=strlen(home);
+    if(n<=1 || nx<=n || ny<=n || strncmp(home,x,n) || strncmp(home,y,n)
+        || x[n]!='/' || y[n]!='/') return 0;
+    for(;;) {
+        struct stat st;
+        if(lstat(y,&st) || !S_ISDIR(st.st_mode) || st.st_uid!=getuid() || (st.st_mode&022)) return 0;
+        char *last=strrchr(y,'/');
+        if(!last) return 0;
+        if((size_t)(last-y)<n) return 1;
+        *last=0;
+    }
 }
 int32_t comb_digest(const uint8_t *b,size_t len,uint8_t *out,size_t n) {
     if(n!=64) return -1;

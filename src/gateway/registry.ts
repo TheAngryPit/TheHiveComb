@@ -132,7 +132,7 @@ async function readEntryFile(dir: string, name: string, expectedHash: string): P
  * touch another's entry, and revoking deletes a file. There is no shared file to update and so nothing to lock.
  * No registry yet is an empty list; an untrusted directory or an unreadable or malformed entry is an error.
  */
-async function scanRegistry(gatewayDir: string): Promise<(VaultEntry | null)[]> {
+export async function scanRegistry(gatewayDir: string): Promise<(VaultEntry | null)[]> {
   let dir: string;
   let names: string[];
   try {

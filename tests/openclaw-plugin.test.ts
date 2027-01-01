@@ -96,7 +96,7 @@ test('the plugin registers exactly the tools its manifest declares, with guidanc
     assert.match(registration.promptGuidance, /vault_read/);
     assert.match(registration.promptGuidance, /next/);
     // not required by the schema: OpenClaw validates the whole object on each 'config set', so required keys could never be set one by one
-    assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['compactHistory', 'gatewayUrl', 'hint', 'hintLog', 'hintSource', 'inlinePreload', 'preload', 'tokenFile', 'vaultRoot']);
+    assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['compactHistory', 'gatewayUrl', 'hint', 'hintLog', 'hintSource', 'independentTasks', 'inlinePreload', 'preload', 'tokenFile', 'vaultRoot']);
     assert.equal(manifest.configSchema.required, undefined);
   });
 });
@@ -411,7 +411,8 @@ test('a clear fit hints that skill by name: gates and triage in parallel with bo
     assert.deepEqual(Object.keys(triage.questions).sort(), ['skill', 'skill_r']);
     assert.deepEqual(Object.keys(triage.questions.skill.criteria), [...Object.keys(triage.questions.skill_r.criteria)].reverse(), 'the second Choice lists the options in reverse');
     assert.deepEqual(Object.keys(rerank.questions).sort(), ['fits_0', 'fits_1', 'skill']);
-    assert.match(rerank.questions.skill.criteria['alpha-design'], /typography/, 'the rerank reads the skill\'s own text');
+    assert.match(rerank.questions.skill.criteria['alpha-design'], /typography/, 'rerank keeps the metadata description');
+    assert.ok(decide.calls.every((call) => !JSON.stringify(call.input).includes('alphabodycanary')), 'no provider request may contain a skill body');
     for (const input of [gates, triage, rerank]) {
       assert.equal(input.state.request, 'make the landing page fonts nicer');
       assert.equal(input.state.previous_reply, 'I shipped the page.');

@@ -18,7 +18,7 @@ const dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=n
 const json = (file) => JSON.parse(readFileSync(path.join(root, file), "utf8"));
 const version = json("package.json").version;
 if (json("integrations/openclaw/package.json").version !== version) throw new Error("OpenClaw plugin version mismatch");
-if (!/^\d+\.\d+\.\d+-beta\.\d+$/.test(version)) throw new Error("Expected a beta version");
+if (!/^\d+\.\d+\.\d+-beta\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?$/.test(version)) throw new Error("Expected a beta version");
 const locked = json("package-lock.json").packages["node_modules/yaml"].version;
 if (json("node_modules/yaml/package.json").version !== locked || json("package.json").dependencies.yaml !== locked) throw new Error("Installed yaml does not match the lockfile");
 const scratch = process.env.COMB_BUILD_DIR || path.join(root, ".scratch");
@@ -38,10 +38,11 @@ function copy(relative, sourceRoot = root) {
     copyFileSync(source, path.join(stage, relative));
   } else throw new Error(`Unexpected file: ${relative}`);
 }
-for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-typesafe-key.sh", "bin/thehivecomb", "bin/theangry-skills", "integrations/openclaw/package.json", "integrations/openclaw/openclaw.plugin.json", "integrations/openclaw/index.js", "integrations/openclaw/hint.js", "integrations/openclaw/README.md", "integrations/openclaw/LICENSE", "integrations/openclaw/skills/skill-vault/SKILL.md", "node_modules/yaml/package.json", "node_modules/yaml/LICENSE", "node_modules/yaml/dist", "node_modules/yaml/util.js"]) copy(file);
+for (const file of ["LICENSE", "SECURITY.md", "package.json", "scripts/set-typesafe-key.sh", "bin/thehivecomb", "bin/theangry-skills", "integrations/openclaw/package.json", "integrations/openclaw/openclaw.plugin.json", "integrations/openclaw/index.js", "integrations/openclaw/hint.js", "integrations/openclaw/concepts.js", "integrations/openclaw/literal-compositional.js", "integrations/openclaw/literal-portuguese.js", "integrations/openclaw/README.md", "integrations/openclaw/LICENSE", "integrations/openclaw/skills/skill-vault/SKILL.md", "node_modules/yaml/package.json", "node_modules/yaml/LICENSE", "node_modules/yaml/dist", "node_modules/yaml/util.js"]) copy(file);
 writeFileSync(path.join(stage, "README.txt"), `TheHiveComb ${version} for ${linux ? "Linux x86_64" : "macOS"}
 Source base commit ${revision}${dirty ? " (working tree contains uncommitted changes)" : ""}
 OpenClaw plugin ${version} included. Requires Node.js 26.15.1 or later in the 26.x series.
+Pi users can start with integrations/pi/README.md. For Pi Roam per-session vaults and optional pre-roll, see integrations/pi/roam/README.md.
 Hermes users can start with docs/hermes.md. The optional CLI adapter stays off until you enable it.
 See docs/upgrade.md for upgrades and rollback.
 Start with a sample vault and grant access only to trusted skills.
@@ -72,6 +73,7 @@ if (bloodRuntime) {
   }
   for (const relative of ["bin/comb-gateway", "lib", "notices", ...(linux ? ["libexec"] : [])]) copy(relative, sourceRoot);
 }
+for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam-vault.mjs", "integrations/pi/roam/binding.mjs", "integrations/pi/roam/binding.d.mts", "integrations/pi/roam/tools.mjs", "integrations/pi/roam/tools.d.mts", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json", "docs/releases/beta.9.2.md", "docs/releases/beta.9.3.md", "docs/managed-updates.md"]) copy(file);
 for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md", "docs/blood.md"]) copy(file);
 if (linux) copy("docs/linux.md");
 built("dist/src");

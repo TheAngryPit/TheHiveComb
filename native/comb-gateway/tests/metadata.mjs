@@ -22,7 +22,18 @@ const glossary=Object.fromEntries(Array.from(glossarySource.matchAll(/([\p{L}]+)
 if(Object.keys(glossary).length!==glossarySource.split(":").length-1||!glossary.chave) throw Error("Unexpected glossary format");
 const result = ["namespace comb","",
   line("pick_instructions",questions.pick_a.instructions),
-  line("any_fits",questions.any_fits),
+  `priv fn any_fits(selective:bool) -> str {
+    if selective {return r###"${JSON.stringify(buildPreloadRequest("",[],false,true).questions.any_fits)}"###}
+    r###"${JSON.stringify(questions.any_fits)}"###
+}
+
+test "selective fit rubric distinguishes task guidance from general knowledge" {
+    let normal=decode(any_fits(false))
+    let focused=decode(any_fits(true))
+    assert get(js(normal,"criteria"),"true").contains("carry out a task")
+    assert get(js(focused,"criteria"),"true").contains("Finding a procedure does not authorize")
+    assert get(js(focused,"criteria"),"false").contains("general fact")
+}`,
   "priv fn glossary(word:str) -> str { match word {",...Object.entries(glossary).map(([pt,en])=>'    "' + pt + '" => "' + en + '",'),
   '    _ => ""',"} }",
   ...Object.entries({tools_json:tools,version_key:versionKey,modern_version:modernProtocol,supported_versions:allProtocols,

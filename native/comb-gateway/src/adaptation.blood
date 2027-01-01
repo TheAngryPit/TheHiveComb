@@ -1,0 +1,46 @@
+namespace comb
+
+@derive(std.Json)
+priv struct DeliveryPlan {
+    compiled:bool=false
+    profile:str
+    guidance:str
+    structured:bool
+}
+
+priv fn delivery_plan(profile:str, resources:u64, structured:bool) -> Option<DeliveryPlan> {
+    if resources!=0 {return .None}
+    let guidance=if profile=="gemma" {
+        "The complete instructions above are already loaded. The procedure name is a label, not a tool. Do not look it up again. Match the user's facts to the conditions and follow the applicable steps. When an instruction explicitly cites a step, use the literal text of that step. Use tools only for separate work that is necessary and authorized."
+    } else if profile=="haiku" {
+        "Use the supplied procedure directly. Check conditions and required details silently. No repeated lookup."
+    } else if profile=="luna" {
+        "Apply the supplied procedure directly. Check conditions, literal values and punctuation."
+    } else {return .None}
+    if structured {
+        guidance.push(" Return just the requested JSON. Copy literal values exactly, including final punctuation. No explanation, Markdown or extra keys. Never guess missing data.")
+    }
+    guidance.push(" No new permissions.")
+    .Some(DeliveryPlan {profile:profile.clone(),guidance,structured})
+}
+
+test "model adaptation cannot skip resources or adapt an unknown profile" {
+    assert delivery_plan("other",0,true).is_none()
+    verify.property(seed: 924, trials: 100) { mut t =>
+        let count=t.uint_span(1,10000)
+        delivery_plan("gemma",count,t.draw<bool>()).is_none()
+    }
+}
+
+test "model adaptation keeps plain requests plain" {
+    for profile in ["gemma","luna","haiku"] {
+        for structured in [true,false] {
+            let plan=delivery_plan(profile,0,structured)
+            assert !plan.is_none()
+            if plan is .Some(p) {
+                assert p.guidance.contains("JSON")==structured
+                assert p.profile==profile
+            }
+        }
+    }
+}

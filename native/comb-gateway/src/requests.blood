@@ -9,6 +9,9 @@ priv struct Offer {
 }
 priv struct RequestHint {
     message:str
+    discovery:str
+    rosetta_terms:str
+    concept_description:str
     previous:str
     mode:str
     select_only:bool
@@ -37,6 +40,7 @@ priv struct Ticket {
     fast:bool=false
     selective:bool=false
     local_preroll:bool=false
+    concept_approval:bool=false
     advisory_revision:str=""
     index_digest:str=""
     session:Option<comb.hint.Session> = .None
@@ -96,6 +100,8 @@ priv fn parse_input(r:Request) -> RequestHint {
     let seen=js(r.params,"seen")
     let trigger=trigger_of(r.params) ?? ""
     RequestHint {message:if std.text.trim(raw)=="" {""} else {comb.vault.name_limit(raw,4000)},
+        discovery:"",rosetta_terms:if utf16_len(get(r.params,"rosetta_terms"))<=256 {get(r.params,"rosetta_terms")} else {""},
+        concept_description:if utf16_len(get(r.params,"concept_description"))<=512 {get(r.params,"concept_description")} else {""},
         previous:if std.text.trim(previous)=="" {""} else {last_chars(previous,4000)},
         mode:get(r.params,"preload"),select_only:r.h.host=="openclaw" && flag(r.params,"selection_only"),
         started:trigger=="" || trigger=="manual" || trigger=="user",seen:seen.is_object(),
@@ -178,11 +184,30 @@ priv fn candidates_generation(snap:Snapshot,ids:Vec<u64>) -> str needs {Local} {
     digest(std.json.encode(data))
 }
 priv fn preloaded_by(r:Request,request:RequestHint,rosetta:bool) -> bool {
-    if !request.started || request.mode=="skip" {return false}
-    match r.h.host {
+    preload_allowed(r.h.host,request.mode,request.started,rosetta)
+}
+priv fn preload_allowed(host:str,mode:str,started:bool,rosetta:bool) -> bool {
+    if !started || mode=="skip" {return false}
+    match host {
         "openclaw" | "claude" => true,
-        "codex" => request.mode=="auto",
-        "hermes" => rosetta && request.mode=="only",
+        "codex" => mode=="auto",
+        "hermes" => rosetta && mode=="only",
+        "pi" | "pi-roam" => mode=="only",
         _ => false,
+    }
+}
+
+test "Pi pre-roll requires an explicit request from a user turn" {
+    for host in ["pi","pi-roam"] {
+        assert preload_allowed(host,"only",true,false)
+        assert !preload_allowed(host,"only",false,true)
+        assert !preload_allowed(host,"auto",true,true)
+        assert !preload_allowed(host,"skip",true,true)
+    }
+    verify.property(seed: 925, trials: 100) { mut t =>
+        let started=t.draw<bool>()
+        let opt_in=t.draw<bool>()
+        let mode=if opt_in {"only"} else {"auto"}
+        preload_allowed("pi-roam",mode,started,t.draw<bool>())==(started && opt_in)
     }
 }

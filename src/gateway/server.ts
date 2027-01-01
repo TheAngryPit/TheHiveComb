@@ -17,7 +17,7 @@ import { readStore } from "../vault/type-store.js";
 import { readLedger } from "../pins/ledger.js";
 import { listCap } from "../vault/mcp-skills.js";
 import { randomUUID } from "node:crypto";
-import { isHintTrigger, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger, type Use } from "./usage.js";
+import { isHintTrigger, receiptCallId, skillChangeActions, skillChangeSources, usageRecorder, type ActivationSource, type HintTrigger, type Use } from "./usage.js";
 import { isSearchCall, noRanking } from "./usage-snapshots.js";
 import { answerHint, hintMethod, parseHintRequest, readHintConfig, runIdOf } from "./hint.js";
 import { advisoryAllowed, PreloadRouting, preloadMaxSkills, preloadAnswer, preloadBodyChars, preloadBudgetMs, preloadedLedger, recordPreload, runPreload, type PreloadOutcome } from "./preload.js";
@@ -142,11 +142,11 @@ const recipientOf = (harness: string, context: string | null) =>
   context && context !== "[null,null]" ? createHmac("sha256", harness).update(context).digest("hex") : null;
 const deliveryKey = (agent: string | null, session: string | null | undefined, run: string | null | undefined, context: string | null) =>
   context && (session || run) ? JSON.stringify([agent, session, session ? null : run, context]) : null;
-const correlation = (row: Record<string, unknown>) => ({
+const correlation = (row: Record<string, unknown>, host = "") => ({
   context: deliveryContext(row),
   session: runIdOf(row.session_id) ?? null,
   run: runIdOf(row.run) ?? null,
-  toolCall: runIdOf(row["claudecode/toolUseId"]) ?? runIdOf(row.tool_call_id) ?? null,
+  toolCall: runIdOf(row["claudecode/toolUseId"]) ?? receiptCallId(host, row.tool_call_id),
 });
 const unknownRevision = { revision: null, revisionStatus: "unknown" } as const;
 
@@ -340,7 +340,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         await vault.refresh();
         const found = typeof name === "string" ? vault.byName(name, allow) : null;
         if (!found || !("skill" in found)) return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: false } };
-        receipts.push({ evidence: Promise.resolve(unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", ...correlation(row) });
+        receipts.push({ evidence: Promise.resolve(unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: "native_read", ...correlation(row, current.host) });
         return { jsonrpc: "2.0", id: id ?? null, result: { status: "ok", recorded: true } };
       }
       if (isSkillChanged(message)) {
@@ -370,7 +370,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         if (use.op !== "load") usage.record({ host: current.host, harness: current.id, agent, ...use });
         if (use.op !== "load") return;
         const found = vault.byName(use.folder);
-        if ("skill" in found && (!preloadLoad || found.skill.body.toString("utf8").length <= preloadBodyChars)) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : preloadLoad ? "preload" : "vault_load", use: shortcut || preloadLoad ? undefined : { host: current.host, harness: current.id, agent, ...use }, ...correlation(plain(plain(carriedParams)._meta)) });
+        if ("skill" in found && (!preloadLoad || found.skill.body.toString("utf8").length <= preloadBodyChars)) receipts.push({ evidence: vault.revisionEvidence(found.skill).catch(() => unknownRevision), skill: found.skill, host: current.host, harness: current.id, agent, source: shortcut ? "shortcut" : preloadLoad ? "preload" : "vault_load", use: shortcut || preloadLoad ? undefined : { host: current.host, harness: current.id, agent, ...use }, ...correlation(plain(plain(carriedParams)._meta), current.host) });
       };
       const vaultReply = await handleVaultMcp(message, vault, use => uses.push(use), { allow, hot, fresh: ranking.fresh, usage: ranking.scores });
       for (const use of uses) if (use.op === "load") onUse(use);
@@ -415,6 +415,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
         const selectionOnly = work.host === "openclaw" && request.selectionOnly;
         const seen = selectionOnly ? undefined : request.seen;
         const preloadMeter = measure(observe, work.host, work.skills.length, "preload", slot(work.harness, work.agent));
+        const piPreload = (work.host === "pi" || work.host === "pi-roam") && request.preloadOnly;
         const hermesPreload = work.host === "hermes" && work.vault.rosetta && request.preloadOnly;
         const resourceCalls = hermesPreload ? claudeHintCalls(defaultMcpName.replaceAll("-", "_")) : calls;
         const loadHandle = (handle: string) => resourceCalls?.loadHandle(handle) ?? `vault_load ${JSON.stringify({ handle })}`;
@@ -437,7 +438,7 @@ export async function startGateway(options: { decisionOrigin?: import("./decisio
           ? await work.vault.revisionEvidence(top.skill).catch(() => unknownRevision) : unknownRevision;
         const preliminary = eligible && preliminaryEvidence.revisionStatus === "complete" && preliminaryEvidence.revision
           ? { name: top.skill.name, revision: preliminaryEvidence.revision, ...(selective && indexDigest ? { indexDigest } : {}) } : undefined;
-        const preloaded = (preloadHosts.has(work.host) || hermesPreload) && personStarted(work.trigger) && !request.preloadSkip
+        const preloaded = (preloadHosts.has(work.host) || hermesPreload || piPreload) && personStarted(work.trigger) && !request.preloadSkip
           && (work.host !== "codex" || request.preloadAuto === true)
           ? await runPreload({
             preliminary, scanComplete: work.scanComplete, ranked: work.ranked.map(({ skill, score, hits, rareHits }) => ({ name: skill.name, score, hits, rareHits })), count: preloadMeter?.count, shortlistIndex: work.shortlistIndex, rosetta: work.vault.rosetta, focus: work.focus,
