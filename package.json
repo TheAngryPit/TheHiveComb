@@ -26,6 +26,7 @@
     "integrations/pi/README.md",
     "integrations/pi/connect.mjs",
     "integrations/pi/preload.mjs",
+    "integrations/pi/roam-stdio.mjs",
     "docs/rosetta.md",
     "scripts/set-typesafe-key.sh",
     "CONTRIBUTING.md",

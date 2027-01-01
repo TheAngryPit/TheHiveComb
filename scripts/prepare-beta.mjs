@@ -73,7 +73,7 @@ if (bloodRuntime) {
   }
   for (const relative of ["bin/comb-gateway", "lib", "notices", ...(linux ? ["libexec"] : [])]) copy(relative, sourceRoot);
 }
-for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "docs/releases/beta.9.2.md", "docs/managed-updates.md"]) copy(file);
+for (const file of ["integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "docs/releases/beta.9.2.md", "docs/managed-updates.md"]) copy(file);
 for (const file of ["integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "docs/hermes.md", "docs/rosetta.md", "docs/upgrade.md", "docs/blood.md"]) copy(file);
 if (linux) copy("docs/linux.md");
 built("dist/src");
