@@ -1,6 +1,6 @@
 # Find the skills you already have
 
-Run the preview from your own account, in the environment you use for that profile. You only need the built CLI. No agent executable, gateway, provider key or registration is required. This command is available in this checkout after compilation. The released beta.9.3 predates it.
+Run the preview from your own account, in the environment you use for that profile. You only need the built CLI. No agent executable, gateway, provider key or registration is required. Use the beta.9.4 candidate or build this checkout. Beta.9.3 does not include this command.
 
 ```sh
 ./bin/thehivecomb onboard
