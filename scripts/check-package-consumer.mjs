@@ -26,7 +26,7 @@ if (["darwin", "linux"].includes(process.platform)) {
   checkNativePaths(hook);
   checkNativePaths(path.join(nativeDir, "comb_engine.wasm"));
 }
-for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs"]) {
+for (const relative of ["docs/hermes.md", "docs/rosetta.md", "integrations/hermes/__init__.py", "integrations/hermes/plugin.yaml", "integrations/pi/README.md", "integrations/pi/connect.mjs", "integrations/pi/preload.mjs", "integrations/pi/roam-stdio.mjs", "integrations/pi/roam-grant.mjs", "integrations/pi/roam/README.md", "integrations/pi/roam/worker.ts", "integrations/pi/roam/plugin.ts", "integrations/pi/roam/plugin.json", "integrations/pi/roam/hook.mjs", "integrations/pi/roam/hook.d.mts", "integrations/pi/roam/gateway.mjs", "integrations/pi/roam/package.json", "integrations/pi/roam/tsconfig.json"]) {
   accessSync(path.join(installed, relative));
 }
 for (const file of pluginFiles) {
