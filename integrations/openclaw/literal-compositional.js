@@ -31,6 +31,7 @@ export function compositionalLiteral(input, literal) {
   if (/[^\p{L}\s,.?!¿’'-]/u.test(normalized)) return;
   const parts = normalized.split(/[.?!]/u).map(s => s.replace(/,/gu, ' ').trim().replace(/\s+/gu, ' ')).filter(Boolean);
   if (parts.length > 2) return;
+  if (parts.length === 2 && !outputOnly(parts[1])) return;
   const portuguese = portugueseLiteral(normalized, value);
   if (portuguese !== undefined) return portuguese;
   const natural = naturalLiteral(normalized, value);
@@ -48,6 +49,13 @@ export function compositionalLiteral(input, literal) {
 }
 
 const vocabulary = s => new Set(s.trim().split(/\s+/u));
+const outputUnits = vocabulary('zahl anzahl nombre number numero valor algarismo algarismos digits digit digitos cifra cifras chiffre chiffres ziffer ziffern letra letter lettre kleinbuchstaben minuscule minuscules minuscula minusculas lowercase maiuscula uppercase grossbuchstaben majuscule quantidade klein damit ela ella');
+function outputOnly(part) {
+ const tokens=part.replace(/[-’']/gu,' ').match(/\p{L}+/gu) ?? [];
+ const extra=new Set(['digitos','seule','maiuscula','mayuscula']);
+ const forbidden=new Set(['word','palavra','palabra','wort','mot','and','und','et','e','y']);
+ return tokens.length>0 && tokens.length<=16 && tokens.every(t=>(connectors.has(t)||extra.has(t))&&!forbidden.has(t)) && tokens.some(t=>outputUnits.has(t));
+}
 const connectors = vocabulary(`
  usando utilise utilisee using use utilize utilizant utilizando utiliza com apenas algarismos
  cifras algarismo em forma formato sob somente unicamente exclusivamente so quelle qui termine
@@ -98,8 +106,10 @@ function naturalLiteral(normalized, value) {
 
 export function ambiguousExercise(input, literal) {
  if(typeof input!=='string'||input.length>500) return false;
- const s=input.replace(literal,' TERM ').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+ const s=input.replace(literal,' TERM ').normalize('NFD').replace(/\p{M}/gu,'').replace(/ß/gu,'ss').toLowerCase();
  if (!s.includes('term')) return false;
+ const clauses=s.split(/[.?!]/u).map(x=>x.trim()).filter(Boolean);
+ if (clauses.length===2 && !outputOnly(clauses[1])) return true;
  const count=/\b(?:quantas|cuantas|combien|count|conta|contar|cuenta|compte|zahle|how many|wie viele|quantidade|contagem|numero|number|nombre)\b/u.test(s);
  if(count && /\b(?:lowercase|uppercase|lower case|upper case|minusculas?|maiusculas?|minuscules?|majuscules?|kleinbuchstaben|grossbuchstaben|em letras|in words|por extenso|en palabras|en lettres|letras [a-z] (?:que |quais )?(?:tem|ha|existem|contem)|letters? [a-z] (?:are|in)|(?:escreve|escribe|write|copy|repeat|repete|recopie) (?:a |the |la )?(?:palavra|word|mot|palabra))\b/u.test(s))return true;
  if (/\b(?:primeira|first|second|segunda|premiere|primera|erste)\b/u.test(s) && /\b(?:ultima|last|derniere|letzte|final)\b/u.test(s))return true;

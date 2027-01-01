@@ -419,7 +419,9 @@ class Handler(BaseHTTPRequestHandler):
             original = message
             message, recovered = recover_call(body, message, reason, definitions, choice)
             label_fixed = recovered and set(json.loads(original["tool_calls"][0]["function"]["arguments"])) == {"id"}
+            before_render = message.get("content")
             message = finish_response(body, message, reason)
+            rendered = before_render != message.get("content")
             echo_fixed = count_fixed = False
             if os.environ.get("COMB_MODEL_ADAPT") == "1" and os.environ.get("COMB_VERIFY_COUNTS") == "1":
                 turn = current_turn(body.get("messages"))
@@ -438,7 +440,7 @@ class Handler(BaseHTTPRequestHandler):
                                       preload_blocks=sum(text_content(m.get("content")).count("Preloaded skill: ")
                                                          for m in body["messages"] if m.get("role") == "user"),
                                       label_fixed=label_fixed, search_guided=isinstance(prompt, str) and "Search results are only descriptions." in prompt,
-                                      rendered=original.get("content") != message.get("content"),
+                                      rendered=rendered,
                                       compiled=isinstance(prompt, str) and "[Comb literal step reference]" in prompt,
                                       guided=isinstance(prompt, str) and ("Never guess internal values." in prompt or "If the suggested skill fits" in prompt))), file=out)
             ident, created = 'chatcmpl-' + uuid.uuid4().hex, int(time.time())

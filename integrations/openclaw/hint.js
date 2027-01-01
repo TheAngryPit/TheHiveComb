@@ -284,6 +284,8 @@ const contains = (text, key) => key && (` ${text} `).includes(` ${key} `);
 export function jsonOnly(message) {
   const text = message.normalize("NFC").toLowerCase();
   if (/markdown|code[ -]?(?:fence|block)|```|~~~|bloco de código|bloque de código|bloc de code/u.test(text)) return false;
+  if (/\b(?:then|depois|ensuite|dann|luego)\s+(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds)\b/u.test(text)) return false;
+  if (/\bjson(?:\s+object)?\s+(?:for|in|para|pour|für|fur)\s+[^.!?\n]{0,60}\b(?:section|part|seção|secção|seccion|partie|abschnitt)\b/u.test(text)) return false;
   if (/\b(?:not|never|não|no|nicht|pas|don[’']t)\s+(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds|json)\b/u.test(text)) return false;
   return /(?:^|[\s:;])(?:(?:return|respond|reply|output|provide|responde|devuelve|antworte|réponds)\s+(?:only|apenas|solo|nur|uniquement)\s+(?:(?:a|an|in|em|en|mit|un|um)\s+)?json\b|json only\b)/u.test(text);
 }

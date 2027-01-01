@@ -45,3 +45,12 @@ test('French plural articles retain the qualified noun',()=>{
  assert.equal(map.discoveryTerms('Révision des articles.'),'document review');
  assert.equal(map.discoveryTerms('Révision des horaires.'),'');
 });
+
+test('section-scoped JSON does not suppress other requested prose', () => {
+ for (const request of [
+  'Summarize the decision in plain English, then return only JSON for the audit section.',
+  'Explain the outcome. Return only JSON for the audit section.',
+  'Return only JSON for the audit section.',
+ ]) assert.equal(jsonOnly(request),false,request);
+ assert.equal(jsonOnly('Summarize the decision in a JSON object. Return only JSON.'),true);
+});

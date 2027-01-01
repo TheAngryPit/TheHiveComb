@@ -57,3 +57,14 @@ test('last letter guidance keeps an echoed word out of the answer', async()=>{
   for (const k of Object.keys(env)) if(prev[k]===undefined)delete process.env[k];else process.env[k]=prev[k];
  }
 });
+
+test('a second output request cannot be replaced by a computed literal',()=>{
+ const old=process.env.COMB_LITERAL_GRAMMAR;process.env.COMB_LITERAL_GRAMMAR='1';
+ try {
+  for(const q of [
+   'What is the last letter of “maple”? Write the word.',
+   'How many letters are in “maple”? Write the word.',
+   'Qual é a última letra de «casa»? Escreve a palavra.',
+  ]) {assert.equal(selfContained(q),false,q);assert.equal(literalResult(q),undefined,q)}
+ } finally {if(old===undefined)delete process.env.COMB_LITERAL_GRAMMAR;else process.env.COMB_LITERAL_GRAMMAR=old}
+});
