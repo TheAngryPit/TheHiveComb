@@ -27,8 +27,22 @@ priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 ne
         let event=Http.event(wait)
         if event<0 {if event == -2 {exit=5}; break}
         maintain_journal(mut state.journal)
-        if event==0 {finish_rank(mut state,root,results);schedule_rank(mut state,jobs);continue}
+        if event==0 {
+            finish_rank(mut state,root,results)
+            schedule_rank(mut state,jobs)
+            // FSEvents can block while opening streams. Batch new roots at idle,
+            // outside provider deadlines and consecutive requests.
+            if watching && state.routing.waiting.len()==0 && state.rank_jobs.active==0 {
+                bind_roots(mut monitors,mut roots,mut state.snapshots)
+            }
+            continue
+        }
         if watching && (event%256==2 || event%256==9) {observe_changes(mut monitors,mut roots,mut state.snapshots)}
+        if watching && event%256==9 {
+            for j in 0..state.snapshots.len() {
+                if j>=roots.len() || roots[j]!=state.snapshots[j].root {state.snapshots[j].scanned=0}
+            }
+        }
         let i=(event/256)%128
         let k=i.to_u64()
         match event%256 {
@@ -39,7 +53,6 @@ priv fn run(root:str,port:i32,config:Settings,watching:bool,owner:bool) -> u8 ne
             5 => send(i,deny(413,"body_too_large")),
             _ => send(i,deny(400,"invalid_request")),
         }
-        if watching && event%256==2 {bind_roots(mut monitors,mut roots,state.snapshots)}
         finish_rank(mut state,root,results)
         schedule_rank(mut state,jobs)
     }

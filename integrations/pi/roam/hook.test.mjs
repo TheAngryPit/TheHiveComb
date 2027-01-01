@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { beforeRequest } from './hook.mjs';
+import { createHook } from './hook.mjs';
 
-test('Roam does not preload when the effective MCP enrollment is unverified', async () => {
-  let accessed = false;
+test('Roam does not infer a grant from a callable MCP tool', async () => {
+  let accessed = false; const beforeRequest = createHook(() => undefined);
   const api = {
     conversationId: 'approved',
     taskId: 'task',

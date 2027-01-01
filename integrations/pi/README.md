@@ -1,6 +1,6 @@
 # TheHiveComb for Pi and Pi Roam · local preview
 
-Pi CLI connects directly to the local gateway and can preload a procedure before the first reply. Pi Roam starts a local stdio adapter for MCP search and load. Automatic pre-roll in Roam stays off because the request hook cannot verify which server the conversation can use.
+Pi CLI connects directly to the local gateway. For Pi Roam, use the [native plugin](roam/README.md) for per-session vaults, search, load and automatic pre-roll. The stdio instructions below provide shared access across the machine. Choose one access model before installing.
 
 Both clients share the vault without copying skills. Each gets its own registration. Start with a fresh default profile or upgrade a previous Comb-managed connection. The installer leaves unrelated configurations alone.
 
@@ -60,3 +60,7 @@ node connect.mjs pi-roam remove
 ## Repeat the isolated smoke test
 
 Set COMB_BIN and PI_BIN to the absolute paths of the trusted executables and ROAM_MCP to the absolute path of the bundled @earendil-works/pi-mcp/dist/index.js. In a source checkout, run `node verify.mjs`. It starts a disposable loopback gateway, creates a synthetic vault, checks Pi CLI discovery, exercises search and load with the Roam MCP client on both enrollments, checks overwrite protection, Pi extension upgrade and rollback, and independent revocation, then removes the fixture. Run `node --test preload.test.mjs` for the pre-roll request, session scoping and failure checks. No model or live UI is tested.
+
+## Test the native Roam worker from source
+
+Set `ROAM_SDK` to the absolute path of the installed `@earendil-works/pi-roam` package (tested with 1.12.0). Run `node integrations/pi/verify-roam.mjs` from the repository root. This boots a disposable Pi Roam test server with two sessions and loopback fixtures for the gateway and model. The first request must include the reference, the other session must receive none and the original session must stop receiving it after grant withdrawal. This test makes no live inference calls. Run `node --test integrations/pi/*.test.mjs integrations/pi/roam/*.test.mjs` for the transport, enrollment and input checks.

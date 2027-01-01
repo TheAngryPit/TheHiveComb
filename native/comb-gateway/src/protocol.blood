@@ -111,7 +111,10 @@ priv fn dispatch(i:i32,root:str,a:Enrollment,mut state:State) -> Reply needs {Lo
 priv fn serve_vault(mut state:State,root:str,r:Request) -> Reply needs {Local,Http,comb.db.Sqlite,comb.db.Collation,comb.vault.Os,comb.rank.Unicode,comb.manifest.Yaml,comb.rank.AdvicePrimitives,std.tasks.Tasks} {
     if enqueue_rank(mut state,r) {return Reply {code:-1,text:""}}
     let n=slot(mut state,r.h.vault)
-    refresh(mut state.snapshots[n],root,state.config,state.rules,false,false)
+    // Bound stale explicit listings when the OS batches filesystem notifications.
+    // The fallback is demand-driven and does not poll idle vaults.
+    let listing_due=r.method=="theangryskills/library" && Local.mono()-state.snapshots[n].scanned>=200
+    refresh(mut state.snapshots[n],root,state.config,state.rules,listing_due,false)
     if r.method=="theangryskills/skill_read" {return reported_read(mut state.journal,r,state.snapshots[n])}
     if r.method=="theangryskills/hint_record" {return reported_hint(mut state.journal,r,state.snapshots[n])}
     if r.method=="initialize" {let _=ranking(mut state.journal,r,true)}

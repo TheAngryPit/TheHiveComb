@@ -69,6 +69,7 @@ function checkedExtension(prior) {
 if (action === 'preview') {
   console.log({host,config,url,existing:existsSync(config),receipt:existsSync(receipt),preloadExtension:extension,extensionExists:extension ? existsSync(extension) : null});
 } else if (action === 'install') {
+  if (bridge && lstatSync(join(folder,'thehivecomb-vaults'),{throwIfNoEntry:false})) throw Error('Scoped Pi Roam mode is active. Do not mix machine and session grants.');
   if (existsSync(config) || existsSync(receipt) || (extension && existsSync(extension)) || (bridge && (existsSync(bridge) || existsSync(connection)))) throw Error('Existing configuration, receipt or extension. Nothing changed.');
   if (!process.env.COMB_VAULT) throw Error('Choose a trusted COMB_VAULT');
   mkdirSync(folder,{recursive:true,mode:0o700});

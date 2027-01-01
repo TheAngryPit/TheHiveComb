@@ -1,19 +1,57 @@
 namespace comb
 
-priv fn bind_roots(mut monitors:Vec<watch.Watch>,mut roots:Vec<str>,snaps:Vec<Snapshot>) needs {std.sys.Fs} {
+priv fn can_extend_watch(roots:Vec<str>,next:Vec<str>) -> bool {
+    if roots.len()>next.len() {return false}
+    for i in 0..roots.len() {if roots[i]!="" && roots[i]!=next[i] {return false}}
+    true
+}
+
+test "watch reuses only an unchanged prefix of live vaults" {
+    assert !can_extend_watch(["a","b"],["a"])
+    assert can_extend_watch(["","b"],["a","b"])
+    assert !can_extend_watch(["","b"],["a","c"])
+    verify.property(seed: 931, trials: 100) { mut t =>
+        let count=t.uint_span(1,8)
+        let roots:Vec<str>=[]
+        for i in 0..count {roots.push("vault-$i")}
+        let next=roots.clone()
+        next.push("extra")
+        let extends=can_extend_watch(roots,next)
+        next[t.uint_span(0,count-1)]="replacement"
+        extends && !can_extend_watch(roots,next)
+    }
+}
+
+priv fn bind_roots(mut monitors:Vec<watch.Watch>,mut roots:Vec<str>,mut snaps:Vec<Snapshot>) needs {std.sys.Fs} {
     if snaps.is_empty() {return}
-    let changed=roots.len()!=snaps.len()
-    if !changed {
-        for i in 0..roots.len() {if roots[i]!=snaps[i].root {changed=true;break}}
+    if roots.len()==snaps.len() {
+        let same=true
+        for i in 0..roots.len() {if roots[i]!=snaps[i].root {same=false;break}}
+        if same {return}
     }
-    if changed {
-        if (try monitors.pop_linear()) is .Ok(old) {watch.Watch.close(move old)}
-        roots.clear()
-        for snap in snaps {roots.push(snap.root.clone())}
-        let handle=watch.Watch.open(watch.Config {ignore:[],coalesce_ms:0,gitignore:false}) catch {std.sys.IoError {..} => {return}}
-        for root in roots {let _=handle.attach(root)}
-        monitors.push_linear(move handle)
+    let next:Vec<str>=[]
+    for snap in snaps {next.push(snap.root.clone())}
+    if can_extend_watch(roots,next) {
+        if (try monitors.pop_linear()) is .Ok(existing) {
+            for i in 0..next.len() {
+                if i>=roots.len() {roots.push("")}
+                if roots[i]=="" && existing.attach(next[i]).is_some() {
+                    roots[i]=next[i].clone()
+                    snaps[i].scanned=0
+                }
+            }
+            monitors.push_linear(move existing)
+            return
+        }
     }
+    if (try monitors.pop_linear()) is .Ok(old) {watch.Watch.close(move old)}
+    roots.clear()
+    let handle=watch.Watch.open(watch.Config {ignore:[],coalesce_ms:0,gitignore:false}) catch {std.sys.IoError {..} => {return}}
+    for snap in mut snaps {snap.scanned=0}
+    for root in next {
+        roots.push(if handle.attach(root).is_some() {root.clone()} else {""})
+    }
+    monitors.push_linear(move handle)
 }
 
 priv fn observe_changes(mut monitors:Vec<watch.Watch>,mut roots:Vec<str>,mut snaps:Vec<Snapshot>) needs {std.sys.Fs,std.sys.Clock,std.os.Libc} {
@@ -30,7 +68,7 @@ priv fn observe_changes(mut monitors:Vec<watch.Watch>,mut roots:Vec<str>,mut sna
     }
     if failed || overflow {
         watch.Watch.close(move handle)
-        if overflow {roots.clear()}
+        roots.clear()
     } else {
         monitors.push_linear(move handle)
     }
